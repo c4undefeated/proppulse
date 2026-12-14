@@ -1,20 +1,26 @@
 <?php
 /**
- * PropLine — intended production source for player props, odds and line movement.
+ * PropLine (https://prop-line.com): production source for player-prop odds.
  *
- * STATUS: NOT INTEGRATED. This class is the slot PropLine plugs into; it deliberately contains no
- * endpoint URLs, authentication scheme or response field names, because none of those have been
- * verified against PropLine's official API documentation. Guessing them would risk storing wrong
- * prices as if they were real.
+ * Built from PropLine's official reference (https://prop-line.com/llms-full.txt, Dec 2026):
+ *   base      https://api.prop-line.com, every path under /v1/
+ *   auth      header  X-API-Key: <key>   (server-side only; never sent to the browser)
+ *   endpoint  GET /v1/sports/{sport_key}/odds?markets=a,b&bookmakers=x,y
+ *   event     {id, sport_key, home_team, away_team, commence_time (ISO UTC "…Z"), live, completed,
+ *              bookmakers: [{key, title, markets: [{key, line_type?, outcomes: [
+ *                  {name: "Over"|"Under"|"Yes"|"No"|<player>|"3+ …", description: <player>,
+ *                   price: <American int>, point: <float|null>} ]}]}]}
+ *   quota     X-Daily-Remaining response header; errors as {"detail": {"error", "message"}}
  *
- * To integrate (see docs/DATA_PROVIDERS.md):
- *   1. From the official docs, fill in request() (base URL, auth header, endpoints, paging,
- *      rate limits) and normalize() (PropLine fields → the normalized quote in provider.php,
- *      including market and sportsbook key mapping).
- *   2. Record the response fixtures used to test the mapping under tests/fixtures/propline/.
- *   3. Set PROPLINE_BASE, PROPLINE_API_KEY and PROPLINE_CONTRACT_VERIFIED = true in the server
- *      config (never in frontend code: the key stays server-side).
- * Until then the sync job skips PropLine and /api/status.php reports it as "awaiting docs".
+ * Not documented, so handled defensively: the envelope of the bulk /odds response (a bare array
+ * of events is expected; {data|events|odds: [...]} and a single event object are also accepted,
+ * anything else throws), and the exact Yes/No naming of anytime-TD / goalscorer markets.
+ *
+ * What is ingested: main lines only. Milestone rungs ("3+ Strikeouts", point null), alternate
+ * lines, suspended outcomes, live and completed events are skipped. When a book quotes several
+ * points for the same player without a line_type, the most balanced over/under pair is kept.
+ * For Yes/No markets a missing "No" is derived with a 5% hold — the same rule the Odds API sync
+ * uses — and a book that quotes neither side is skipped.
  */
 declare(strict_types=1);
 
@@ -22,6 +28,71 @@ require_once __DIR__ . '/provider.php';
 
 final class PropLineProvider implements OddsProvider
 {
+    /** PropPulse sport → PropLine sport_key */
+    public const SPORTS = [
+        'NFL' => 'football_nfl',
+        'NBA' => 'basketball_nba',
+        'MLB' => 'baseball_mlb',
+        'NHL' => 'hockey_nhl',
+        'EPL' => 'soccer_epl',
+        'UFC' => 'mma_ufc',
+    ];
+
+    /** PropLine market key → PropPulse StatKey, per sport (verbatim keys from PropLine's market lists) */
+    public const MARKETS = [
+        'NFL' => [
+            'player_pass_yds' => 'pass_yds',
+            'player_pass_tds' => 'pass_tds',
+            'player_rush_yds' => 'rush_yds',
+            'player_reception_yds' => 'rec_yds',
+            'player_receptions' => 'receptions',
+            'player_anytime_td' => 'tds',
+        ],
+        'NBA' => [
+            'player_points' => 'pts',
+            'player_rebounds' => 'reb',
+            'player_assists' => 'ast',
+            'player_threes' => 'threes',
+            'player_points_rebounds_assists' => 'pra',
+        ],
+        'MLB' => [
+            'batter_total_bases' => 'total_bases',
+            'batter_hits' => 'hits',
+            'batter_rbis' => 'rbis',
+            'pitcher_strikeouts' => 'strikeouts',
+            'pitcher_outs' => 'outs',
+            'pitcher_hits_allowed' => 'hits_allowed',
+        ],
+        'NHL' => [
+            'player_shots_on_goal' => 'sog',
+            'player_points' => 'points',
+            'player_assists' => 'nhl_ast',
+        ],
+        // PropLine lists no player-level shots / shots-on-target markets for soccer.
+        'EPL' => [
+            'anytime_goal_scorer' => 'goals',
+        ],
+        'UFC' => [
+            'player_significant_strikes' => 'sig_strikes',
+            'player_takedowns' => 'takedowns',
+        ],
+    ];
+
+    /** PropLine bookmaker key → PropPulse BookKey (verbatim keys from PropLine's bookmaker table) */
+    public const BOOKS = [
+        'fanduel' => 'fanduel',
+        'draftkings' => 'draftkings',
+        'betmgm' => 'betmgm',
+        'fanatics' => 'fanatics',
+        'bet365' => 'bet365',
+        'pinnacle' => 'pinnacle',
+    ];
+
+    /** Single-outcome markets: one Yes price per player, line fixed at 0.5. */
+    private const YES_NO_MARKETS = ['tds', 'goals'];
+
+    public ?int $quotaRemaining = null;
+
     public function __construct(private HttpClient $http, private SyncLogger $log)
     {
     }
@@ -33,11 +104,11 @@ final class PropLineProvider implements OddsProvider
 
     public function notReadyReason(): ?string
     {
-        if (!PROPLINE_CONTRACT_VERIFIED) {
-            return 'PropLine integration awaits the official API documentation (PROPLINE_CONTRACT_VERIFIED is false)';
+        if (PROPLINE_API_KEY === '') {
+            return 'PROPLINE_API_KEY not set';
         }
-        if (PROPLINE_API_KEY === '' || PROPLINE_BASE === '') {
-            return 'PROPLINE_BASE / PROPLINE_API_KEY not set';
+        if (PROPLINE_BASE === '') {
+            return 'PROPLINE_BASE not set';
         }
         return null;
     }
@@ -48,26 +119,176 @@ final class PropLineProvider implements OddsProvider
         if ($reason !== null) {
             throw new ProviderNotReady($reason);
         }
-        $quotes = [];
-        foreach ($this->request($sport) as $raw) {
-            $q = $this->normalize($sport, $raw);
-            if ($q !== null) {
-                $quotes[] = $q;
-            }
+        if (!isset(self::SPORTS[$sport])) {
+            return [];
         }
-        $this->log->info('  PropLine: ' . count($quotes) . " normalized $sport quotes");
+        $url = rtrim((string) PROPLINE_BASE, '/') . '/v1/sports/' . self::SPORTS[$sport] . '/odds?' . http_build_query([
+            'markets' => implode(',', array_keys(self::MARKETS[$sport])),
+            'bookmakers' => implode(',', array_keys(self::BOOKS)),
+        ]);
+        $json = $this->http->getJson($url, ['X-API-Key: ' . PROPLINE_API_KEY]);
+        $remaining = $this->http->lastHeaders['x-daily-remaining'] ?? null;
+        $this->quotaRemaining = is_numeric($remaining) ? (int) $remaining : null;
+
+        $quotes = self::parse($sport, $json);
+        $this->log->info('  PropLine: ' . count($quotes) . " normalized $sport quotes"
+            . ($this->quotaRemaining !== null ? " · {$this->quotaRemaining} requests left today" : ''));
         return $quotes;
     }
 
-    /** @return iterable<array> raw PropLine records — implement from the official docs. */
-    private function request(string $sport): iterable
+    /**
+     * Turn a decoded /odds response into normalized quotes. Public and static so it can be
+     * tested against recorded fixtures without network access.
+     *
+     * @return array<int, array{eventId:string, commence:string, player:string, market:string, book:string, line:float, over:int, under:int}>
+     */
+    public static function parse(string $sport, mixed $json): array
     {
-        throw new ProviderNotReady('PropLineProvider::request() has not been implemented from the official PropLine API documentation');
+        $quotes = [];
+        foreach (self::events($json) as $ev) {
+            if (!is_array($ev) || !isset($ev['id'], $ev['commence_time']) || !is_array($ev['bookmakers'] ?? null)) {
+                throw new RuntimeException('PropLine: event without id / commence_time / bookmakers — response shape changed?');
+            }
+            if (($ev['live'] ?? false) === true || ($ev['completed'] ?? false) === true) {
+                continue;
+            }
+            $ts = strtotime((string) $ev['commence_time']);
+            if ($ts === false) {
+                continue;
+            }
+            $eventId = (string) $ev['id'];
+            $commence = gmdate('Y-m-d H:i:s', $ts);
+
+            foreach ($ev['bookmakers'] as $bm) {
+                $book = self::BOOKS[$bm['key'] ?? ''] ?? null;
+                if ($book === null || !is_array($bm['markets'] ?? null)) {
+                    continue;
+                }
+                foreach ($bm['markets'] as $mk) {
+                    $market = self::MARKETS[$sport][$mk['key'] ?? ''] ?? null;
+                    if ($market === null || !is_array($mk['outcomes'] ?? null)) {
+                        continue;
+                    }
+                    if (isset($mk['line_type']) && $mk['line_type'] !== 'main') {
+                        continue;
+                    }
+                    foreach (self::pairs($market, $mk['outcomes']) as $player => $pair) {
+                        $quotes[] = [
+                            'eventId' => $eventId,
+                            'commence' => $commence,
+                            'player' => $player,
+                            'market' => $market,
+                            'book' => $book,
+                            'line' => $pair['line'],
+                            'over' => $pair['over'],
+                            'under' => $pair['under'],
+                        ];
+                    }
+                }
+            }
+        }
+        return $quotes;
     }
 
-    /** Map one raw PropLine record to a normalized quote (or null to skip it). */
-    private function normalize(string $sport, array $raw): ?array
+    /** array_is_list() for PHP 8.0 */
+    private static function isList(array $a): bool
     {
-        throw new ProviderNotReady('PropLineProvider::normalize() has not been implemented from the official PropLine API documentation');
+        return $a === [] || array_keys($a) === range(0, count($a) - 1);
+    }
+
+    /** @return array<int, mixed> */
+    private static function events(mixed $json): array
+    {
+        if (is_array($json) && self::isList($json)) {
+            return $json;
+        }
+        if (is_array($json)) {
+            foreach (['data', 'events', 'odds'] as $k) {
+                if (isset($json[$k]) && is_array($json[$k]) && self::isList($json[$k])) {
+                    return $json[$k];
+                }
+            }
+            if (isset($json['bookmakers'])) {
+                return [$json];
+            }
+            throw new RuntimeException('PropLine: unexpected /odds response (keys: ' . implode(', ', array_slice(array_keys($json), 0, 8)) . ')');
+        }
+        throw new RuntimeException('PropLine: /odds response is not JSON object/array');
+    }
+
+    /**
+     * One main over/under pair per player for one book + market.
+     *
+     * @param array<int, mixed> $outcomes
+     * @return array<string, array{line:float, over:int, under:int}>
+     */
+    private static function pairs(string $market, array $outcomes): array
+    {
+        $yesNo = in_array($market, self::YES_NO_MARKETS, true);
+        /** @var array<string, array<string, array{over?:int, under?:int}>> $byPlayer player → point → sides */
+        $byPlayer = [];
+        foreach ($outcomes as $o) {
+            if (!is_array($o) || !empty($o['suspended_at']) || !is_numeric($o['price'] ?? null)) {
+                continue;
+            }
+            $name = trim((string) ($o['name'] ?? ''));
+            $player = trim((string) ($o['description'] ?? ''));
+            $price = (int) $o['price'];
+            $point = $o['point'] ?? null;
+            if ($price === 0 || preg_match('/^\d+\+/', $name)) {
+                continue; // milestone rung ("3+ Total Bases")
+            }
+            $lower = strtolower($name);
+            if ($yesNo) {
+                if ($player === '') {
+                    $player = $name; // YES-only list: the player is the outcome name
+                }
+                $side = match ($lower) {
+                    'yes', 'over' => 'over',
+                    'no', 'under' => 'under',
+                    default => strcasecmp($name, $player) === 0 ? 'over' : null,
+                };
+                $pointKey = '0.5';
+            } else {
+                $side = match ($lower) {
+                    'over' => 'over',
+                    'under' => 'under',
+                    default => null,
+                };
+                if (!is_numeric($point)) {
+                    continue;
+                }
+                $pointKey = (string) (float) $point;
+            }
+            if ($side === null || $player === '') {
+                continue;
+            }
+            $byPlayer[$player][$pointKey][$side] = $price;
+        }
+
+        $out = [];
+        foreach ($byPlayer as $player => $points) {
+            $best = null;
+            foreach ($points as $pointKey => $sides) {
+                if (!isset($sides['over'])) {
+                    continue;
+                }
+                if (!isset($sides['under'])) {
+                    if (!$yesNo) {
+                        continue;
+                    }
+                    $sides['under'] = pp_prob_to_american(max(0.02, 1 - pp_american_to_prob($sides['over']) + 0.05));
+                }
+                $gap = abs(pp_american_to_prob($sides['over']) - pp_american_to_prob($sides['under']));
+                if ($best === null || $gap < $best['gap']) {
+                    $best = ['line' => (float) $pointKey, 'over' => $sides['over'], 'under' => $sides['under'], 'gap' => $gap];
+                }
+            }
+            if ($best !== null) {
+                unset($best['gap']);
+                $out[$player] = $best;
+            }
+        }
+        return $out;
     }
 }

@@ -2,7 +2,7 @@
 /**
  * Odds provider contract.
  *
- * Every upstream odds source (The Odds API today, PropLine as the intended production source)
+ * Every upstream odds source (PropLine in production, The Odds API as an alternative)
  * is mapped into PropPulse's own normalized quote shape before anything is stored. The frontend
  * never sees a provider's raw response: it reads MySQL through the Repository, so swapping or
  * adding a provider never changes the API contract in src/data/types.ts.

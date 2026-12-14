@@ -54,6 +54,7 @@ final class HttpClient
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_TIMEOUT => $timeout,
                 CURLOPT_CONNECTTIMEOUT => 8,
+                CURLOPT_ENCODING => '', // accept gzip/deflate (PropLine asks clients to send Accept-Encoding: gzip)
                 CURLOPT_HTTPHEADER => array_merge(['Accept: application/json', 'User-Agent: PropPulse-Sync/1.0'], $headers),
                 CURLOPT_HEADERFUNCTION => function ($ch, string $line): int {
                     $parts = explode(':', $line, 2);
@@ -131,6 +132,12 @@ final class OddsWriter
             $this->nameIndex[pp_normalize_name($p['odds_api_name'] ?: $p['full_name'])] = $p['id'];
             $this->nameIndex[pp_normalize_name($p['full_name'])] = $p['id'];
         }
+    }
+
+    /** @param array<int, string> $names */
+    public function matchCount(array $names): int
+    {
+        return count(array_filter($names, fn (string $n) => isset($this->nameIndex[pp_normalize_name($n)])));
     }
 
     public function trackedCount(): int
@@ -433,10 +440,17 @@ final class ProviderOddsSync
             $this->provider->fetchQuotes($sport),
             fn (array $q) => in_array($q['market'], $valid, true) && isset(OddsApiSync::BOOKS[$q['book']])
         ));
+        $writer = new OddsWriter($this->db, $sport, $this->log);
         if ($dryRun) {
+            $players = array_unique(array_column($rows, 'player'));
+            $this->log->info('  dry run: ' . count($rows) . ' quotes for ' . count($players) . ' players, '
+                . $writer->matchCount($players) . ' of them tracked in `players`');
+            foreach (array_slice($rows, 0, 5) as $q) {
+                $this->log->info(sprintf('    %s · %s %s %.1f  o%+d / u%+d  (%s, event %s, %s UTC)', $q['player'], $q['market'], $q['book'], $q['line'], $q['over'], $q['under'], $sport, $q['eventId'], $q['commence']));
+            }
             return 0;
         }
-        return (new OddsWriter($this->db, $sport, $this->log))->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
+        return $writer->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
     }
 }
 

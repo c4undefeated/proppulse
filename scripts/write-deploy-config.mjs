@@ -29,6 +29,10 @@ if (process.env.MIGRATE_TOKEN.length < 16) {
   process.exit(1);
 }
 
+// Optional provider keys: written only when the matching secret is set (the PHP defaults
+// in api/lib/settings.php apply otherwise). Used server-side by the sync job only.
+const optional = ['PROPLINE_API_KEY'].filter((k) => process.env[k]);
+
 const php = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const useMock = !/^(0|false|no|off)$/i.test(process.env.USE_MOCK_DATA ?? 'true');
 
@@ -44,9 +48,10 @@ const lines = [
   '',
   `defined('USE_MOCK_DATA') || define('USE_MOCK_DATA', ${useMock ? 'true' : 'false'});`,
   ...required.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
+  ...optional.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
   '',
 ];
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, lines.join('\n'), { mode: 0o640 });
-console.log(`Wrote ${out} (USE_MOCK_DATA = ${useMock}; ${required.length} secret-backed constants)`);
+console.log(`Wrote ${out} (USE_MOCK_DATA = ${useMock}; ${required.length + optional.length} secret-backed constants)`);
