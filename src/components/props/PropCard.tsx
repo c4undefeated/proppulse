@@ -38,7 +38,7 @@ export function PropCard({ r, rank }: { r: PropRow; rank?: number }) {
             </span>
           </span>
         </button>
-        <EdgeRing score={r.edge.score} size="sm" showLabel={false} />
+        <EdgeRing score={r.edge?.score ?? null} size="sm" showLabel={false} />
       </div>
 
       <div className="flex items-end justify-between gap-3">

@@ -76,7 +76,8 @@ final class HttpClient
                 }
                 throw new RuntimeException("HTTP error for " . self::redact($url) . ": $err");
             }
-            if (($status === 429 || $status >= 500) && $attempt < 2) {
+            $quotaGone = $status === 429 && (($this->lastHeaders['x-daily-remaining'] ?? '') === '0');
+            if (($status === 429 || $status >= 500) && $attempt < 2 && !$quotaGone) {
                 sleep(3);
                 continue;
             }
@@ -99,10 +100,14 @@ final class HttpClient
 // =============================================================================================
 final class SyncRun
 {
-    private int $id;
+    private int $id = 0;
 
-    public function __construct(private PDO $db, string $sport, string $provider)
+    /** A dry run records nothing: no sync_runs row is written. */
+    public function __construct(private PDO $db, string $sport, string $provider, private bool $dryRun = false)
     {
+        if ($dryRun) {
+            return;
+        }
         $stmt = $db->prepare('INSERT INTO sync_runs (started_at, sport, provider) VALUES (UTC_TIMESTAMP(), ?, ?)');
         $stmt->execute([$sport, $provider]);
         $this->id = (int) $db->lastInsertId();
@@ -110,6 +115,9 @@ final class SyncRun
 
     public function finish(string $status, int $requests, int $rows, ?string $message = null, ?int $quota = null): void
     {
+        if ($this->dryRun) {
+            return;
+        }
         $this->db->prepare(
             'UPDATE sync_runs SET finished_at = UTC_TIMESTAMP(), status = ?, requests = ?, rows_written = ?, message = ?, quota_remaining = ? WHERE id = ?'
         )->execute([$status, $requests, $rows, $message, $quota, $this->id]);
@@ -337,22 +345,8 @@ final class OddsApiSync
 
     private function updateNextGames(string $sport, array $events, bool $dryRun): void
     {
-        if ($dryRun) {
-            return;
-        }
-        $upd = $this->db->prepare(
-            'UPDATE players SET next_opponent = ?, next_home = ?, next_game_at = ?
-             WHERE sport = ? AND team = ? AND is_tracked = 1 AND (next_game_at IS NULL OR next_game_at < UTC_TIMESTAMP() OR next_game_at > ?)'
-        );
-        foreach ($events as $e) {
-            $home = pp_team_abbr($sport, $e['home_team']);
-            $away = pp_team_abbr($sport, $e['away_team']);
-            if (!$home || !$away) {
-                continue;
-            }
-            $at = gmdate('Y-m-d H:i:s', strtotime($e['commence_time']));
-            $upd->execute([$away, 1, $at, $sport, $home, $at]);
-            $upd->execute([$home, 0, $at, $sport, $away, $at]);
+        if (!$dryRun) {
+            pp_update_next_games($this->db, $sport, $events);
         }
     }
 
@@ -425,6 +419,141 @@ final class OddsApiSync
 }
 
 // =============================================================================================
+// Tracked roster: database/tracked-players.json → players (identity only, no stats)
+// =============================================================================================
+/**
+ * Makes sure every player PropPulse tracks exists in `players` with is_tracked = 1, so provider
+ * prices can be matched to them by name. Only identity fields are written (name, sport, team,
+ * position, colours, markets); no stats, bios or odds. Existing rows keep their id and data:
+ * a player already stored under another id (e.g. created by the SportsDataIO sync) is matched by
+ * sport + normalized name and only flagged as tracked. Nobody is ever untracked here.
+ */
+final class RosterSync
+{
+    /** Deployed: public_html/{api,database}; local dist/ build: repo/database. */
+    private const CANDIDATES = [__DIR__ . '/../../database/tracked-players.json', __DIR__ . '/../../../database/tracked-players.json'];
+
+    public static function file(): ?string
+    {
+        foreach (self::CANDIDATES as $f) {
+            if (is_file($f)) {
+                return $f;
+            }
+        }
+        return null;
+    }
+
+    public function __construct(private PDO $db, private SyncLogger $log)
+    {
+    }
+
+    /** @return array<string, string> normalized name → display name, for one sport */
+    public static function names(string $sport): array
+    {
+        $file = self::file();
+        if ($file === null) {
+            return [];
+        }
+        $out = [];
+        foreach (json_decode((string) file_get_contents($file), true) ?: [] as $r) {
+            if (($r['sport'] ?? '') === $sport && !empty($r['name'])) {
+                $out[pp_normalize_name($r['name'])] = $r['name'];
+            }
+        }
+        return $out;
+    }
+
+    /** @return array{inserted:int, flagged:int, already:int, total:int} */
+    public function run(bool $dryRun): array
+    {
+        $file = self::file();
+        if ($file === null) {
+            throw new RuntimeException('Roster file missing: database/tracked-players.json');
+        }
+        $roster = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $byId = $this->db->prepare('SELECT id, is_tracked FROM players WHERE id = ?');
+        $bySport = $this->db->prepare('SELECT id, full_name, is_tracked FROM players WHERE sport = ?');
+        $flag = $this->db->prepare('UPDATE players SET is_tracked = 1 WHERE id = ?');
+        $insert = $this->db->prepare(
+            'INSERT INTO players (id, sport, first_name, last_name, full_name, team, team_name, position,
+                                  team_color, team_color_alt, markets, is_tracked, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
+        );
+        $stats = ['inserted' => 0, 'flagged' => 0, 'already' => 0, 'total' => count($roster)];
+        $sportCache = [];
+        foreach ($roster as $i => $r) {
+            if (!in_array($r['sport'] ?? '', PP_SPORTS, true) || empty($r['id']) || empty($r['name'])) {
+                $this->log->warn('  roster: skipping malformed entry #' . $i);
+                continue;
+            }
+            $byId->execute([$r['id']]);
+            $row = $byId->fetch();
+            if (!$row) {
+                // Same person stored under another id?
+                if (!isset($sportCache[$r['sport']])) {
+                    $bySport->execute([$r['sport']]);
+                    $sportCache[$r['sport']] = [];
+                    foreach ($bySport->fetchAll() as $p) {
+                        $sportCache[$r['sport']][pp_normalize_name($p['full_name'])] = $p;
+                    }
+                }
+                $row = $sportCache[$r['sport']][pp_normalize_name($r['name'])] ?? null;
+            }
+            if ($row) {
+                if ((int) $row['is_tracked'] === 1) {
+                    $stats['already']++;
+                } else {
+                    $stats['flagged']++;
+                    $dryRun || $flag->execute([$row['id']]);
+                }
+                continue;
+            }
+            $stats['inserted']++;
+            if (!$dryRun) {
+                $insert->execute([
+                    $r['id'], $r['sport'], $r['firstName'], $r['lastName'], $r['name'], $r['team'], $r['teamName'] ?? '',
+                    $r['position'], $r['teamColor'] ?? '#334155', $r['teamColorAlt'] ?? '#94A3B8',
+                    implode(',', $r['markets'] ?? []), $i,
+                ]);
+            }
+        }
+        $this->log->info(sprintf(
+            '  roster: %d tracked players · %d already tracked, %d flagged, %d added%s',
+            $stats['total'], $stats['already'], $stats['flagged'], $stats['inserted'], $dryRun ? ' (dry run: nothing written)' : ''
+        ));
+        return $stats;
+    }
+}
+
+/**
+ * Point each tracked player's "next game" at the soonest upcoming event for their team.
+ * @param array<int, array{home_team:string, away_team:string, commence_time:string}> $events
+ */
+function pp_update_next_games(PDO $db, string $sport, array $events): int
+{
+    $upd = $db->prepare(
+        'UPDATE players SET next_opponent = ?, next_home = ?, next_game_at = ?
+         WHERE sport = ? AND team = ? AND is_tracked = 1 AND (next_game_at IS NULL OR next_game_at < UTC_TIMESTAMP() OR next_game_at > ?)'
+    );
+    $n = 0;
+    usort($events, fn ($a, $b) => strcmp($a['commence_time'], $b['commence_time']));
+    foreach ($events as $e) {
+        $home = pp_team_abbr($sport, $e['home_team']);
+        $away = pp_team_abbr($sport, $e['away_team']);
+        $ts = strtotime($e['commence_time']);
+        if (!$home || !$away || $ts === false) {
+            continue;
+        }
+        $at = gmdate('Y-m-d H:i:s', $ts);
+        $upd->execute([$away, 1, $at, $sport, $home, $at]);
+        $n += $upd->rowCount();
+        $upd->execute([$home, 0, $at, $sport, $away, $at]);
+        $n += $upd->rowCount();
+    }
+    return $n;
+}
+
+// =============================================================================================
 // Provider-backed odds sync: any OddsProvider (lib/providers/*) → normalized quotes → OddsWriter
 // =============================================================================================
 final class ProviderOddsSync
@@ -443,14 +572,26 @@ final class ProviderOddsSync
         $writer = new OddsWriter($this->db, $sport, $this->log);
         if ($dryRun) {
             $players = array_unique(array_column($rows, 'player'));
-            $this->log->info('  dry run: ' . count($rows) . ' quotes for ' . count($players) . ' players, '
-                . $writer->matchCount($players) . ' of them tracked in `players`');
+            $roster = RosterSync::names($sport);
+            $matched = array_values(array_filter($players, fn (string $n) => $writer->matchCount([$n]) > 0 || isset($roster[pp_normalize_name($n)])));
+            $missing = array_diff($roster, array_map(fn ($n) => $roster[pp_normalize_name($n)] ?? '', $matched));
+            $this->log->info('  dry run: ' . count($rows) . ' quotes for ' . count($players) . ' players · '
+                . count($matched) . ' tracked players priced' . ($matched ? ' (' . implode(', ', $matched) . ')' : '')
+                . ' · ' . (count($players) - count($matched)) . ' untracked players would be skipped');
+            if ($missing) {
+                $this->log->info('  tracked players with no price in this feed: ' . implode(', ', $missing));
+            }
             foreach (array_slice($rows, 0, 5) as $q) {
                 $this->log->info(sprintf('    %s · %s %s %.1f  o%+d / u%+d  (%s, event %s, %s UTC)', $q['player'], $q['market'], $q['book'], $q['line'], $q['over'], $q['under'], $sport, $q['eventId'], $q['commence']));
             }
             return 0;
         }
-        return $writer->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
+        $written = $writer->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
+        $events = $this->provider->upcomingEvents();
+        if ($events) {
+            $this->log->info('  next games updated for ' . pp_update_next_games($this->db, $sport, $events) . ' tracked players');
+        }
+        return $written;
     }
 }
 

@@ -73,7 +73,11 @@ export function PlayerHeader({ player, edge, prop }: { player: Player; edge: num
               <span className="block text-xs text-muted num">{gameTime(player)}</span>
             </span>
           </div>
-          {edge !== null ? <EdgeRing score={edge} /> : <span className="rounded-full border border-dashed border-white/15 px-4 py-2 text-xs text-muted">No line posted</span>}
+          {prop ? (
+            <EdgeRing score={edge} />
+          ) : (
+            <span className="rounded-full border border-dashed border-white/15 px-4 py-2 text-xs text-muted">No line posted</span>
+          )}
           {prop && <FreshBadge at={prop.updatedAt} />}
         </div>
       </div>

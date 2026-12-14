@@ -69,7 +69,11 @@ export function PlayerLab() {
   const { route, openPlayer } = useNav();
 
   const player = index.players.get(route.playerId ?? '') ?? index.players.get(DEFAULT_PLAYER) ?? dataset.players[0];
-  const market: StatKey = route.market && player.markets.includes(route.market) ? route.market : player.markets[0];
+  // Explicit market from the route, else the first market with a posted line, else the first market.
+  const market: StatKey =
+    route.market && player.markets.includes(route.market)
+      ? route.market
+      : (player.markets.find((m) => index.props.has(`${player.id}:${m}`)) ?? player.markets[0]);
   const prop = index.props.get(`${player.id}:${market}`);
   const allLogs = useMemo(() => index.logsByPlayer.get(player.id) ?? [], [index, player.id]);
   const def = MARKETS[market];
@@ -270,7 +274,11 @@ export function PlayerLab() {
           ) : (
             <Bento title="Edge Score" icon={<BarChart3 size={15} />} info="edgeScore">
               <p className="text-sm text-muted">
-                {!prop ? 'No sportsbook is posting this market for the next game, so there is no price to score.' : 'No games in this sample — pick a wider timeframe or split.'}
+                {!prop
+                  ? 'No sportsbook is posting this market for the next game, so there is no price to score.'
+                  : !allLogs.some((l) => typeof l.stats[market] === 'number')
+                    ? `No ${def.label.toLowerCase()} game logs are stored for ${player.name} yet, so there is no hit rate to score yet. Sportsbook prices are listed below.`
+                    : 'No games in this sample — pick a wider timeframe or split.'}
               </p>
             </Bento>
           )}

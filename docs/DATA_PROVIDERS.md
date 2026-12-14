@@ -57,14 +57,53 @@ One sportsbook price for one player prop:
 * **Not documented by PropLine, handled defensively:** the wrapper of the bulk response (a plain array of events is expected; `{data|events|odds: […]}` and a single event are also accepted, and anything else stops the sync with an error instead of storing guesses).
 * **Test:** `php tests/propline-parse.php` checks the mapping against `tests/fixtures/propline/odds-nfl.json`, with no network or database needed.
 
+### What a real PropLine response looks like (checked 2026-12-14)
+
+The PropLine check workflow (`.github/workflows/propline-check.yml`, report posted as a commit comment) called the API with the production key:
+
+| League | Upcoming events | Main-line quotes | Players in feed | Tracked players priced |
+| --- | --- | --- | --- | --- |
+| NFL | 17 | 889 | 457 | 7 / 7 |
+| NBA | 11 | 2,204 | 146 | 1 / 6 (the others had no game that day) |
+| MLB | 0 (off-season) | 0 | 0 | 0 / 4 |
+| NHL | 5 | 501 | 97 | 2 / 4 |
+| EPL | 4 | 273 (anytime goalscorer only) | 181 | 0 / 3 |
+| UFC | 0 (no card posted) | 0 | 0 | 0 / 3 |
+
+* The response is a plain JSON array of events, as the adapter expects. Markets carry `line_type` `main` or `milestone`; milestones are skipped.
+* On the free plan only **FanDuel, DraftKings, BetMGM and Fanatics** are returned. Pinnacle (the sharp book) and bet365 are not, so the Edge Scanner's EV against Pinnacle's no-vig price has nothing to compare against and shows no EV. That is the intended behaviour: EV is never computed against a soft book.
+* NFL anytime TD and EPL goalscorer come as one "Yes" price per player; the "No" side is derived with a 5% hold.
+
+### Tracked players
+
+Prices are only stored for tracked players. `database/tracked-players.json` lists the 27 players PropPulse tracks (identity only: name, league, team, position, colours, markets). `sync-props.php --roster`, which also runs automatically before `--propline`, adds any that are missing from `players` with `is_tracked = 1`. A player already stored under another id (for example by the SportsDataIO sync) keeps that id and is only flagged as tracked. Nobody is ever untracked, and no stats or bios are written. To track more players, add them to the JSON file.
+
+Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka Dončić", "Amon-Ra St. Brown" = "Amon Ra St Brown"). If a book spells a player differently, set `players.odds_api_name` to the spelling PropLine uses.
+
+### Polling and the free-tier limit (1,000 requests a day)
+
+* One bulk request per league per run; never one per game.
+* Every 15 minutes = 96 runs a day. With 6 leagues that is at most **576 requests a day**.
+* A league that returned no upcoming events (off-season, no card posted) is re-polled at most every `PROPLINE_IDLE_MINUTES` (120): 12 requests a day instead of 96. With MLB and UFC idle, as on 2026-12-14, usage is about **4 × 96 + 2 × 12 = 408 a day**.
+* Polling stops for the day when PropLine reports `PROPLINE_DAILY_RESERVE` (50) or fewer requests left, and a 429 is not retried once the daily quota is used up. Other 429/5xx responses get one retry.
+* A lock file stops two syncs from overlapping. Each request is logged in `sync_runs` with the remaining daily quota.
+* Other PropLine traffic: the PropLine check workflow uses 6 requests per run (only on pushes that change the PropLine code, or when started by hand).
+
 ### Turning it on
 
-1. Get a key at https://prop-line.com (free plan, no card).
-2. Add it as the GitHub Secret `PROPLINE_API_KEY`. The deploy writes it into `api/config.php` on the server only; it never reaches the browser or the JS bundle.
-3. Make sure the players you want are in the `players` table with `is_tracked = 1`. Quotes are matched to players by name (`full_name`, or `odds_api_name` when a book spells it differently); untracked players are counted in the log and skipped.
-4. Check the result without writing anything: `php api/sync-props.php --propline --sport=NFL --dry-run`. It prints how many quotes came back, how many match tracked players, and a few sample prices.
-5. Schedule the sync as a StackCP cron (e.g. every 15 minutes: `php …/api/sync-props.php --propline --quiet`).
-6. Switch the site to live data with `USE_MOCK_DATA: 'false'` in `.github/workflows/deploy.yml` once there is real data to show. Until then the site keeps serving the labelled demo dataset.
+1. Get a key at https://prop-line.com (free plan, no card). **Done.**
+2. Add it as the GitHub Secret `PROPLINE_API_KEY`. The deploy writes it into `api/config.php` on the server only; it never reaches the browser or the JS bundle. **Done:** `/api/status.php` reports PropLine as `integrated`.
+3. Dry run on the server (writes nothing: no players, odds or `sync_runs` rows): `php <public_html>/api/sync-props.php --propline --sport=NFL --dry-run`. It prints the quotes found, which tracked players are priced, and samples.
+4. First real sync: `php <public_html>/api/sync-props.php --propline`. It adds the tracked roster, stores prices and line history, and sets each tracked player's next game.
+5. StackCP → Scheduled Tasks (Cron), every 15 minutes (`*/15 * * * *`):
+   `php <public_html>/api/sync-props.php --propline --quiet`
+   `<public_html>` is the site's document root on 20i (the sync prints its own absolute path on every run). PHP 8.0 or newer with `pdo_mysql` and `curl`. No working directory or environment variables are needed: settings come from `api/config.php`.
+6. Check readiness: `GET /api/live-check.php` with the header `X-Sync-Token: <SYNC_TOKEN>`. It reports tracked and priced players per league, demo rows that would mix with live data, recent PropLine runs, today's request count and the cron script path. `readyForLive` must be `true`. The live endpoints can be read before switching with the header `X-Preview-Token: <SYNC_TOKEN>` (never cached). Both need `SYNC_TOKEN` (16+ characters) in the server config, and are disabled while it is empty.
+7. Switch the site to live data with `USE_MOCK_DATA: 'false'` in `.github/workflows/deploy.yml`, only once step 6 passes. Demo mode stays available for development (`PP_USE_MOCK_DATA=true`, `VITE_DATA_SOURCE=mock`).
+
+### What the live site shows without game logs
+
+PropLine supplies prices, not box scores. Until game logs are loaded (SportsDataIO for NFL/NBA, or a future PropLine `/players/{name}/games` adapter), live props show prices, line movement and the next game, while hit rates, averages and the Edge Score show "—". The Edge Score is not computed without a hit rate (it used to show a misleading low score).
 
 If The Odds API is also configured, run only one of the two odds tasks (`--odds` or `--propline`): their event ids differ, so running both would split line history for the same game.
 

@@ -85,16 +85,16 @@ pp_run(function (): array {
             'l20' => $chosen['l20'],
             'rank' => $rank,
             'best' => $best,
-            'edge' => pp_edge_score($chosen['l10']['rate'], $rank, PP_TEAM_COUNT[$player['sport']], $chosen['side'], (float) $best['odds']),
+            'edge' => $chosen['l10']['total'] === 0 ? null : pp_edge_score($chosen['l10']['rate'], $rank, PP_TEAM_COUNT[$player['sport']], $chosen['side'], (float) $best['odds']),
             'recent' => array_map(fn ($l) => $l['stats'][$prop['market']] ?? 0, array_slice($logs, 0, 10)),
         ];
     }
 
     $cmp = [
-        'edge' => fn ($a, $b) => $b['edge']['score'] <=> $a['edge']['score'],
+        'edge' => fn ($a, $b) => ($b['edge']['score'] ?? -1) <=> ($a['edge']['score'] ?? -1),
         'l10' => fn ($a, $b) => [$b['l10']['rate'], $b['l20']['rate']] <=> [$a['l10']['rate'], $a['l20']['rate']],
         'l20' => fn ($a, $b) => [$b['l20']['rate'], $b['l10']['rate']] <=> [$a['l20']['rate'], $a['l10']['rate']],
-        'streak' => fn ($a, $b) => [$b['l20']['streak'], $b['edge']['score']] <=> [$a['l20']['streak'], $a['edge']['score']],
+        'streak' => fn ($a, $b) => [$b['l20']['streak'], $b['edge']['score'] ?? -1] <=> [$a['l20']['streak'], $a['edge']['score'] ?? -1],
         'move' => fn ($a, $b) => abs($b['move'] / max($b['openLine'], 0.5)) <=> abs($a['move'] / max($a['openLine'], 0.5)),
     ][$sort];
     usort($rows, $cmp);

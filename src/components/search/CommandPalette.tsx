@@ -5,7 +5,7 @@ import type { Player, Sport, StatKey } from '../../data/types';
 import { useData } from '../../context/DataContext';
 import { useNav } from '../../context/NavContext';
 import { useSearch } from '../../context/SearchContext';
-import { fmtNum, fmtOdds, propRow, type PropRow } from '../../lib/analytics';
+import { fmtNum, fmtOdds, propRow, type PropRow, edgeOf } from '../../lib/analytics';
 import { cn } from '../../lib/cn';
 import { searchLeagues, searchMarkets, searchPlayers, searchTeams, type TeamHit } from '../../lib/search';
 import { BookDot } from '../ui/BookBadge';
@@ -81,7 +81,7 @@ function ItemBody({ item, row, current }: { item: Item; row: PropRow | null; cur
                 {fmtOdds(row.best.odds)} · L10 {row.l10.hits}/{row.l10.total}
               </div>
             </div>
-            <EdgeRing score={row.edge.score} size="sm" showLabel={false} />
+            <EdgeRing score={row.edge?.score ?? null} size="sm" showLabel={false} />
           </div>
         )}
       </>
@@ -210,7 +210,7 @@ export function CommandPalette() {
     const seen = new Set(recents.map((p) => p.id));
     const top = dataset.players
       .filter((p) => inLeague(p.sport) && !seen.has(p.id))
-      .sort((a, b) => (primary.get(b.id)?.edge.score ?? 0) - (primary.get(a.id)?.edge.score ?? 0));
+      .sort((a, b) => edgeOf(primary.get(b.id)) - edgeOf(primary.get(a.id)));
     const out: ResultSection[] = [];
     if (recents.length) out.push({ title: 'Recent', icon: 'recent', items: asPlayers(recents) });
     out.push({ title: league === 'ALL' ? 'Top edges across every league' : `Top ${LEAGUE_META[league].label} edges`, icon: 'top', items: asPlayers(top) });

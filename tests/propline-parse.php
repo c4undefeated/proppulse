@@ -39,6 +39,9 @@ $td2 = $find($q, 'Tee Higgins', 'tds', 'fanduel');
 $check('Yes/No anytime TD uses both quoted prices', count($td2) === 1 && $td2[0]['over'] === 190 && $td2[0]['under'] === -260);
 $check('total quotes = 4', count($q) === 4);
 
+$up = PropLineProvider::upcoming($json);
+$check('upcoming events exclude live games', count($up) === 1 && $up[0]['home_team'] === 'Detroit Lions');
+
 foreach ([['data' => $json], $json[0]] as $i => $wrapped) {
     $check("envelope variant $i accepted", count(PropLineProvider::parse('NFL', $wrapped)) > 0);
 }

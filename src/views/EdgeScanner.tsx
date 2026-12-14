@@ -117,10 +117,10 @@ export function EdgeScanner() {
   const positive = allEv.filter((r) => r.ev > 0);
   const shown = allEv.filter((r) => r.ev * 100 >= minEv && (book === 'ALL' || r.book === book));
   const edgeOf = useMemo(() => {
-    const m = new Map<string, number>();
+    const m = new Map<string, number | null>();
     allEv.forEach((r) => {
       const k = `${r.prop.id}:${r.side}`;
-      if (!m.has(k)) m.set(k, propRow(index, r.prop, r.side)?.edge.score ?? 0);
+      if (!m.has(k)) m.set(k, propRow(index, r.prop, r.side)?.edge?.score ?? null);
     });
     return m;
   }, [allEv, index]);
@@ -135,7 +135,7 @@ export function EdgeScanner() {
   const books = BOOK_ORDER.filter((b) => !BOOKS[b].sharp && dataset.props.some((p) => p.books.some((x) => x.book === b)));
 
   const row = (r: EvRow) => {
-    const edge = edgeOf.get(`${r.prop.id}:${r.side}`) ?? 0;
+    const edge = edgeOf.get(`${r.prop.id}:${r.side}`) ?? null;
     return { edge };
   };
 

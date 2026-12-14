@@ -57,7 +57,7 @@ function pp_json(array $payload, int $status = 200, bool $cacheable = true): voi
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
-        if ($cacheable && $status === 200 && CACHE_SECONDS > 0) {
+        if ($cacheable && $status === 200 && CACHE_SECONDS > 0 && !pp_live_preview()) {
             header('Cache-Control: public, max-age=' . (int) CACHE_SECONDS);
         } else {
             header('Cache-Control: no-store');
@@ -184,12 +184,28 @@ function pp_db(): PDO
     return $pdo;
 }
 
+/**
+ * Operator-only live preview: while the public site still serves demo data, a request carrying
+ * X-Preview-Token = SYNC_TOKEN reads the MySQL (live) data instead, so synced data can be
+ * checked through the real endpoints before USE_MOCK_DATA is turned off. Never cached.
+ */
+function pp_live_preview(): bool
+{
+    static $on = null;
+    if ($on === null) {
+        $token = (string) ($_SERVER['HTTP_X_PREVIEW_TOKEN'] ?? '');
+        $on = USE_MOCK_DATA && !pp_is_cli() && SYNC_TOKEN !== '' && strlen((string) SYNC_TOKEN) >= 16
+            && $token !== '' && hash_equals((string) SYNC_TOKEN, $token);
+    }
+    return $on;
+}
+
 /** Repository for the configured data source. */
 function pp_repo(): Repository
 {
     static $repo = null;
     if ($repo === null) {
-        $repo = USE_MOCK_DATA ? new MockRepository(MOCK_DATA_FILE) : new MysqlRepository(pp_db());
+        $repo = USE_MOCK_DATA && !pp_live_preview() ? new MockRepository(MOCK_DATA_FILE) : new MysqlRepository(pp_db());
     }
     return $repo;
 }

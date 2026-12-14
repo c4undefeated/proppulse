@@ -4,7 +4,7 @@ import { LEAGUES, LEAGUE_META, MARKETS } from '../data/constants';
 import type { Player, Sport } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { propRow, type PropRow } from '../lib/analytics';
+import { propRow, type PropRow, edgeOf } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { gameTime, matchupLabel } from '../lib/format';
 import { fold } from '../lib/search';
@@ -65,7 +65,7 @@ export function PlayersTeams() {
         color: p.teamColor,
         players: [],
       };
-      const rows = (rowsByPlayer.get(p.id) ?? []).sort((a, b) => b.edge.score - a.edge.score);
+      const rows = (rowsByPlayer.get(p.id) ?? []).sort((a, b) => edgeOf(b) - edgeOf(a));
       g.players.push({ player: p, top: rows[0] ?? null, count: rows.length });
       map.set(key, g);
     });
@@ -179,7 +179,7 @@ export function PlayersTeams() {
                               <SideTag side={top.side} line={top.prop.line} className="text-xs" />
                               <span className="mt-0.5 block text-[11px] text-muted">{MARKETS[top.prop.market].short}</span>
                             </span>
-                            <EdgeRing score={top.edge.score} size="sm" showLabel={false} />
+                            <EdgeRing score={top.edge?.score ?? null} size="sm" showLabel={false} />
                           </span>
                         ) : (
                           <span className="shrink-0 text-xs text-slate-500">No props</span>

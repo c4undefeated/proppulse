@@ -50,6 +50,11 @@ const lines = [
   ...required.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
   ...optional.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
   '',
+  '// Operator token for the HTTP sync trigger, /api/live-check.php and the X-Preview-Token live',
+  '// preview. Reuses MIGRATE_TOKEN so no extra secret is needed; the StackCP cron uses the CLI.',
+  `defined('SYNC_TOKEN') || define('SYNC_TOKEN', ${php(process.env.MIGRATE_TOKEN)});`,
+  "defined('SYNC_ALLOW_HTTP') || define('SYNC_ALLOW_HTTP', true);",
+  '',
 ];
 
 mkdirSync(dirname(out), { recursive: true });

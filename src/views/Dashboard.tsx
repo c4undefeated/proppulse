@@ -5,7 +5,7 @@ import type { BookKey, Player, Sport } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
 import { useSearch } from '../context/SearchContext';
-import { americanToProb, fmtNum, propRow, type PropRow } from '../lib/analytics';
+import { americanToProb, fmtNum, propRow, type PropRow, edgeOf } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { absTime, relTime } from '../lib/freshness';
 import { gameKey, gameTime, matchupLabel } from '../lib/format';
@@ -55,7 +55,7 @@ export function Dashboard() {
       dataset.props
         .map((p) => propRow(index, p))
         .filter((r): r is PropRow => !!r)
-        .sort((a, b) => b.edge.score - a.edge.score),
+        .sort((a, b) => edgeOf(b) - edgeOf(a)),
     [dataset.props, index],
   );
 
