@@ -1,13 +1,12 @@
 # PropPulse — Apache config for 20i shared hosting (upload dist/ contents to public_html/)
+# Every module-specific directive is wrapped in <IfModule> so a missing module can't 500 the site.
 Options -Indexes
 DirectoryIndex index.html index.php
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  # Force HTTPS (20i provides free SSL)
-  RewriteCond %{HTTPS} !=on
-  RewriteCond %{HTTP:X-Forwarded-Proto} !https
-  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+  # HTTPS: use StackCP → Manage → SSL → "Force HTTPS". 20i's edge terminates TLS, so an
+  # origin-side redirect here can loop.
 
   # Block dotfiles (except .well-known for SSL validation); also hides the FTP deploy state file
   RewriteRule "(^|/)\.(?!well-known)" - [F]
@@ -45,6 +44,9 @@ DirectoryIndex index.html index.php
   AddType font/woff2 .woff2
 </IfModule>
 
+# Compression: AddOutputFilterByType needs mod_filter too, or Apache rejects the whole file.
 <IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml application/manifest+json
+  <IfModule mod_filter.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml application/manifest+json
+  </IfModule>
 </IfModule>
