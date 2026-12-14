@@ -4,7 +4,7 @@ import { BOOKS, BOOK_ORDER, LEAGUES, LEAGUE_META, MARKETS, SPORT_STATS, TEAM_COU
 import type { BookKey, Side, Sport, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { americanToDecimal, devig, fmtNum, fmtPct, propRow, sharpBook, type PropRow } from '../lib/analytics';
+import { americanToDecimal, devig, fmtNum, fmtPct, propRow, sharpBook, type PropRow, edgeOf } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { dayLabel, gameDayKey, gameKey, gameTime, oppShort } from '../lib/format';
 import { fold } from '../lib/search';
@@ -45,13 +45,13 @@ const evAt = (r: PropRow, price: BoardRow['price']): number | null => {
 };
 
 const sorter: Record<SortKey, (a: BoardRow, b: BoardRow) => number> = {
-  edge: (a, b) => b.edge.score - a.edge.score,
+  edge: (a, b) => edgeOf(b) - edgeOf(a),
   l10: (a, b) => b.l10.rate - a.l10.rate || b.l20.rate - a.l20.rate,
   l20: (a, b) => b.l20.rate - a.l20.rate || b.l10.rate - a.l10.rate,
   ev: (a, b) => (b.ev ?? -9) - (a.ev ?? -9),
-  streak: (a, b) => b.l20.streak - a.l20.streak || b.edge.score - a.edge.score,
+  streak: (a, b) => b.l20.streak - a.l20.streak || edgeOf(b) - edgeOf(a),
   move: (a, b) => Math.abs(b.move / (b.prop.openLine || 1)) - Math.abs(a.move / (a.prop.openLine || 1)),
-  time: (a, b) => Date.parse(a.player.nextGame.startsAt) - Date.parse(b.player.nextGame.startsAt) || b.edge.score - a.edge.score,
+  time: (a, b) => Date.parse(a.player.nextGame.startsAt) - Date.parse(b.player.nextGame.startsAt) || edgeOf(b) - edgeOf(a),
 };
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : d);
@@ -156,7 +156,7 @@ export function PropBoard() {
         if (game !== 'ALL' && gameKey(r.player) !== game) return false;
         if (day !== 'ALL' && gameDayKey(r.player) !== day) return false;
         if (minHit > 0 && (r.l10.total === 0 || r.l10.rate * 100 < minHit)) return false;
-        if (minEdge > 0 && r.edge.score < minEdge) return false;
+        if (minEdge > 0 && edgeOf(r) < minEdge) return false;
         if (minEv > -1 && (r.ev === null || r.ev * 100 < minEv)) return false;
         if (needle && !fold(`${r.player.name} ${r.player.team} ${r.player.teamName} ${MARKETS[r.prop.market].label}`).includes(needle)) return false;
         return true;
@@ -434,7 +434,7 @@ export function PropBoard() {
                         {r.ev === null ? '—' : `${r.ev >= 0 ? '+' : ''}${fmtPct(r.ev, 1)}`}
                       </td>
                       <td className="px-2 text-center">
-                        <EdgeRing score={r.edge.score} size="sm" showLabel={false} />
+                        <EdgeRing score={r.edge?.score ?? null} size="sm" showLabel={false} />
                       </td>
                       <td className="px-2">
                         <MoveTag prop={r.prop} />
@@ -470,7 +470,7 @@ export function PropBoard() {
                         {LEAGUE_META[r.player.sport].emoji} {r.player.team} {oppShort(r.player)} · {gameTime(r.player)}
                       </p>
                     </div>
-                    <EdgeRing score={r.edge.score} size="sm" showLabel={false} />
+                    <EdgeRing score={r.edge?.score ?? null} size="sm" showLabel={false} />
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">

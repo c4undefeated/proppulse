@@ -79,7 +79,7 @@ pp_run(function (): array {
             'best' => $best,
             'l10' => $c['l10'],
             'rank' => $rank,
-            'edge' => pp_edge_score($c['l10']['rate'], $rank, PP_TEAM_COUNT[$p['sport']], $c['side'], (float) $best['odds']),
+            'edge' => $c['l10']['total'] === 0 ? null : pp_edge_score($c['l10']['rate'], $rank, PP_TEAM_COUNT[$p['sport']], $c['side'], (float) $best['odds']),
         ];
     };
 
@@ -107,7 +107,7 @@ pp_run(function (): array {
         ];
     }
     if ($q === '') {
-        usort($rows, fn ($a, $b) => ($b['primary']['edge']['score'] ?? 0) <=> ($a['primary']['edge']['score'] ?? 0));
+        usort($rows, fn ($a, $b) => ($b['primary']['edge']['score'] ?? -1) <=> ($a['primary']['edge']['score'] ?? -1));
         $rows = array_slice($rows, 0, $limit);
     }
 

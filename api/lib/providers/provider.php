@@ -37,4 +37,10 @@ interface OddsProvider
      * @throws ProviderNotReady|RuntimeException
      */
     public function fetchQuotes(string $sport): array;
+
+    /**
+     * Upcoming events seen by the last fetchQuotes() call (used to set players' next game).
+     * @return array<int, array{home_team:string, away_team:string, commence_time:string}>
+     */
+    public function upcomingEvents(): array;
 }

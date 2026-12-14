@@ -8,6 +8,8 @@
     "team": "CIN",
     "teamName": "Cincinnati Bengals",
     "position": "QB",
+    "teamColor": "#FB4F14",
+    "teamColorAlt": "#000000",
     "markets": [
       "pass_yds",
       "pass_tds",
@@ -23,6 +25,8 @@
     "team": "CIN",
     "teamName": "Cincinnati Bengals",
     "position": "WR",
+    "teamColor": "#FB4F14",
+    "teamColorAlt": "#000000",
     "markets": [
       "rec_yds",
       "receptions",
@@ -38,6 +42,8 @@
     "team": "CIN",
     "teamName": "Cincinnati Bengals",
     "position": "WR",
+    "teamColor": "#FB4F14",
+    "teamColorAlt": "#000000",
     "markets": [
       "rec_yds",
       "receptions",
@@ -53,6 +59,8 @@
     "team": "MIN",
     "teamName": "Minnesota Vikings",
     "position": "WR",
+    "teamColor": "#4F2683",
+    "teamColorAlt": "#FFC62F",
     "markets": [
       "rec_yds",
       "receptions",
@@ -68,6 +76,8 @@
     "team": "SF",
     "teamName": "San Francisco 49ers",
     "position": "RB",
+    "teamColor": "#AA0000",
+    "teamColorAlt": "#B3995D",
     "markets": [
       "rush_yds",
       "receptions",
@@ -84,6 +94,8 @@
     "team": "DET",
     "teamName": "Detroit Lions",
     "position": "WR",
+    "teamColor": "#0076B6",
+    "teamColorAlt": "#B0B7BC",
     "markets": [
       "rec_yds",
       "receptions",
@@ -99,6 +111,8 @@
     "team": "BUF",
     "teamName": "Buffalo Bills",
     "position": "QB",
+    "teamColor": "#00338D",
+    "teamColorAlt": "#C60C30",
     "markets": [
       "pass_yds",
       "pass_tds",
@@ -115,6 +129,8 @@
     "team": "DEN",
     "teamName": "Denver Nuggets",
     "position": "C",
+    "teamColor": "#0E2240",
+    "teamColorAlt": "#FEC524",
     "markets": [
       "pts",
       "reb",
@@ -132,6 +148,8 @@
     "team": "DEN",
     "teamName": "Denver Nuggets",
     "position": "PG",
+    "teamColor": "#0E2240",
+    "teamColorAlt": "#FEC524",
     "markets": [
       "pts",
       "reb",
@@ -149,6 +167,8 @@
     "team": "OKC",
     "teamName": "Oklahoma City Thunder",
     "position": "PG",
+    "teamColor": "#007AC1",
+    "teamColorAlt": "#EF3B24",
     "markets": [
       "pts",
       "reb",
@@ -166,6 +186,8 @@
     "team": "LAL",
     "teamName": "Los Angeles Lakers",
     "position": "PG",
+    "teamColor": "#552583",
+    "teamColorAlt": "#FDB927",
     "markets": [
       "pts",
       "reb",
@@ -183,6 +205,8 @@
     "team": "LAL",
     "teamName": "Los Angeles Lakers",
     "position": "SF",
+    "teamColor": "#552583",
+    "teamColorAlt": "#FDB927",
     "markets": [
       "pts",
       "reb",
@@ -200,6 +224,8 @@
     "team": "MIN",
     "teamName": "Minnesota Timberwolves",
     "position": "SG",
+    "teamColor": "#0C2340",
+    "teamColorAlt": "#78BE20",
     "markets": [
       "pts",
       "reb",
@@ -217,6 +243,8 @@
     "team": "NYY",
     "teamName": "New York Yankees",
     "position": "OF",
+    "teamColor": "#0C2340",
+    "teamColorAlt": "#C4CED3",
     "markets": [
       "total_bases",
       "hits",
@@ -232,6 +260,8 @@
     "team": "LAD",
     "teamName": "Los Angeles Dodgers",
     "position": "DH",
+    "teamColor": "#005A9C",
+    "teamColorAlt": "#EF3E42",
     "markets": [
       "total_bases",
       "hits",
@@ -247,6 +277,8 @@
     "team": "DET",
     "teamName": "Detroit Tigers",
     "position": "SP",
+    "teamColor": "#0C2340",
+    "teamColorAlt": "#FA4616",
     "markets": [
       "strikeouts",
       "outs",
@@ -262,6 +294,8 @@
     "team": "PIT",
     "teamName": "Pittsburgh Pirates",
     "position": "SP",
+    "teamColor": "#27251F",
+    "teamColorAlt": "#FDB827",
     "markets": [
       "strikeouts",
       "outs",
@@ -277,6 +311,8 @@
     "team": "EDM",
     "teamName": "Edmonton Oilers",
     "position": "C",
+    "teamColor": "#041E42",
+    "teamColorAlt": "#FF4C00",
     "markets": [
       "sog",
       "points",
@@ -292,6 +328,8 @@
     "team": "COL",
     "teamName": "Colorado Avalanche",
     "position": "C",
+    "teamColor": "#6F263D",
+    "teamColorAlt": "#236192",
     "markets": [
       "sog",
       "points",
@@ -307,6 +345,8 @@
     "team": "COL",
     "teamName": "Colorado Avalanche",
     "position": "D",
+    "teamColor": "#6F263D",
+    "teamColorAlt": "#236192",
     "markets": [
       "sog",
       "points",
@@ -322,6 +362,8 @@
     "team": "TOR",
     "teamName": "Toronto Maple Leafs",
     "position": "C",
+    "teamColor": "#00205B",
+    "teamColorAlt": "#F5F7FF",
     "markets": [
       "sog",
       "points",
@@ -337,6 +379,8 @@
     "team": "MCI",
     "teamName": "Manchester City",
     "position": "FWD",
+    "teamColor": "#6CABDD",
+    "teamColorAlt": "#1C2C5B",
     "markets": [
       "sot",
       "shots",
@@ -352,6 +396,8 @@
     "team": "LIV",
     "teamName": "Liverpool",
     "position": "FWD",
+    "teamColor": "#C8102E",
+    "teamColorAlt": "#F6EB61",
     "markets": [
       "sot",
       "shots",
@@ -367,6 +413,8 @@
     "team": "ARS",
     "teamName": "Arsenal",
     "position": "FWD",
+    "teamColor": "#EF0107",
+    "teamColorAlt": "#F5F7FF",
     "markets": [
       "shots",
       "sot",
@@ -382,6 +430,8 @@
     "team": "AKA",
     "teamName": "American Kickboxing Academy",
     "position": "WW",
+    "teamColor": "#B91C1C",
+    "teamColorAlt": "#F5F7FF",
     "markets": [
       "takedowns",
       "sig_strikes"
@@ -396,6 +446,8 @@
     "team": "TXR",
     "teamName": "Teixeira MMA & Fitness",
     "position": "LHW",
+    "teamColor": "#15803D",
+    "teamColorAlt": "#FACC15",
     "markets": [
       "sig_strikes",
       "takedowns"
@@ -410,6 +462,8 @@
     "team": "CLC",
     "teamName": "Climent Club",
     "position": "LW",
+    "teamColor": "#1D4ED8",
+    "teamColorAlt": "#F5F7FF",
     "markets": [
       "sig_strikes",
       "takedowns"

@@ -93,6 +93,9 @@ final class PropLineProvider implements OddsProvider
 
     public ?int $quotaRemaining = null;
 
+    /** @var array<int, array{home_team:string, away_team:string, commence_time:string}> */
+    private array $events = [];
+
     public function __construct(private HttpClient $http, private SyncLogger $log)
     {
     }
@@ -131,6 +134,7 @@ final class PropLineProvider implements OddsProvider
         $this->quotaRemaining = is_numeric($remaining) ? (int) $remaining : null;
 
         $quotes = self::parse($sport, $json);
+        $this->events = self::upcoming($json);
         $this->log->info('  PropLine: ' . count($quotes) . " normalized $sport quotes"
             . ($this->quotaRemaining !== null ? " · {$this->quotaRemaining} requests left today" : ''));
         return $quotes;
@@ -188,6 +192,26 @@ final class PropLineProvider implements OddsProvider
             }
         }
         return $quotes;
+    }
+
+    public function upcomingEvents(): array
+    {
+        return $this->events;
+    }
+
+    /** @return array<int, array{home_team:string, away_team:string, commence_time:string}> */
+    public static function upcoming(mixed $json): array
+    {
+        $out = [];
+        foreach (self::events($json) as $ev) {
+            if (!is_array($ev) || ($ev['live'] ?? false) === true || ($ev['completed'] ?? false) === true) {
+                continue;
+            }
+            if (is_string($ev['home_team'] ?? null) && is_string($ev['away_team'] ?? null) && is_string($ev['commence_time'] ?? null)) {
+                $out[] = ['home_team' => $ev['home_team'], 'away_team' => $ev['away_team'], 'commence_time' => $ev['commence_time']];
+            }
+        }
+        return $out;
     }
 
     /** array_is_list() for PHP 8.0 */

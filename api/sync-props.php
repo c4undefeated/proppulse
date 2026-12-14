@@ -12,14 +12,18 @@
  *   --odds                The Odds API → prop_odds_snapshots + line_movements + next game
  *   --stats               SportsDataIO → player_game_logs (+ absences)
  *   --defense             recompute team_defense_rankings from logs
- *   --propline            PropLine → prop_odds_snapshots + line_movements (1 request per league)
+ *   --propline            PropLine → prop_odds_snapshots + line_movements + next game (1 request per league).
+ *                         Runs --roster first. A league with no upcoming events is re-polled at most every
+ *                         PROPLINE_IDLE_MINUTES (unless --sport names it); polling stops when PropLine reports
+ *                         PROPLINE_DAILY_RESERVE or fewer requests left today.
+ *   --roster              add / flag the tracked players from database/tracked-players.json
  *   (no task flags = run every task that has credentials configured)
  *   --weeks=N             NFL: re-pull the last N completed weeks (default 1)
- *   --dry-run             fetch + parse, write nothing
+ *   --dry-run             fetch + parse, write nothing (no players, odds or sync_runs rows)
  *   --quiet               only warnings
  *
  * HTTP trigger (only if your plan lacks CLI cron): set SYNC_ALLOW_HTTP = true and SYNC_TOKEN, then
- *   https://example.com/api/sync-props.php?token=<SYNC_TOKEN>&sport=NBA
+ *   curl -H "X-Sync-Token: <SYNC_TOKEN>" "https://example.com/api/sync-props.php?propline&sport=NBA"
  */
 declare(strict_types=1);
 
@@ -29,14 +33,15 @@ require __DIR__ . '/lib/sync.php';
 @set_time_limit(300);
 
 if (!pp_is_cli()) {
-    $token = (string) ($_GET['token'] ?? '');
+    // Prefer the X-Sync-Token header (kept out of access logs); ?token= still works.
+    $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? $_GET['token'] ?? '');
     if (!SYNC_ALLOW_HTTP || SYNC_TOKEN === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
         pp_json(['ok' => false, 'error' => 'Forbidden'], 403, false);
     }
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');
     $opts = ['sport' => $_GET['sport'] ?? 'all'];
-    foreach (['odds', 'stats', 'defense', 'propline', 'dry-run', 'quiet'] as $flag) {
+    foreach (['odds', 'stats', 'defense', 'propline', 'roster', 'dry-run', 'quiet'] as $flag) {
         if (isset($_GET[$flag])) {
             $opts[$flag] = false;
         }
@@ -45,7 +50,7 @@ if (!pp_is_cli()) {
         $opts['weeks'] = $_GET['weeks'];
     }
 } else {
-    $opts = getopt('', ['sport::', 'odds', 'stats', 'defense', 'propline', 'dry-run', 'quiet', 'weeks::', 'help']) ?: [];
+    $opts = getopt('', ['sport::', 'odds', 'stats', 'defense', 'propline', 'roster', 'dry-run', 'quiet', 'weeks::', 'help']) ?: [];
     if (isset($opts['help'])) {
         echo preg_replace('/^ \* ?/m', '', explode('*/', explode('/**', (string) file_get_contents(__FILE__), 2)[1], 2)[0]);
         exit(0);
@@ -53,12 +58,13 @@ if (!pp_is_cli()) {
 }
 
 $sportOpt = strtoupper((string) ($opts['sport'] ?? 'all'));
+$explicitSport = $sportOpt !== 'ALL'; // a single-league run always calls PropLine (no idle backoff)
 $sports = $sportOpt === 'ALL' ? PP_SPORTS : [$sportOpt];
 if (array_diff($sports, PP_SPORTS)) {
     fwrite(STDERR, 'Invalid --sport. Use all, ' . implode(', ', PP_SPORTS) . ".\n");
     exit(2);
 }
-$explicit = array_intersect(['odds', 'stats', 'defense', 'propline'], array_keys($opts));
+$explicit = array_intersect(['odds', 'stats', 'defense', 'propline', 'roster'], array_keys($opts));
 $want = fn (string $task) => !$explicit || in_array($task, $explicit, true);
 $dryRun = isset($opts['dry-run']);
 $weeks = max(1, min(4, (int) ($opts['weeks'] ?? 1)));
@@ -84,6 +90,22 @@ try {
 
 $http = new HttpClient();
 $exit = 0;
+$log->info('PropPulse sync · ' . (realpath(__FILE__) ?: __FILE__) . ' · PHP ' . PHP_VERSION . ($dryRun ? ' · DRY RUN: nothing is written' : ''));
+
+// ------------------------------------------------------------ tracked roster (once per run)
+// PropLine prices are matched to tracked players by name, so make sure the roster exists first.
+if ($want('roster') || $want('propline')) {
+    try {
+        (new RosterSync($db, $log))->run($dryRun);
+    } catch (Throwable $e) {
+        $log->warn('  roster failed: ' . $e->getMessage());
+        $exit = 1;
+    }
+}
+
+// PropLine quota guard: per-league idle backoff + a daily reserve (see docs/DATA_PROVIDERS.md).
+$plStateFile = sys_get_temp_dir() . '/proppulse-propline-state.json';
+$plState = is_file($plStateFile) ? (json_decode((string) file_get_contents($plStateFile), true) ?: []) : [];
 
 foreach ($sports as $sport) {
     $log->info("== $sport ==");
@@ -98,7 +120,7 @@ foreach ($sports as $sport) {
         } elseif ($sdioKey === '') {
             $log->info('  stats: skipped (no SPORTSDATAIO_' . $sport . '_KEY)');
         } else {
-            $run = new SyncRun($db, $sport, 'sportsdataio');
+            $run = new SyncRun($db, $sport, 'sportsdataio', $dryRun);
             $before = $http->requests;
             try {
                 $sdio = new SportsDataIoSync($db, $http, $log);
@@ -135,7 +157,7 @@ foreach ($sports as $sport) {
         } elseif (ODDS_API_KEY === '') {
             $log->info('  odds: skipped (no ODDS_API_KEY)');
         } else {
-            $run = new SyncRun($db, $sport, 'oddsapi');
+            $run = new SyncRun($db, $sport, 'oddsapi', $dryRun);
             $before = $http->requests;
             try {
                 $odds = new OddsApiSync($db, $http, $log);
@@ -150,23 +172,40 @@ foreach ($sports as $sport) {
         }
     }
 
-    // ------------------------------------------------------------ PropLine (provider slot)
+    // ------------------------------------------------------------ PropLine (one bulk request per league)
     if ($want('propline')) {
         $provider = new PropLineProvider($http, $log);
         $reason = $provider->notReadyReason();
+        $idle = $plState['idle'][$sport] ?? 0;
+        $remaining = $plState['remaining'] ?? null;
+        $remainingDay = $plState['remainingDay'] ?? null;
         if ($reason !== null) {
             $log->info("  propline: skipped ($reason)");
+        } elseif ($remaining !== null && $remainingDay === gmdate('Y-m-d') && $remaining <= (int) PROPLINE_DAILY_RESERVE) {
+            $log->warn("  propline: skipped (only $remaining requests left today; keeping " . PROPLINE_DAILY_RESERVE . ' in reserve)');
+        } elseif (!$explicitSport && $idle && time() - $idle < (int) PROPLINE_IDLE_MINUTES * 60) {
+            $log->info('  propline: skipped (no upcoming ' . $sport . ' events at ' . gmdate('H:i', $idle) . ' UTC; rechecking every ' . PROPLINE_IDLE_MINUTES . ' min)');
         } else {
-            $run = new SyncRun($db, $sport, 'propline');
+            $run = new SyncRun($db, $sport, 'propline', $dryRun);
             $before = $http->requests;
             try {
                 $rows = (new ProviderOddsSync($db, $provider, $log))->run($sport, $dryRun);
                 $run->finish('ok', $http->requests - $before, $rows, null, $provider->quotaRemaining);
+                if ($provider->upcomingEvents()) {
+                    unset($plState['idle'][$sport]);
+                } else {
+                    $plState['idle'][$sport] = time();
+                }
             } catch (Throwable $e) {
                 $log->warn('  propline failed: ' . $e->getMessage());
-                $run->finish('error', $http->requests - $before, 0, $e->getMessage());
+                $run->finish('error', $http->requests - $before, 0, $e->getMessage(), $provider->quotaRemaining);
                 $exit = 1;
             }
+            if ($provider->quotaRemaining !== null) {
+                $plState['remaining'] = $provider->quotaRemaining;
+                $plState['remainingDay'] = gmdate('Y-m-d');
+            }
+            $dryRun || @file_put_contents($plStateFile, json_encode($plState));
         }
     }
 }

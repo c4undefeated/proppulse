@@ -216,10 +216,14 @@ export interface PropRow {
   l20: HitSummary;
   rank: number | null;
   best: BestPrice;
-  edge: EdgeBreakdown;
+  /** Null when the player has no recorded games for this market: there is no hit rate to score. */
+  edge: EdgeBreakdown | null;
   move: number; // current − open
   recent: number[]; // last 10 recorded values (most recent first; games without the stat are skipped)
 }
+
+/** Edge Score for sorting: rows without one sort last. */
+export const edgeOf = (r: { edge: EdgeBreakdown | null } | null | undefined): number => r?.edge?.score ?? -1;
 
 export const propRow = (idx: DataIndex, prop: PropLine, forcedSide?: Side): PropRow | null => {
   const player = idx.players.get(prop.playerId);
@@ -245,7 +249,7 @@ export const propRow = (idx: DataIndex, prop: PropLine, forcedSide?: Side): Prop
     l20: chosen.l20,
     rank,
     best,
-    edge: edgeScore(chosen.l10.rate, rank, TEAM_COUNT[player.sport], chosen.side, best.odds),
+    edge: chosen.l10.total ? edgeScore(chosen.l10.rate, rank, TEAM_COUNT[player.sport], chosen.side, best.odds) : null,
     move: prop.line - prop.openLine,
     recent: statValues(logs.slice(0, 10), prop.market),
   };
