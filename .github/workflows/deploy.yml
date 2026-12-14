@@ -4,6 +4,8 @@
 #   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD   20i StackCP → FTP Details
 #   DB_HOST, DB_NAME, DB_USER, DB_PASS       20i StackCP → MySQL Databases
 #   MIGRATE_TOKEN                            long random string (≥ 16 chars), e.g. `openssl rand -hex 32`
+# Optional:
+#   PROPLINE_API_KEY                         PropLine odds API key (server-side sync only)
 name: Deploy to 20i
 
 on:
@@ -52,6 +54,9 @@ jobs:
       - name: Lint PHP
         run: find api database -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      - name: Test PropLine mapping (offline fixture)
+        run: php tests/propline-parse.php
+
       - name: Assemble deploy_bundle/
         run: |
           set -euo pipefail
@@ -85,6 +90,7 @@ jobs:
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASS: ${{ secrets.DB_PASS }}
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
           USE_MOCK_DATA: 'true'
         run: |
           node scripts/write-deploy-config.mjs deploy_bundle/api/config.php

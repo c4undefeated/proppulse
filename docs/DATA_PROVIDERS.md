@@ -1,6 +1,6 @@
 # Data providers
 
-PropPulse reads every number it shows from one normalized model. Upstream providers are adapters that write into that model. This page explains the architecture, what is wired up today, and the exact steps for turning on PropLine, the intended production odds provider.
+PropPulse reads every number it shows from one normalized model. Upstream providers are adapters that write into that model. This page explains the architecture, what is wired up today, and how to turn on PropLine, the production odds provider.
 
 ## Rules
 
@@ -44,19 +44,29 @@ One sportsbook price for one player prop:
 | Demo (`MockRepository`) | everything, simulated | always available; labelled "Demo" |
 | The Odds API | NFL, NBA, MLB, NHL, EPL player props | active when `ODDS_API_KEY` is set |
 | SportsDataIO | NFL and NBA box scores | active when `SPORTSDATAIO_NFL_KEY` / `SPORTSDATAIO_NBA_KEY` are set |
-| PropLine | player props (intended production source) | **awaiting official docs**; the adapter refuses to run |
+| PropLine | player props for NFL, NBA, MLB, NHL, UFC; EPL anytime goalscorer | active when `PROPLINE_API_KEY` is set |
 
-## Turning on PropLine
+## PropLine
 
-`api/lib/providers/propline.php` is a deliberate stub. No endpoint, field name or auth scheme has been guessed: `request()` and `normalize()` throw until they are written from PropLine's official documentation. Until then `--propline` sync runs are skipped with a logged reason, and `status.php` shows PropLine as `awaiting-docs`.
+`api/lib/providers/propline.php`, built from PropLine's official reference (https://prop-line.com/llms-full.txt):
 
-To turn it on:
+* **Request:** one call per league and sync run: `GET https://api.prop-line.com/v1/sports/{sport_key}/odds?markets=…&bookmakers=fanduel,draftkings,betmgm,fanatics,bet365,pinnacle`, with the key in the `X-API-Key` header and gzip on. Six leagues means six requests per run; the free plan allows 1,000 a day, so a sync every 15 minutes (576 a day) fits. The remaining daily quota (`X-Daily-Remaining`) is saved in `sync_runs.quota_remaining`.
+* **Leagues:** `football_nfl`, `basketball_nba`, `baseball_mlb`, `hockey_nhl`, `soccer_epl`, `mma_ufc`.
+* **Markets:** the same keys as The Odds API for NFL, NBA, MLB and NHL, plus `anytime_goal_scorer` (EPL), `player_significant_strikes` and `player_takedowns` (UFC). PropLine has no player-level shots or shots-on-target markets for soccer, so those EPL props stay empty.
+* **Mapping:** the player is the outcome `description`, the line is `point`, and prices are American odds in `price`. Main lines only: alternate lines, milestone rungs ("3+ Total Bases"), suspended outcomes, and live or finished games are skipped. When a book quotes several lines for one player without saying which is main, the most even over/under pair is kept. For anytime TD / goalscorer, a missing "No" price is derived with a 5% hold (the same rule as The Odds API sync).
+* **Not documented by PropLine, handled defensively:** the wrapper of the bulk response (a plain array of events is expected; `{data|events|odds: […]}` and a single event are also accepted, and anything else stops the sync with an error instead of storing guesses).
+* **Test:** `php tests/propline-parse.php` checks the mapping against `tests/fixtures/propline/odds-nfl.json`, with no network or database needed.
 
-1. Get PropLine's official API documentation and a key.
-2. Add GitHub Secrets `PROPLINE_API_KEY` and `PROPLINE_BASE` and map them in `scripts/write-deploy-config.mjs` / `.github/workflows/deploy.yml` (never in frontend code or `VITE_*` variables).
-3. Implement `PropLineProvider::request()` (auth header, endpoints, pagination, rate limits, errors) and `normalize()` (map PropLine's sport, market and book identifiers onto PropPulse's `Sport`, `StatKey` and `BookKey`; drop rows that don't map; don't invent prices for missing sides).
-4. Test against a real response with `php sync-props.php --propline --dry-run`.
-5. Only then set `PROPLINE_CONTRACT_VERIFIED => true` in the server config.
+### Turning it on
+
+1. Get a key at https://prop-line.com (free plan, no card).
+2. Add it as the GitHub Secret `PROPLINE_API_KEY`. The deploy writes it into `api/config.php` on the server only; it never reaches the browser or the JS bundle.
+3. Make sure the players you want are in the `players` table with `is_tracked = 1`. Quotes are matched to players by name (`full_name`, or `odds_api_name` when a book spells it differently); untracked players are counted in the log and skipped.
+4. Check the result without writing anything: `php api/sync-props.php --propline --sport=NFL --dry-run`. It prints how many quotes came back, how many match tracked players, and a few sample prices.
+5. Schedule the sync as a StackCP cron (e.g. every 15 minutes: `php …/api/sync-props.php --propline --quiet`).
+6. Switch the site to live data with `USE_MOCK_DATA: 'false'` in `.github/workflows/deploy.yml` once there is real data to show. Until then the site keeps serving the labelled demo dataset.
+
+If The Odds API is also configured, run only one of the two odds tasks (`--odds` or `--propline`): their event ids differ, so running both would split line history for the same game.
 
 ### What PropLine may not cover
 

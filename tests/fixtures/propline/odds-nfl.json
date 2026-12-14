@@ -1,0 +1,105 @@
+[
+  {
+    "id": "150791",
+    "sport_key": "football_nfl",
+    "home_team": "Detroit Lions",
+    "away_team": "Cincinnati Bengals",
+    "commence_time": "2026-12-18T01:15:00Z",
+    "live": false,
+    "completed": false,
+    "bookmakers": [
+      {
+        "key": "fanduel",
+        "title": "FanDuel",
+        "markets": [
+          {
+            "key": "player_reception_yds",
+            "line_type": "main",
+            "outcomes": [
+              { "name": "Over", "description": "Ja'Marr Chase", "price": -115, "point": 86.5 },
+              { "name": "Under", "description": "Ja'Marr Chase", "price": -105, "point": 86.5 },
+              { "name": "Over", "description": "Tee Higgins", "price": -110, "point": 58.5 },
+              { "name": "Under", "description": "Tee Higgins", "price": -110, "point": 58.5, "suspended_at": "2026-12-17T20:00:00Z" }
+            ]
+          },
+          {
+            "key": "player_reception_yds",
+            "line_type": "alternate",
+            "outcomes": [
+              { "name": "Over", "description": "Ja'Marr Chase", "price": 250, "point": 120.5 },
+              { "name": "Under", "description": "Ja'Marr Chase", "price": -400, "point": 120.5 }
+            ]
+          },
+          {
+            "key": "player_anytime_td",
+            "outcomes": [
+              { "name": "Ja'Marr Chase", "description": "Ja'Marr Chase", "price": 110, "point": null },
+              { "name": "Yes", "description": "Tee Higgins", "price": 190, "point": null },
+              { "name": "No", "description": "Tee Higgins", "price": -260, "point": null }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "draftkings",
+        "title": "DraftKings",
+        "markets": [
+          {
+            "key": "player_rush_yds",
+            "outcomes": [
+              { "name": "Over", "description": "Joe Burrow", "price": -150, "point": 6.5 },
+              { "name": "Under", "description": "Joe Burrow", "price": 120, "point": 6.5 },
+              { "name": "Over", "description": "Joe Burrow", "price": -112, "point": 8.5 },
+              { "name": "Under", "description": "Joe Burrow", "price": -108, "point": 8.5 },
+              { "name": "3+ Rushing Attempts", "description": "Joe Burrow", "price": -300, "point": null }
+            ]
+          },
+          {
+            "key": "player_pass_longest_completion",
+            "outcomes": [
+              { "name": "Over", "description": "Joe Burrow", "price": -110, "point": 38.5 },
+              { "name": "Under", "description": "Joe Burrow", "price": -110, "point": 38.5 }
+            ]
+          }
+        ]
+      },
+      {
+        "key": "bovada",
+        "title": "Bovada",
+        "markets": [
+          {
+            "key": "player_reception_yds",
+            "outcomes": [
+              { "name": "Over", "description": "Ja'Marr Chase", "price": -120, "point": 85.5 },
+              { "name": "Under", "description": "Ja'Marr Chase", "price": -110, "point": 85.5 }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "150792",
+    "sport_key": "football_nfl",
+    "home_team": "Seattle Seahawks",
+    "away_team": "San Francisco 49ers",
+    "commence_time": "2026-12-14T21:25:00Z",
+    "live": true,
+    "completed": false,
+    "bookmakers": [
+      {
+        "key": "pinnacle",
+        "title": "Pinnacle",
+        "markets": [
+          {
+            "key": "player_rush_yds",
+            "outcomes": [
+              { "name": "Over", "description": "Christian McCaffrey", "price": -110, "point": 74.5 },
+              { "name": "Under", "description": "Christian McCaffrey", "price": -110, "point": 74.5 }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

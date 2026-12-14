@@ -73,15 +73,11 @@ $__defaults = [
     'SPORTSDATAIO_NBA_DAYS_BACK' => 3, // NBA: re-pull the last N days of box scores each run
     'SPORTSDATAIO_NFL_SEASON_TYPE' => 'REG', // REG | POST
 
-    // ---------------------------------------------------------------- PropLine (intended production provider)
-    // The PropLine integration has NOT been built against PropLine's official API yet: the
-    // adapter in lib/sync.php reads a placeholder "normalized feed" shape that was never
-    // verified against PropLine's documentation. It stays disabled until
-    // PROPLINE_CONTRACT_VERIFIED is true, which should only be set once lib/providers/propline.php
-    // maps the documented endpoints (see docs/DATA_PROVIDERS.md).
+    // ---------------------------------------------------------------- PropLine (production odds provider)
+    // lib/providers/propline.php · free key at https://prop-line.com · see docs/DATA_PROVIDERS.md.
+    // The key is used server-side only (X-API-Key header from the sync job).
     'PROPLINE_API_KEY' => '',
-    'PROPLINE_BASE' => '',
-    'PROPLINE_CONTRACT_VERIFIED' => false,
+    'PROPLINE_BASE' => 'https://api.prop-line.com',
 
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,

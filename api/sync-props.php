@@ -8,11 +8,11 @@
  * Options
  *   --sport=all|NFL|NBA|MLB|NHL|EPL|UFC   which league(s) to sync (default all)
  *                         Box scores: NFL/NBA via SportsDataIO. Odds: NFL/NBA/MLB/NHL/EPL via The Odds API.
- *                         PropLine (intended production source) is not integrated yet — see docs/DATA_PROVIDERS.md.
+ *                         PropLine: NFL/NBA/MLB/NHL/UFC props + EPL goalscorer (needs PROPLINE_API_KEY).
  *   --odds                The Odds API → prop_odds_snapshots + line_movements + next game
  *   --stats               SportsDataIO → player_game_logs (+ absences)
  *   --defense             recompute team_defense_rankings from logs
- *   --propline            PropLine provider → odds tables (skipped until the integration is verified)
+ *   --propline            PropLine → prop_odds_snapshots + line_movements (1 request per league)
  *   (no task flags = run every task that has credentials configured)
  *   --weeks=N             NFL: re-pull the last N completed weeks (default 1)
  *   --dry-run             fetch + parse, write nothing
@@ -161,7 +161,7 @@ foreach ($sports as $sport) {
             $before = $http->requests;
             try {
                 $rows = (new ProviderOddsSync($db, $provider, $log))->run($sport, $dryRun);
-                $run->finish('ok', $http->requests - $before, $rows);
+                $run->finish('ok', $http->requests - $before, $rows, null, $provider->quotaRemaining);
             } catch (Throwable $e) {
                 $log->warn('  propline failed: ' . $e->getMessage());
                 $run->finish('error', $http->requests - $before, 0, $e->getMessage());

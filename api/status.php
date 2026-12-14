@@ -63,13 +63,13 @@ pp_run(function (): array {
     if (USE_MOCK_DATA) {
         $providers[] = $provider('demo', 'PropPulse demo dataset', 'Simulated players, game logs, odds and movement', 'demo', 'Served while USE_MOCK_DATA is on. Not real sportsbook data.');
     }
-    $propLineReady = PROPLINE_CONTRACT_VERIFIED && PROPLINE_API_KEY !== '' && PROPLINE_BASE !== '';
+    $propLineReady = PROPLINE_API_KEY !== '' && PROPLINE_BASE !== '';
     $providers[] = $provider(
         'propline',
         'PropLine',
-        'Intended production source: props, odds, line movement',
-        $propLineReady ? 'integrated' : 'awaiting-docs',
-        $propLineReady ? null : 'Will be connected once it is built against the official PropLine API documentation. Nothing is fetched from PropLine yet.'
+        'Player-prop odds & line movement (NFL, NBA, MLB, NHL, EPL goalscorer, UFC)',
+        $propLineReady ? 'integrated' : 'not-configured',
+        $propLineReady ? null : 'Add a PropLine API key on the server to start syncing. Nothing is fetched from PropLine yet.'
     );
     $providers[] = $provider('oddsapi', 'The Odds API', 'Odds & line movement (NFL, NBA, MLB, NHL, EPL)', ODDS_API_KEY !== '' ? 'integrated' : 'not-configured');
     $providers[] = $provider(
