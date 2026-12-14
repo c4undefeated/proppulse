@@ -6,7 +6,9 @@ import { SearchProvider } from './context/SearchContext';
 import { SlipProvider } from './context/SlipContext';
 import { CommandPalette } from './components/search/CommandPalette';
 import { DataBanner } from './components/DataStatus';
+import { InstallPrompt } from './components/InstallPrompt';
 import { NavDock, NavRail } from './components/Navigation';
+import { PullToRefresh } from './components/PullToRefresh';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { EmptyState } from './components/ui/EmptyState';
@@ -39,7 +41,17 @@ function NoLiveData() {
   );
 }
 
+/** Keyed per screen so every tab switch / player open plays a short native-style entrance. */
 function CurrentView() {
+  const { route } = useNav();
+  return (
+    <div key={route.view} className="animate-view-in">
+      <ViewFor />
+    </div>
+  );
+}
+
+function ViewFor() {
   const { route } = useNav();
   const { empty } = useData();
   if (route.view === 'picks') return <MyPicks />;
@@ -72,7 +84,8 @@ function Shell() {
         Skip to content
       </a>
       <NavRail />
-      <main id="main" className="mx-auto max-w-[1440px] px-3 pb-32 sm:px-6 lg:pb-12 lg:pl-28">
+      <PullToRefresh />
+      <main id="main" className="mx-auto max-w-[1440px] px-3 pb-[calc(env(safe-area-inset-bottom)+8rem)] sm:px-6 lg:pb-12 lg:pl-28">
         <TopBar />
         <DataBanner />
         <CurrentView />
@@ -82,6 +95,7 @@ function Shell() {
         </footer>
       </main>
       <NavDock />
+      <InstallPrompt />
       <Toast />
       <CommandPalette />
     </div>

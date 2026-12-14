@@ -21,7 +21,7 @@ export function PlayerHeader({ player, edge, prop }: { player: Player; edge: num
   const league = LEAGUE_META[player.sport];
 
   return (
-    <section className="bento animate-float-in overflow-hidden">
+    <section className="selectable bento animate-float-in overflow-hidden">
       {/* soft team-colour wash behind the avatar */}
       <div aria-hidden className="pointer-events-none absolute inset-0 rounded-bento opacity-60" style={{ background: `radial-gradient(45% 90% at 0% 50%, ${player.teamColor}33, transparent 70%)` }} />
       <div className="relative flex flex-col gap-5 md:flex-row md:items-center md:justify-between">

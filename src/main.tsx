@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/space-grotesk';
 import './index.css';
 import App from './App';
+import { registerServiceWorker } from './lib/pwa';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -11,11 +12,5 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-// Register the service worker in production builds only (enables install + offline shell).
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      /* non-fatal: the app works without it */
-    });
-  });
-}
+// Register the service worker in production builds only (install, offline shell, update toast).
+if (import.meta.env.PROD) registerServiceWorker();

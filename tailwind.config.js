@@ -66,6 +66,10 @@ export default {
           '0%': { opacity: '0', transform: 'translateY(16px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        viewIn: {
+          '0%': { opacity: '0', transform: 'translateY(10px) scale(0.995)' },
+          '100%': { opacity: '1', transform: 'none' },
+        },
         shimmer: {
           '0%': { backgroundPosition: '-400px 0' },
           '100%': { backgroundPosition: '400px 0' },
@@ -78,6 +82,8 @@ export default {
         'palette-in': 'paletteIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
         'sheet-in': 'sheetIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
         shimmer: 'shimmer 1.4s linear infinite',
+        // screen change: quick rise + fade, like a native tab / push transition
+        'view-in': 'viewIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both',
       },
     },
   },

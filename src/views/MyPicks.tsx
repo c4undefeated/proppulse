@@ -63,7 +63,7 @@ function Breakdown({ title, rows }: { title: string; rows: { label: string; r: R
     <div className="bento-inset p-4">
       <p className="eyebrow mb-2">{title}</p>
       {rows.length ? (
-        <table className="w-full text-sm">
+        <table className="selectable w-full text-sm">
           <thead>
             <tr className="text-left text-[11px] text-muted">
               <th scope="col" className="pb-1 font-medium">&nbsp;</th>

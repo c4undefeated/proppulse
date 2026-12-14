@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { StatKey } from '../data/types';
 
 export type View = 'home' | 'board' | 'lab' | 'edge' | 'slip' | 'players' | 'picks';
@@ -61,21 +61,62 @@ interface NavState {
 
 const NavCtx = createContext<NavState | null>(null);
 
-const scrollTop = () => {
+/** Same screen (e.g. another player in the Lab): glide up. New screen: start at the top, like a native push. */
+const scrollTop = (sameView: boolean) => {
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  window.scrollTo({ top: 0, behavior: sameView && !reduce ? 'smooth' : 'auto' });
 };
+
+/** Last scroll position per URL hash, so Back / the edge-swipe gesture returns to where you were. */
+const positions = new Map<string, number>();
 
 export function NavProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const restoreTo = useRef<number | null>(null);
+  /** Back fires both popstate and hashchange: handle each URL once. */
+  const handled = useRef(window.location.hash);
 
   useEffect(() => {
-    const onHash = () =>
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        positions.set(window.location.hash, window.scrollY);
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // Back / forward: put the page back where it was once the restored screen has rendered.
+  useLayoutEffect(() => {
+    const y = restoreTo.current;
+    if (y === null) return;
+    restoreTo.current = null;
+    window.scrollTo({ top: y, behavior: 'auto' });
+    // Charts and lists can settle a frame later; retry once if the page was still too short.
+    if (Math.abs(window.scrollY - y) > 2) window.requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
+  }, [route]);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === handled.current) return;
+      handled.current = window.location.hash;
+      // Read the target position now: shrinking content would otherwise clamp and overwrite it.
+      restoreTo.current = positions.get(window.location.hash) ?? 0;
       setRoute((prev) => {
         const next = parse(window.location.hash);
         // Remember the Lab selection while browsing other views.
         return next.view === 'lab' ? next : { ...next, playerId: prev.playerId, market: prev.market };
       });
+    };
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onHash);
     return () => {
@@ -85,6 +126,8 @@ export function NavProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const go = useCallback((r: GoArgs) => {
+    const sameView = routeRef.current.view === r.view;
+    positions.set(window.location.hash, window.scrollY);
     setRoute((prev) => {
       const next: Route =
         r.view === 'lab'
@@ -92,9 +135,10 @@ export function NavProvider({ children }: { children: ReactNode }) {
           : { view: r.view, playerId: prev.playerId, market: prev.market, params: r.params ?? {} };
       const hash = serialize(next);
       if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+      handled.current = hash;
       return next;
     });
-    scrollTop();
+    scrollTop(sameView);
   }, []);
 
   const setParams = useCallback((params: Record<string, string>) => {
@@ -103,6 +147,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
       const next = { ...prev, params: clean };
       const hash = serialize(next);
       if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+      handled.current = hash;
       return next;
     });
   }, []);

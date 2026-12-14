@@ -77,7 +77,7 @@ export function MatchupMatrix({ player, index, market }: { player: Player; index
           </div>
 
           <div className="-mx-1 overflow-x-auto px-1 no-scrollbar">
-            <table className="w-full border-separate border-spacing-1.5 text-center text-xs">
+            <table className="selectable w-full border-separate border-spacing-1.5 text-center text-xs">
               <caption className="sr-only">
                 Defensive rank of {opp} against each position and stat. 1st is the toughest matchup.
               </caption>
