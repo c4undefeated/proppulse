@@ -10,11 +10,63 @@
     background: #080d16;
     -webkit-text-size-adjust: 100%;
   }
+  html,
+  body {
+    /* No rubber-band bounce or browser pull-to-refresh: the app has its own (PullToRefresh). */
+    overscroll-behavior-y: none;
+  }
   body {
     @apply bg-ink font-sans text-text antialiased;
     -webkit-tap-highlight-color: transparent;
     font-feature-settings: 'cv11', 'ss01';
     min-height: 100dvh;
+    /* Landscape notch / Dynamic Island on the sides */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /* Native touch ergonomics: controls don't flash grey or start a text selection on long-press. */
+  button,
+  a,
+  label,
+  summary,
+  nav,
+  [role='button'],
+  [role='tab'],
+  [role='tablist'],
+  [role='switch'],
+  [role='option'],
+  .pill,
+  .icon-btn,
+  .recharts-wrapper {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* Opt back in where people copy things: player bios, stat tables, odds. Form fields always stay editable. */
+  /* (user-select: auto inherits, so children follow .selectable while nested buttons keep none) */
+  .selectable,
+  input,
+  textarea,
+  [contenteditable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+  /* Inner scrollers keep momentum without chaining the scroll into the page behind them. */
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .no-scrollbar {
+    -webkit-overflow-scrolling: touch;
+  }
+  .overflow-y-auto {
+    overscroll-behavior-y: contain;
+  }
+  .overflow-x-auto,
+  .no-scrollbar {
+    overscroll-behavior-x: contain;
   }
   ::selection {
     background: rgba(163, 247, 107, 0.28);

@@ -1,11 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiStatus, Dataset } from '../data/types';
 import { buildIndex, type DataIndex } from '../lib/analytics';
 import { loadDataset, type LoadedFrom, type LoadResult } from '../lib/dataSource';
 import { freshness, isDemo, type Freshness } from '../lib/freshness';
 import { LogoMark } from '../components/ui/Logo';
+import { isStandalone } from '../lib/pwa';
 
 const DEFAULT_STALE_MINUTES = 90;
+/** Foreground resyncs closer together than this are skipped. */
+const RESUME_MIN_GAP_MS = 60_000;
 
 interface DataState {
   dataset: Dataset;
@@ -21,7 +24,11 @@ interface DataState {
   fresh: (iso: string | null | undefined) => Freshness;
   /** True when a live dataset has no players / props yet. */
   empty: boolean;
+  /** Hard reload: shows the loading shell. */
   reload: () => void;
+  /** Background refresh: keeps the current screen and swaps the data in when it arrives. */
+  refresh: () => Promise<void>;
+  refreshing: boolean;
 }
 
 const DataCtx = createContext<DataState | null>(null);
@@ -51,35 +58,87 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LoadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const current = useRef<LoadResult | null>(null);
+  current.current = state;
+  const inFlight = useRef<Promise<void> | null>(null);
+  const lastLoad = useRef(0);
+
   const reload = useCallback(() => {
     setError(null);
     setState(null);
     setAttempt((a) => a + 1);
   }, []);
 
+  const refresh = useCallback((): Promise<void> => {
+    if (inFlight.current) return inFlight.current;
+    setRefreshing(true);
+    const run = loadDataset()
+      .then((r) => {
+        lastLoad.current = Date.now();
+        const prev = current.current;
+        // Never swap a live screen for the demo fallback: a failed background refresh keeps
+        // the last good live data (its freshness badges still age honestly).
+        if (prev && !isDemo(prev.from) && isDemo(r.from)) return;
+        setState(r);
+      })
+      .catch(() => {
+        /* keep what is on screen; the next refresh tries again */
+      })
+      .finally(() => {
+        inFlight.current = null;
+        setRefreshing(false);
+      });
+    inFlight.current = run;
+    return run;
+  }, []);
+
   useEffect(() => {
     let alive = true;
     loadDataset()
-      .then((r) => alive && setState(r))
+      .then((r) => {
+        lastLoad.current = Date.now();
+        if (alive) setState(r);
+      })
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       alive = false;
     };
   }, [attempt]);
 
+  // Home Screen app: resync in the background whenever it returns to the foreground.
+  useEffect(() => {
+    if (!isStandalone()) return;
+    const resume = () => {
+      if (document.visibilityState !== 'visible' || !current.current) return;
+      if (Date.now() - lastLoad.current < RESUME_MIN_GAP_MS) return;
+      void refresh();
+    };
+    const onShow = (e: PageTransitionEvent) => e.persisted && resume();
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, [refresh]);
+
+  const index = useMemo(() => (state ? buildIndex(state.dataset) : null), [state]);
   const value = useMemo<DataState | null>(() => {
-    if (!state) return null;
+    if (!state || !index) return null;
     const staleMinutes = state.status?.oddsStaleMinutes ?? DEFAULT_STALE_MINUTES;
     return {
       ...state,
-      index: buildIndex(state.dataset),
+      index,
       demo: isDemo(state.from),
       staleMinutes,
       fresh: (iso) => freshness(iso, state.from, staleMinutes),
       empty: state.dataset.players.length === 0 || state.dataset.props.length === 0,
       reload,
+      refresh,
+      refreshing,
     };
-  }, [state, reload]);
+  }, [state, index, reload, refresh, refreshing]);
 
   if (error) {
     return (

@@ -45,7 +45,7 @@ export function OddsStrip({ player, prop, side, marketLabel }: { player: Player;
         {/* ------------------------------------------------------------ book table */}
         <div className="min-w-0">
           <div className="-mx-1 overflow-x-auto px-1">
-            <table className="w-full min-w-[440px] text-sm">
+            <table className="selectable w-full min-w-[440px] text-sm">
               <caption className="sr-only">
                 {marketLabel} prices by sportsbook. Best {side} price highlighted.
               </caption>

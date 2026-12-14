@@ -1,9 +1,22 @@
 /* PropPulse service worker: cache-first app shell, network-first API. Offline API fallbacks keep their original capture times, so the UI flags them as stale. */
-const VERSION = 'proppulse-v2';
+// The build stamps __BUILD_ID__ (vite.config.ts), so every deploy ships a byte-different sw.js:
+// that is what makes the browser notice an update and lets the app show its "update ready" toast.
+const VERSION = 'proppulse-v3-__BUILD_ID__';
 const SHELL = ['./', './index.html', './manifest.json', './favicon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches
+      .open(VERSION)
+      .then((c) => c.addAll(SHELL))
+      // First install: take over straight away. An update waits until the user taps the
+      // "update ready" toast (SKIP_WAITING below), so a page is never swapped mid-session.
+      .then(() => (self.registration.active ? undefined : self.skipWaiting())),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

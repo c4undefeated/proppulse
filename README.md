@@ -32,7 +32,7 @@ Every view shows where its data came from: a status chip in the top bar (Demo / 
 
 ```
 index.html, vite.config.ts, tailwind.config.js   Vite/Tailwind config (base "./" so it runs from any folder)
-public/                 favicon.svg, manifest.json, icons/, sw.js, .htaccess (HTTPS, caching, security headers)
+public/                 favicon.svg, manifest.json, icons/, splash/ (iOS launch screens), sw.js, .htaccess (HTTPS, caching, security headers)
 src/
   data/                 types.ts (shared data contract), constants.ts, mockData.ts (seeded demo generator)
   lib/                  analytics.ts (hit rates, edge, de-vig/EV, co-hit), dataSource.ts (API → mock fallback)
@@ -59,7 +59,7 @@ database/
                         prop_odds_snapshots, line_movements, correlated_pairs, sync_runs
   seed-mock.php         loads the demo dataset into MySQL
   migrations/002_multi_league.sql   upgrades an NFL/NBA-era database (new leagues, stat columns, search indexes)
-scripts/render-icons.mjs  re-renders the PWA PNG icons from the SVG logo (needs Playwright)
+scripts/render-icons.mjs  re-renders the PWA PNG icons and iOS launch screens from the SVG logo (npm run icons; needs Playwright)
 scripts/write-deploy-config.mjs  writes api/config.php from env vars (used by the deploy workflow)
 .github/workflows/deploy.yml     CI/CD: build → FTPS upload to 20i → MySQL migrate → smoke test
 ```
@@ -153,5 +153,10 @@ The response shapes match `src/data/types.ts`. `generatedAt` in `get-props.php` 
 ## Notes
 
 * Requires PHP ≥ 8.0 with `pdo_mysql` and `curl`, and MySQL 8 or MariaDB ≥ 10.3 (window functions are used for "last N games").
-* It is a PWA: a manifest, maskable icons and a service worker that caches the app shell and uses network-first for API calls. On iOS it can be added to the home screen.
+* It is a PWA: a manifest, maskable icons and a service worker that caches the app shell and uses network-first for API calls. Added to the Home Screen it runs like a native app:
+  * iOS launch screens (no white flash), safe-area padding for the Dynamic Island and Home Indicator, no input auto-zoom, no rubber-band bounce or grey tap flashes.
+  * Pull down at the top of any screen to refresh, and the data resyncs in the background whenever the app returns to the foreground. Neither blanks the screen, and a failed refresh keeps the last live data rather than falling back to demo.
+  * Screen changes animate, and Back (or the edge swipe) returns to the previous scroll position.
+  * In the browser, an install card offers one-tap **Install App** on Android/Chrome and a Share → Add to Home Screen guide on iPhone Safari ("Don't show again" is remembered).
+  * Every build stamps a new id into `sw.js`, so after a deploy open apps show "New PropPulse update ready — Tap to refresh" and reload into the new build.
 * Demo-mode stats and odds are simulated and labelled as such in the UI. PropPulse is a research tool. 21+, bet responsibly.

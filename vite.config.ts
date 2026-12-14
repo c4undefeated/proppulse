@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -33,9 +33,26 @@ function shipPhpApi(): Plugin {
   };
 }
 
+/**
+ * Stamp a per-build id into dist/sw.js. Without it sw.js is byte-identical across deploys, the
+ * browser never sees a new worker, and installed (Home Screen) users would never get the update toast.
+ */
+function stampServiceWorker(): Plugin {
+  const id = (process.env.GITHUB_SHA ?? '').slice(0, 12) || Date.now().toString(36);
+  return {
+    name: 'proppulse-stamp-sw',
+    apply: 'build',
+    closeBundle() {
+      const sw = resolve(root, 'dist/sw.js');
+      if (!existsSync(sw)) return;
+      writeFileSync(sw, readFileSync(sw, 'utf8').replaceAll('__BUILD_ID__', id));
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), shipPhpApi()],
+  plugins: [react(), shipPhpApi(), stampServiceWorker()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
