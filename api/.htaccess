@@ -7,8 +7,8 @@ Options -Indexes
   RewriteRule ^(lib|data|database)(/|$) - [F,L]
 </IfModule>
 
-# Secrets / config are never served directly (they are require()'d by the endpoints)
-<FilesMatch "^(config|config\.local)\.php$">
+# Secrets / config (config.php, config.local.php, config.example.php) are never served directly
+<FilesMatch "^config(\.[a-z]+)?\.php$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

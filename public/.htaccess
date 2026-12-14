@@ -9,11 +9,16 @@ DirectoryIndex index.html index.php
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-  # Block dotfiles (except .well-known for SSL validation)
+  # Block dotfiles (except .well-known for SSL validation); also hides the FTP deploy state file
   RewriteRule "(^|/)\.(?!well-known)" - [F]
 
-  # SPA fallback (the app uses hash routing, this just protects deep links)
-  RewriteCond %{REQUEST_URI} !^/api/
+  # Deploy-only folders are never served (schema.sql, seed script). /api/migrate.php reads them from disk.
+  RewriteRule ^(database|deploy_bundle)(/|$) - [F,L]
+
+  # /api/*.php (and anything else under /api/) goes straight to PHP, never to the SPA
+  RewriteRule ^api/ - [L]
+
+  # SPA fallback for React deep links (the app uses hash routing, this just protects pasted URLs)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule ^ index.html [L]

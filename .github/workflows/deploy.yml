@@ -1,0 +1,142 @@
+# Build PropPulse, upload it to 20i (StackCP) over FTPS, then create/upgrade the MySQL tables.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD   20i StackCP → FTP Details
+#   DB_HOST, DB_NAME, DB_USER, DB_PASS       20i StackCP → MySQL Databases
+#   MIGRATE_TOKEN                            long random string (≥ 16 chars), e.g. `openssl rand -hex 32`
+name: Deploy to 20i
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never run two deploys at once; a newer push waits for the running one instead of cancelling
+# it half-way through an FTP upload.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE_URL: https://proppulse.nexacloudweb.com
+
+jobs:
+  deploy:
+    name: Build, upload & migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build (typecheck + Vite → dist/)
+        run: npm run build
+
+      - name: Lint PHP
+        run: find api database -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Assemble deploy_bundle/
+        run: |
+          set -euo pipefail
+          rm -rf deploy_bundle
+          mkdir -p deploy_bundle
+
+          # 1) Built SPA at the web root (index.html, assets/, icons, sw.js, .htaccess, and
+          #    dist/api with the generated api/data/mock-data.json)
+          cp -a dist/. deploy_bundle/
+
+          # 2) PHP API and database tooling from the repo (merged over dist/api; keeps mock-data.json)
+          mkdir -p deploy_bundle/api deploy_bundle/database
+          cp -a api/. deploy_bundle/api/
+          cp -a database/. deploy_bundle/database/
+
+          # 3) Root .htaccess: SPA fallback, /api/*.php passed straight through, database/ blocked
+          if [ -f public/.htaccess ]; then cp public/.htaccess deploy_bundle/.htaccess; fi
+
+          # Never ship local credentials or dev leftovers
+          rm -f deploy_bundle/api/config.local.php deploy_bundle/api/config.php
+
+          test -f deploy_bundle/index.html
+          test -f deploy_bundle/api/data/mock-data.json
+          test -f deploy_bundle/api/migrate.php
+          test -f deploy_bundle/database/schema.sql
+
+      - name: Generate api/config.php from secrets
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          USE_MOCK_DATA: 'true'
+        run: |
+          node scripts/write-deploy-config.mjs deploy_bundle/api/config.php
+          php -l deploy_bundle/api/config.php
+          # Prove the secrets were interpolated (no literal "${{ secrets" left), without printing them
+          if grep -q 'secrets\.' deploy_bundle/api/config.php; then
+            echo "config.php still contains a literal secrets reference" >&2
+            exit 1
+          fi
+          echo "Bundle contents:"
+          (cd deploy_bundle && find . -type f | grep -v '/assets/' | sort)
+
+      - name: Upload to 20i over FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: loose
+          local-dir: ./deploy_bundle/
+          server-dir: ./public_html/
+          # The action only deletes files it uploaded itself, so a hand-made
+          # public_html/api/config.local.php on the server is left alone.
+
+      - name: Create / upgrade MySQL tables
+        env:
+          MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Same request as
+          #   curl --fail --silent --show-error "$SITE_URL/api/migrate.php?token=${{ secrets.MIGRATE_TOKEN }}"
+          # but the token is passed via env and URL-encoded, so special characters are safe.
+          response=$(curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 120 \
+            --get --data-urlencode "token=${MIGRATE_TOKEN}" \
+            "$SITE_URL/api/migrate.php")
+          echo "$response"
+          echo "$response" | grep -q '"status":"ok"'
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 "$SITE_URL/" | grep -q '<div id="root">'
+          curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/" | tee /dev/stderr | grep -q '"ok":true'
+          curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/search-players.php?q=judge&limit=1" | grep -q '"ok":true'
+          # Secrets and tooling must not be downloadable
+          for path in api/config.php api/config.local.php database/schema.sql api/data/mock-data.json .ftp-deploy-sync-state.json; do
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 "$SITE_URL/$path")
+            if [ "$code" = "200" ]; then
+              echo "::error::$SITE_URL/$path is publicly readable (HTTP $code)"
+              exit 1
+            fi
+            echo "$path → HTTP $code (blocked)"
+          done

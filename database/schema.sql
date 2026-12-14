@@ -10,6 +10,12 @@
 --   database/migrations/002_multi_league.sql
 -- instead of re-importing this file.
 --
+-- Idempotent & additive: every table is CREATE TABLE IF NOT EXISTS with its keys inline, so it
+-- is safe to run on every deploy. api/migrate.php (called by .github/workflows/deploy.yml) runs it
+-- and also upgrades existing tables in place: it adds missing columns and keys and widens ENUMs, and
+-- never drops or truncates. Only CREATE TABLE IF NOT EXISTS, CREATE INDEX and SET statements are
+-- allowed in this file; migrate.php refuses anything else.
+--
 -- Times are stored in UTC (the API sets the session time_zone to +00:00).
 -- =============================================================================================
 
