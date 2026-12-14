@@ -279,6 +279,15 @@ foreach ($sports as $sport) {
     }
 }
 
+// ------------------------------------------------------------ retention
+if (!$dryRun && ($want('propline') || $want('odds'))) {
+    try {
+        (new OddsPruner($db, $log))->run();
+    } catch (Throwable $e) {
+        $log->warn('  pruning failed: ' . $e->getMessage());
+    }
+}
+
 $log->info("Done · {$http->requests} HTTP request(s)");
 flock($lock, LOCK_UN);
 exit($exit);

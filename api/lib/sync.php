@@ -574,11 +574,76 @@ final class RosterSync
 }
 
 /**
+ * Keeps the odds tables bounded. Every 15-minute sync adds a snapshot per prop and book (about a
+ * million rows a day); the app reads current prices from prop_odds_current and history from
+ * line_movements, so raw snapshots only need a short window.
+ */
+final class OddsPruner
+{
+    private const BATCH = 10000;
+
+    public function __construct(private PDO $db, private SyncLogger $log)
+    {
+    }
+
+    public function run(): void
+    {
+        $snap = $this->deleteBefore('prop_odds_snapshots', gmdate('Y-m-d H:i:s', time() - (int) SNAPSHOT_RETENTION_HOURS * 3600));
+        $moves = $this->deleteBefore('line_movements', gmdate('Y-m-d H:i:s', time() - (int) MOVEMENT_RETENTION_DAYS * 86400));
+        // Kept longer than an auto-added player's listing window, which reads this table.
+        $days = max((int) CURRENT_RETENTION_DAYS, (int) PROPLINE_AUTO_DAYS + 1);
+        $cur = 0;
+        $del = $this->db->prepare('DELETE FROM prop_odds_current WHERE commence_time < UTC_TIMESTAMP() - INTERVAL ? DAY LIMIT ' . self::BATCH);
+        do {
+            $del->execute([$days]);
+            $cur += $n = $del->rowCount();
+        } while ($n === self::BATCH && $cur < (int) PRUNE_MAX_ROWS);
+        if ($snap + $moves + $cur > 0) {
+            $this->log->info(sprintf('Pruned %d odds snapshots older than %d h, %d line moves older than %d days, %d current prices for games over %d days old',
+                $snap, SNAPSHOT_RETENTION_HOURS, $moves, MOVEMENT_RETENTION_DAYS, $cur, $days));
+        }
+    }
+
+    /**
+     * Rows are appended in capture order, so ids rise with captured_at: binary-search the first id
+     * captured at or after $cutoff using primary-key lookups (captured_at alone is not indexed), then
+     * delete everything below it in primary-key batches.
+     */
+    private function deleteBefore(string $table, string $cutoff): int
+    {
+        $lo = (int) $this->db->query("SELECT MIN(id) FROM `$table`")->fetchColumn();
+        $hi = (int) $this->db->query("SELECT MAX(id) FROM `$table`")->fetchColumn() + 1;
+        if ($lo === 0) {
+            return 0;
+        }
+        $probe = $this->db->prepare("SELECT captured_at FROM `$table` WHERE id >= ? ORDER BY id LIMIT 1");
+        while ($lo < $hi) {
+            $mid = intdiv($lo + $hi, 2);
+            $probe->execute([$mid]);
+            $at = $probe->fetchColumn();
+            if ($at === false || (string) $at >= $cutoff) {
+                $hi = $mid;
+            } else {
+                $lo = $mid + 1;
+            }
+        }
+        $total = 0;
+        $del = $this->db->prepare("DELETE FROM `$table` WHERE id < ? ORDER BY id LIMIT " . self::BATCH);
+        do {
+            $del->execute([$lo]);
+            $total += $n = $del->rowCount();
+        } while ($n === self::BATCH && $total < (int) PRUNE_MAX_ROWS);
+        return $total;
+    }
+}
+
+/**
  * Point each tracked player's "next game" at the soonest upcoming event for their team.
  * @param array<int, array{home_team:string, away_team:string, commence_time:string}> $events
  */
-function pp_update_next_games(PDO $db, string $sport, array $events): int
+function pp_update_next_games(PDO $db, string $sport, array $events, ?array &$unmapped = null): int
 {
+    $unmapped = [];
     $upd = $db->prepare(
         'UPDATE players SET next_opponent = ?, next_home = ?, next_game_at = ?
          WHERE sport = ? AND team = ? AND is_tracked = 1 AND (next_game_at IS NULL OR next_game_at < UTC_TIMESTAMP() OR next_game_at > ?)'
@@ -589,6 +654,11 @@ function pp_update_next_games(PDO $db, string $sport, array $events): int
         $home = pp_team_abbr($sport, $e['home_team']);
         $away = pp_team_abbr($sport, $e['away_team']);
         $ts = strtotime($e['commence_time']);
+        foreach ([[$home, $e['home_team']], [$away, $e['away_team']]] as [$abbr, $name]) {
+            if (!$abbr) {
+                $unmapped[$name] = true;
+            }
+        }
         if (!$home || !$away || $ts === false) {
             continue;
         }
@@ -654,7 +724,13 @@ final class ProviderOddsSync
         }
         $events = $this->provider->upcomingEvents();
         if ($events) {
-            $this->log->info('  next games updated for ' . pp_update_next_games($this->db, $sport, $events) . ' tracked players');
+            $changed = pp_update_next_games($this->db, $sport, $events, $unmapped);
+            $listed = (int) $this->db->query("SELECT COUNT(*) FROM players WHERE sport = " . $this->db->quote($sport)
+                . ' AND is_tracked = 1 AND next_game_at >= UTC_TIMESTAMP() - INTERVAL ' . (int) PROPS_STALE_HOURS . ' HOUR')->fetchColumn();
+            $this->log->info("  next games: $changed changed this run · $listed tracked players have an upcoming game listed");
+            if ($unmapped) {
+                $this->log->warn('  next games: team names not recognised (add to PP_TEAM_ALIASES): ' . implode(', ', array_keys($unmapped)));
+            }
         }
         return $written;
     }

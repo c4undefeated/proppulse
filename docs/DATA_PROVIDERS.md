@@ -140,6 +140,22 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
 
 If The Odds API is also configured, run only one of the two odds tasks (`--odds` or `--propline`): their event ids differ, so running both would split line history for the same game.
 
+### Storage and retention
+
+Every sync writes three things:
+* `prop_odds_snapshots`: every captured quote. About a million rows a day, so it is pruned to the last **48 h** (`SNAPSHOT_RETENTION_HOURS`).
+* `prop_odds_current`: one row per player / market / book / game. The app reads prices from here. Rows for games that started more than **7 days** ago are removed (`CURRENT_RETENTION_DAYS`).
+* `line_movements`: the line history behind the movement charts, kept for **30 days** (`MOVEMENT_RETENTION_DAYS`).
+
+Pruning runs at the end of each sync in batches of 10,000 rows, at most `PRUNE_MAX_ROWS` per table per run, so a large backlog clears over a few runs.
+
+### Team names and next games
+
+Soccer events carry whichever sportsbook's spelling listed them first ("Man Utd", "Manchester United FC"), and PropLine sends no team for soccer players on the odds feed.
+* `pp_team_abbr()` ignores FC/AFC, "&"/"and", accents and punctuation, and knows the common short forms. A name it still can't place is printed as `next games: team names not recognised …` in the sync log; add it to `PP_TEAM_ALIASES`.
+* Soccer players get their team from their PropLine game logs.
+* NFL team defenses ("SF 49ers D/ST") take their team from the name.
+
 ### What PropLine may not cover
 
 Odds alone don't drive the Edge Score. It also needs:
