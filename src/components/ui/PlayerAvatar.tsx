@@ -12,18 +12,18 @@ export function PlayerAvatar({ player, size = 'md', ring = false, className }: {
   const initials = `${player.firstName[0] ?? ''}${player.lastName.replace(/^St\. /, 'S')[0] ?? ''}`;
   return (
     <span
-      className={cn('relative inline-grid shrink-0 place-items-center rounded-full font-display font-bold text-white', SIZES[size], ring && 'ring-2 ring-volt/70 ring-offset-2 ring-offset-[#121621]', className)}
+      className={cn('relative inline-grid shrink-0 place-items-center rounded-full font-display font-bold text-text', SIZES[size], ring && 'ring-2 ring-white/15 ring-offset-2 ring-offset-surface', className)}
       style={{
-        background: `radial-gradient(120% 120% at 30% 20%, ${player.teamColor} 0%, ${player.teamColor}CC 45%, #0B0E15 100%)`,
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.25), 0 8px 24px -8px ${player.teamColor}AA`,
+        background: `radial-gradient(120% 120% at 30% 20%, ${player.teamColor} 0%, ${player.teamColor}CC 45%, #080D16 100%)`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 18px -10px ${player.teamColor}99`,
       }}
       aria-hidden
     >
       <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">{initials}</span>
       {size === 'lg' && player.jersey > 0 && (
         <span
-          className="absolute -bottom-1 -right-1 grid h-8 min-w-8 place-items-center rounded-full border-2 border-[#121621] px-1.5 text-xs font-bold text-obsidian"
-          style={{ background: player.teamColorAlt === '#000000' ? '#F5F7FF' : player.teamColorAlt }}
+          className="absolute -bottom-1 -right-1 grid h-8 min-w-8 place-items-center rounded-full border-2 border-surface px-1.5 text-xs font-bold text-obsidian"
+          style={{ background: player.teamColorAlt === '#000000' ? '#F8FAFC' : player.teamColorAlt }}
         >
           {player.jersey}
         </span>

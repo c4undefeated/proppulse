@@ -4,11 +4,13 @@
  *
  *   SportsDataIO  → player_game_logs (+ league-wide players) → absences → team_defense_rankings
  *   The Odds API  → prop_odds_snapshots + line_movements + players.next_* (upcoming matchup)
- *   PropLine      → same as The Odds API, from a normalized JSON feed (optional)
+ *   Providers     → lib/providers/* (PropLine slot, not yet integrated) → same writers as The Odds API
  */
 declare(strict_types=1);
 
 require_once __DIR__ . '/teams.php';
+require_once __DIR__ . '/providers/provider.php';
+require_once __DIR__ . '/providers/propline.php';
 
 final class SyncLogger
 {
@@ -416,47 +418,25 @@ final class OddsApiSync
 }
 
 // =============================================================================================
-// PropLine adapter — any feed returning PropPulse-normalized props JSON:
-//   GET {PROPLINE_BASE}/props?sport=nfl   (header X-API-Key: PROPLINE_API_KEY)
-//   { "props": [ { "event_id", "commence_time" (ISO-8601), "player", "market", "book",
-//                  "line", "over", "under" }, ... ] }
-//   market may be a PropPulse key (rec_yds) or an Odds-API key (player_reception_yds).
+// Provider-backed odds sync: any OddsProvider (lib/providers/*) → normalized quotes → OddsWriter
 // =============================================================================================
-final class PropLineSync
+final class ProviderOddsSync
 {
-    public function __construct(private PDO $db, private HttpClient $http, private SyncLogger $log)
+    public function __construct(private PDO $db, private OddsProvider $provider, private SyncLogger $log)
     {
     }
 
     public function run(string $sport, bool $dryRun): int
     {
-        $url = rtrim((string) PROPLINE_BASE, '/') . '/props?' . http_build_query(['sport' => strtolower($sport)]);
-        $payload = $this->http->getJson($url, ['X-API-Key: ' . PROPLINE_API_KEY]);
-        $map = OddsApiSync::MARKETS[$sport] ?? []; // PropLine may already use PropPulse keys (e.g. UFC sig_strikes)
         $valid = PP_MARKETS[$sport];
-        $rows = [];
-        foreach ($payload['props'] ?? [] as $p) {
-            $market = $map[$p['market'] ?? ''] ?? ($p['market'] ?? '');
-            $book = strtolower((string) ($p['book'] ?? ''));
-            if (!in_array($market, $valid, true) || !isset(OddsApiSync::BOOKS[$book]) || !isset($p['over'], $p['under'], $p['line'], $p['player'], $p['event_id'])) {
-                continue;
-            }
-            $rows[] = [
-                'eventId' => (string) $p['event_id'],
-                'commence' => gmdate('Y-m-d H:i:s', strtotime((string) ($p['commence_time'] ?? 'now'))),
-                'player' => (string) $p['player'],
-                'market' => $market,
-                'book' => $book,
-                'line' => (float) $p['line'],
-                'over' => (int) $p['over'],
-                'under' => (int) $p['under'],
-            ];
-        }
-        $this->log->info('  PropLine: ' . count($rows) . " normalized $sport lines");
+        $rows = array_values(array_filter(
+            $this->provider->fetchQuotes($sport),
+            fn (array $q) => in_array($q['market'], $valid, true) && isset(OddsApiSync::BOOKS[$q['book']])
+        ));
         if ($dryRun) {
             return 0;
         }
-        return (new OddsWriter($this->db, $sport, $this->log))->write($rows, 'propline', gmdate('Y-m-d H:i:s'));
+        return (new OddsWriter($this->db, $sport, $this->log))->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
     }
 }
 

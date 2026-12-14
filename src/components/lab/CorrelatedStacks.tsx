@@ -13,14 +13,15 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
   const pairs = dataset.correlations
     .filter((c) => c.legs.some((l) => l.playerId === player.id))
     .map((c) => correlationStats(index, c))
-    .filter((s) => s.shared > 0)
+    .filter((s) => s.shared >= 5) // below 5 shared games the co-hit rate is noise
+    .filter((s) => s.pair.legs.every((l) => (index.props.get(`${l.playerId}:${l.market}`)?.books.length ?? 0) > 0))
     .sort((a, b) => b.coHitRate - a.coHitRate)
     .slice(0, 3);
 
   if (!pairs.length) return null;
 
   return (
-    <Bento title="Correlated Stacks" subtitle="Same-game co-hit rate at current lines across shared games" icon={<Link2 size={15} />}>
+    <Bento title="Correlated stacks" subtitle="How often both legs hit in the same game, at current lines (needs 5+ shared games)" icon={<Link2 size={15} />} info="coHit">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {pairs.map((s) => {
           const legs = s.pair.legs.map((l) => {
@@ -34,12 +35,12 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
             <article key={s.pair.id} className="bento-inset flex flex-col gap-3 p-4 transition-transform duration-300 hover:scale-[1.01]">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold text-white">{s.pair.label}</p>
-                  <p className="mt-0.5 text-xs text-white/45">{s.pair.note}</p>
+                  <p className="font-display text-sm font-semibold text-text">{s.pair.label}</p>
+                  <p className="mt-0.5 text-xs text-muted">{s.pair.note}</p>
                 </div>
-                <span className="shrink-0 rounded-full border border-cyan/40 bg-cyan/10 px-2.5 py-1 text-center leading-none">
-                  <span className="block font-display text-lg font-bold text-cyan num">{fmtPct(s.coHitRate)}</span>
-                  <span className="text-[9px] font-semibold uppercase tracking-wider text-cyan/70">co-hit</span>
+                <span className="shrink-0 rounded-full border border-teal/30 bg-teal/10 px-2.5 py-1 text-center leading-none">
+                  <span className="block font-display text-lg font-bold text-teal num">{fmtPct(s.coHitRate)}</span>
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-teal/70">co-hit</span>
                 </span>
               </div>
 
@@ -53,18 +54,18 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
                     <PlayerAvatar player={p} size="xs" />
                     <span className="min-w-0 flex-1 truncate text-sm">
                       <span className="font-semibold">{p.lastName}</span>{' '}
-                      <span className="text-white/55">
+                      <span className="text-muted">
                         {leg.side === 'over' ? 'O' : 'U'} {fmtNum(prop.line)} {MARKETS[leg.market].short}
                       </span>
                     </span>
-                    <span className="text-xs font-semibold text-volt num">{fmtOdds(best.odds)}</span>
+                    <span className="text-xs font-semibold text-accent num">{fmtOdds(best.odds)}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs text-white/50">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted">
                 <span className="num">
-                  {s.coHits}/{s.shared} games · {(s.lift || 1).toFixed(2)}× vs indep. ({fmtPct(independent)})
+                  {s.coHits}/{s.shared} games · {(s.lift || 1).toFixed(2)}× lift · {fmtPct(independent)} if independent
                 </span>
               </div>
               <button

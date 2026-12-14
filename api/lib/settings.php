@@ -73,14 +73,20 @@ $__defaults = [
     'SPORTSDATAIO_NBA_DAYS_BACK' => 3, // NBA: re-pull the last N days of box scores each run
     'SPORTSDATAIO_NFL_SEASON_TYPE' => 'REG', // REG | POST
 
-    // ---------------------------------------------------------------- PropLine (optional normalized props feed)
-    // Any feed that returns the normalized JSON documented in README → "PropLine adapter".
+    // ---------------------------------------------------------------- PropLine (intended production provider)
+    // The PropLine integration has NOT been built against PropLine's official API yet: the
+    // adapter in lib/sync.php reads a placeholder "normalized feed" shape that was never
+    // verified against PropLine's documentation. It stays disabled until
+    // PROPLINE_CONTRACT_VERIFIED is true, which should only be set once lib/providers/propline.php
+    // maps the documented endpoints (see docs/DATA_PROVIDERS.md).
     'PROPLINE_API_KEY' => '',
     'PROPLINE_BASE' => '',
+    'PROPLINE_CONTRACT_VERIFIED' => false,
 
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,
     'PROPS_STALE_HOURS' => 6,          // hide props whose event started more than N hours ago
+    'ODDS_STALE_MINUTES' => 90,        // the UI flags live prices captured longer ago than this
 ];
 
 foreach ($__defaults as $__name => $__default) {

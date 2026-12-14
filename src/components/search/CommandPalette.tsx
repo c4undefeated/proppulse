@@ -1,13 +1,13 @@
-import { ArrowDown, ArrowUp, CornerDownLeft, History, Search, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BarChart3, CornerDownLeft, History, Search, Shield, Sparkles, Trophy, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { LEAGUES, LEAGUE_META, MARKETS } from '../../data/constants';
-import type { Player, Sport } from '../../data/types';
+import type { Player, Sport, StatKey } from '../../data/types';
 import { useData } from '../../context/DataContext';
 import { useNav } from '../../context/NavContext';
 import { useSearch } from '../../context/SearchContext';
 import { fmtNum, fmtOdds, propRow, type PropRow } from '../../lib/analytics';
 import { cn } from '../../lib/cn';
-import { searchPlayers } from '../../lib/search';
+import { searchLeagues, searchMarkets, searchPlayers, searchTeams, type TeamHit } from '../../lib/search';
 import { BookDot } from '../ui/BookBadge';
 import { EdgeRing } from '../ui/EdgeRing';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
@@ -33,29 +33,101 @@ const nextOpponent = (p: Player): string => {
   return `${g.home ? 'vs' : '@'} ${g.opponent} · ${g.event ?? date}`;
 };
 
-/** Glowing league pill, colour-keyed per league. */
+/** Compact league pill with a colour dot. */
 export function LeaguePill({ sport, className }: { sport: Sport; className?: string }) {
   const l = LEAGUE_META[sport];
   return (
-    <span
-      className={cn('inline-flex shrink-0 items-center rounded-full border px-2 py-px text-[10px] font-bold tracking-wide', className)}
-      style={{ color: l.color, borderColor: `${l.color}66`, background: `${l.color}17`, boxShadow: `0 0 12px ${l.color}40` }}
-    >
+    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-px text-[10px] font-bold tracking-wide text-slate-300', className)}>
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: l.color }} aria-hidden />
       {l.label}
     </span>
   );
 }
 
+type Item =
+  | { kind: 'player'; id: string; player: Player }
+  | { kind: 'team'; id: string; team: TeamHit }
+  | { kind: 'league'; id: string; sport: Sport; count: number }
+  | { kind: 'market'; id: string; market: StatKey; count: number };
+
+function ItemBody({ item, row, current }: { item: Item; row: PropRow | null; current: boolean }) {
+  if (item.kind === 'player') {
+    const p = item.player;
+    const mk = MARKETS[p.markets[0]];
+    return (
+      <>
+        <PlayerAvatar player={p} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-display text-[15px] font-semibold text-text">{p.name}</span>
+            <LeaguePill sport={p.sport} />
+            {current && <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">Viewing</span>}
+          </div>
+          <div className="mt-0.5 truncate text-xs text-muted">
+            <span className="text-slate-300">
+              {p.team} · {p.position}
+            </span>{' '}
+            · {nextOpponent(p)}
+          </div>
+        </div>
+        {row && (
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="text-right leading-tight">
+              <div className="whitespace-nowrap text-[13px] font-semibold text-text num">
+                <span className={row.side === 'over' ? 'text-accent' : 'text-teal'}>{row.side === 'over' ? 'O' : 'U'}</span> {fmtNum(row.prop.line)} <span className="text-muted">{mk.short}</span>
+              </div>
+              <div className="mt-0.5 hidden items-center justify-end gap-1 text-[11px] text-muted num sm:flex">
+                <BookDot book={row.best.book} />
+                {fmtOdds(row.best.odds)} · L10 {row.l10.hits}/{row.l10.total}
+              </div>
+            </div>
+            <EdgeRing score={row.edge.score} size="sm" showLabel={false} />
+          </div>
+        )}
+      </>
+    );
+  }
+  const icon =
+    item.kind === 'team' ? (
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold text-text" style={{ background: item.team.color }}>
+        {item.team.code}
+      </span>
+    ) : item.kind === 'league' ? (
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-lg">{LEAGUE_META[item.sport].emoji}</span>
+    ) : (
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-accent">
+        <BarChart3 size={16} />
+      </span>
+    );
+  const title = item.kind === 'team' ? item.team.name : item.kind === 'league' ? `${LEAGUE_META[item.sport].label} · ${LEAGUE_META[item.sport].full}` : MARKETS[item.market].label;
+  const sub =
+    item.kind === 'team'
+      ? `${item.team.sport} team · ${item.team.players} tracked player${item.team.players === 1 ? '' : 's'}`
+      : item.kind === 'league'
+        ? `${item.count} props · open the Prop Board`
+        : `${MARKETS[item.market].sport} market · ${item.count} props`;
+  return (
+    <>
+      {icon}
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-display text-[15px] font-semibold text-text">{title}</div>
+        <div className="truncate text-xs text-muted">{sub}</div>
+      </div>
+      <span className="shrink-0 text-[11px] text-slate-500">{item.kind === 'team' ? 'Roster' : 'Prop Board'}</span>
+    </>
+  );
+}
+
 interface ResultSection {
   title: string;
-  icon: 'recent' | 'top' | null;
-  items: Player[];
+  icon: 'recent' | 'top' | 'team' | 'league' | 'market' | null;
+  items: Item[];
 }
 
 export function CommandPalette() {
   const { open, seed, closeSearch, shortcut } = useSearch();
   const { dataset, index } = useData();
-  const { openPlayer, route } = useNav();
+  const { openPlayer, route, go } = useNav();
   const [query, setQuery] = useState('');
   const [league, setLeague] = useState<LeagueFilter>('ALL');
   const [active, setActive] = useState(0);
@@ -108,22 +180,42 @@ export function CommandPalette() {
     return c;
   }, [q, matches, dataset.players]);
 
+  const propCount = useMemo(() => {
+    const byMarket = new Map<StatKey, number>();
+    const bySport = new Map<Sport, number>();
+    dataset.props.forEach((p) => {
+      byMarket.set(p.market, (byMarket.get(p.market) ?? 0) + 1);
+      const sp = index.players.get(p.playerId)?.sport;
+      if (sp) bySport.set(sp, (bySport.get(sp) ?? 0) + 1);
+    });
+    return { byMarket, bySport };
+  }, [dataset.props, index]);
+
   const sections: ResultSection[] = useMemo(() => {
-    const inLeague = (p: Player) => league === 'ALL' || p.sport === league;
+    const inLeague = (sp: Sport) => league === 'ALL' || sp === league;
+    const asPlayers = (ps: Player[]): Item[] => ps.map((p) => ({ kind: 'player', id: `p:${p.id}`, player: p }));
     if (q) {
-      const items = matches.map((m) => m.player).filter(inLeague);
-      return [{ title: `${items.length} ${items.length === 1 ? 'player' : 'players'}`, icon: null, items }];
+      const players = matches.map((m) => m.player).filter((p) => inLeague(p.sport));
+      const teams = searchTeams(dataset.players, q).filter((t) => inLeague(t.sport));
+      const leagues = searchLeagues(q).filter((l) => inLeague(l.sport) && propCount.bySport.has(l.sport));
+      const markets = searchMarkets(q, new Set(propCount.byMarket.keys())).filter((m) => inLeague(MARKETS[m.key].sport));
+      const out: ResultSection[] = [];
+      if (players.length) out.push({ title: `${players.length} ${players.length === 1 ? 'player' : 'players'}`, icon: null, items: asPlayers(players) });
+      if (teams.length) out.push({ title: 'Teams', icon: 'team', items: teams.map((t) => ({ kind: 'team', id: `t:${t.key}`, team: t })) });
+      if (leagues.length) out.push({ title: 'Leagues', icon: 'league', items: leagues.map((l) => ({ kind: 'league', id: `l:${l.sport}`, sport: l.sport, count: propCount.bySport.get(l.sport) ?? 0 })) });
+      if (markets.length) out.push({ title: 'Markets', icon: 'market', items: markets.map((m) => ({ kind: 'market', id: `m:${m.key}`, market: m.key, count: propCount.byMarket.get(m.key) ?? 0 })) });
+      return out;
     }
-    const recents = recent.map((id) => index.players.get(id)).filter((p): p is Player => !!p && inLeague(p));
+    const recents = recent.map((id) => index.players.get(id)).filter((p): p is Player => !!p && inLeague(p.sport));
     const seen = new Set(recents.map((p) => p.id));
     const top = dataset.players
-      .filter((p) => inLeague(p) && !seen.has(p.id))
+      .filter((p) => inLeague(p.sport) && !seen.has(p.id))
       .sort((a, b) => (primary.get(b.id)?.edge.score ?? 0) - (primary.get(a.id)?.edge.score ?? 0));
     const out: ResultSection[] = [];
-    if (recents.length) out.push({ title: 'Recent', icon: 'recent', items: recents });
-    out.push({ title: league === 'ALL' ? 'Top edges across every league' : `Top ${LEAGUE_META[league].label} edges`, icon: 'top', items: top });
+    if (recents.length) out.push({ title: 'Recent', icon: 'recent', items: asPlayers(recents) });
+    out.push({ title: league === 'ALL' ? 'Top edges across every league' : `Top ${LEAGUE_META[league].label} edges`, icon: 'top', items: asPlayers(top) });
     return out;
-  }, [q, matches, league, recent, index, dataset.players, primary]);
+  }, [q, matches, league, recent, index, dataset.players, primary, propCount]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
 
@@ -136,17 +228,34 @@ export function CommandPalette() {
 
   if (!open) return null;
 
-  const select = (p: Player | undefined) => {
-    if (!p) return;
-    const next = [p.id, ...recent.filter((id) => id !== p.id)].slice(0, MAX_RECENT);
+  const remember = (id: string) => {
+    const next = [id, ...recent.filter((x) => x !== id)].slice(0, MAX_RECENT);
     try {
       localStorage.setItem(RECENT_KEY, JSON.stringify(next));
     } catch {
       /* private mode: recents are a nicety */
     }
-    restoreFocus.current = null; // the Lab re-renders; don't yank focus back to the old element
+  };
+
+  const select = (item: Item | undefined) => {
+    if (!item) return;
+    restoreFocus.current = null; // the view re-renders; don't yank focus back to the old element
     closeSearch();
-    openPlayer(p.id);
+    switch (item.kind) {
+      case 'player':
+        remember(item.player.id);
+        openPlayer(item.player.id);
+        break;
+      case 'team':
+        go({ view: 'players', params: { sport: item.team.sport, team: item.team.key } });
+        break;
+      case 'league':
+        go({ view: 'board', params: { sport: item.sport } });
+        break;
+      case 'market':
+        go({ view: 'board', params: { sport: MARKETS[item.market].sport, market: item.market } });
+        break;
+    }
   };
 
   const leagueOrder: LeagueFilter[] = ['ALL', ...LEAGUES.map((l) => l.key)];
@@ -221,28 +330,28 @@ export function CommandPalette() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[max(env(safe-area-inset-top),12px)] sm:px-6 sm:pt-[12vh]" onKeyDown={onKeyDown}>
-      <div aria-hidden className="absolute inset-0 animate-fade-in bg-[#06080D]/70 backdrop-blur-md" onClick={closeSearch} />
+      <div aria-hidden className="absolute inset-0 animate-fade-in bg-ink/70 backdrop-blur-md" onClick={closeSearch} />
 
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Search players across every league"
-        className="relative flex max-h-[min(78vh,680px)] w-full max-w-2xl animate-palette-in flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#121621]/90 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8),0_0_0_1px_rgba(255,255,255,0.03)] backdrop-blur-2xl"
+        aria-label="Search players, teams, leagues and markets"
+        className="relative flex max-h-[min(78vh,680px)] w-full max-w-2xl animate-palette-in flex-col overflow-hidden rounded-[28px] border border-white/10 bg-elevated/95 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8),0_0_0_1px_rgba(255,255,255,0.03)] backdrop-blur-2xl"
       >
         <div aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
 
         {/* Query */}
         <div className="flex shrink-0 items-center gap-3 px-4 pb-3 pt-4 sm:px-5">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-volt/15 text-volt shadow-volt">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
             <Search size={18} />
           </span>
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Player, team or position…"
-            className="min-w-0 flex-1 bg-transparent font-display text-lg font-medium text-white placeholder:text-white/30 outline-none sm:text-xl"
+            placeholder="Player, team, league or market…"
+            className="min-w-0 flex-1 bg-transparent font-display text-lg font-medium text-text placeholder:text-slate-500 outline-none sm:text-xl"
             role="combobox"
             aria-expanded="true"
             aria-controls={`${uid}-list`}
@@ -254,17 +363,17 @@ export function CommandPalette() {
             enterKeyHint="go"
           />
           {query && (
-            <button onClick={() => setQuery('')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-white" aria-label="Clear search">
+            <button onClick={() => setQuery('')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted hover:bg-white/10 hover:text-text" aria-label="Clear search">
               <X size={15} />
             </button>
           )}
           <button
             onClick={closeSearch}
-            className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-white/50 transition hover:bg-white/10 hover:text-white sm:block"
+            className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-muted transition hover:bg-white/10 hover:text-text sm:block"
           >
             Esc
           </button>
-          <button onClick={closeSearch} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/[0.06] text-white/70 sm:hidden" aria-label="Close search">
+          <button onClick={closeSearch} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/[0.06] text-slate-300 sm:hidden" aria-label="Close search">
             <X size={17} />
           </button>
         </div>
@@ -286,16 +395,16 @@ export function CommandPalette() {
                 disabled={k !== 'ALL' && n === 0 && !on}
                 className={cn(
                   'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-300 active:scale-95 disabled:opacity-30',
-                  on ? 'text-obsidian' : 'border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/[0.08] hover:text-white',
+                  on ? 'text-ink' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-text',
                 )}
                 style={
                   on
-                    ? { background: meta?.color ?? '#BBFF00', borderColor: meta?.color ?? '#BBFF00', boxShadow: `0 0 18px ${meta?.color ?? '#BBFF00'}66` }
-                    : { transitionTimingFunction: 'cubic-bezier(0.34,1.56,0.64,1)' }
+                    ? { background: meta?.color ?? '#A3F76B', borderColor: meta?.color ?? '#A3F76B' }
+                    : undefined
                 }
               >
                 {meta ? `${meta.emoji} ${meta.label}` : 'All'}
-                <span className={cn('num rounded-full px-1.5 text-[10px]', on ? 'bg-black/15' : 'bg-white/[0.07] text-white/45')}>{n}</span>
+                <span className={cn('num rounded-full px-1.5 text-[10px]', on ? 'bg-black/15' : 'bg-white/[0.07] text-muted')}>{n}</span>
               </button>
             );
           })}
@@ -304,17 +413,17 @@ export function CommandPalette() {
         <div className="h-px shrink-0 bg-white/[0.06]" />
 
         {/* Results */}
-        <div ref={listRef} id={`${uid}-list`} role="listbox" aria-label="Players" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 sm:px-3">
+        <div ref={listRef} id={`${uid}-list`} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2 sm:px-3">
           {flat.length === 0 && (
             <div className="px-4 py-12 text-center">
-              <div className="font-display text-base font-semibold text-white/80">No players match “{q}”</div>
-              <div className="mt-1 text-sm text-white/40">
+              <div className="font-display text-base font-semibold text-slate-200">Nothing matches “{q}”</div>
+              <div className="mt-1 text-sm text-slate-500">
                 {league !== 'ALL' && counts.ALL > 0 ? (
-                  <button className="text-cyan hover:underline" onClick={() => setLeague('ALL')}>
+                  <button className="text-teal hover:underline" onClick={() => setLeague('ALL')}>
                     {counts.ALL} {counts.ALL === 1 ? 'match' : 'matches'} in other leagues — show all
                   </button>
                 ) : (
-                  'Try a last name, a team code like “LAD” or a position like “SP”.'
+                  'Try a last name, a team (“Bengals”, “LAD”), a league (“hockey”) or a market (“rebounds”).'
                 )}
               </div>
             </div>
@@ -324,61 +433,33 @@ export function CommandPalette() {
             (section) =>
               section.items.length > 0 && (
                 <div key={section.title} role="presentation" className="mb-1">
-                  <div role="presentation" className="flex items-center gap-1.5 px-3 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/35">
+                  <div role="presentation" className="flex items-center gap-1.5 px-3 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                     {section.icon === 'recent' && <History size={11} />}
                     {section.icon === 'top' && <Sparkles size={11} />}
+                    {section.icon === 'team' && <Shield size={11} />}
+                    {section.icon === 'league' && <Trophy size={11} />}
+                    {section.icon === 'market' && <BarChart3 size={11} />}
                     {section.title}
                   </div>
-                  {section.items.map((p) => {
+                  {section.items.map((item) => {
                     rowIndex += 1;
                     const i = rowIndex;
                     const isActive = i === active;
-                    const row = primary.get(p.id);
-                    const mk = MARKETS[p.markets[0]];
-                    const current = route.view === 'lab' && route.playerId === p.id;
                     return (
                       <div
-                        key={`${section.title}:${p.id}`}
+                        key={`${section.title}:${item.id}`}
                         id={optionId(i)}
                         role="option"
                         aria-selected={isActive}
                         onMouseMove={() => !isActive && setActive(i)}
-                        onClick={() => select(p)}
+                        onClick={() => select(item)}
                         className={cn(
-                          'group relative flex min-h-[60px] cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2 transition-colors duration-150 sm:px-3',
+                          'group relative flex min-h-[56px] cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2 transition-colors duration-150 sm:px-3',
                           isActive ? 'bg-white/[0.07]' : 'hover:bg-white/[0.04]',
                         )}
                       >
-                        {isActive && <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-full bg-volt shadow-volt" />}
-                        <PlayerAvatar player={p} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="truncate font-display text-[15px] font-semibold text-white">{p.name}</span>
-                            <LeaguePill sport={p.sport} />
-                            {current && <span className="hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-white/35 sm:inline">Viewing</span>}
-                          </div>
-                          <div className="mt-0.5 truncate text-xs text-white/45">
-                            <span className="text-white/65">
-                              {p.team} · {p.position}
-                            </span>{' '}
-                            · {nextOpponent(p)}
-                          </div>
-                        </div>
-                        {row && (
-                          <div className="flex shrink-0 items-center gap-2">
-                            <div className="text-right leading-tight">
-                              <div className="whitespace-nowrap text-[13px] font-semibold text-white num">
-                                <span className={row.side === 'over' ? 'text-volt' : 'text-coral'}>{row.side === 'over' ? 'O' : 'U'}</span> {fmtNum(row.prop.line)}{' '}
-                                <span className="text-white/55">{mk.short}</span>
-                              </div>
-                              <div className="mt-0.5 hidden items-center justify-end gap-1 text-[11px] text-white/45 num sm:flex">
-                                <BookDot book={row.best.book} />
-                                {fmtOdds(row.best.odds)} · L10 {row.l10.hits}/{row.l10.total}
-                              </div>
-                            </div>
-                            <EdgeRing score={row.edge.score} size="sm" showLabel={false} className="border-transparent bg-transparent" />
-                          </div>
-                        )}
+                        {isActive && <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-full bg-accent" />}
+                        <ItemBody item={item} row={item.kind === 'player' ? primary.get(item.player.id) ?? null : null} current={item.kind === 'player' && route.view === 'lab' && route.playerId === item.player.id} />
                       </div>
                     );
                   })}
@@ -388,7 +469,7 @@ export function CommandPalette() {
         </div>
 
         {/* Footer hints */}
-        <div className="hidden shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-5 py-2.5 text-[11px] text-white/40 sm:flex">
+        <div className="hidden shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-5 py-2.5 text-[11px] text-slate-500 sm:flex">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <Kbd>
@@ -403,7 +484,7 @@ export function CommandPalette() {
               <Kbd>
                 <CornerDownLeft size={10} />
               </Kbd>
-              open in Lab
+              open
             </span>
             <span className="flex items-center gap-1">
               <Kbd>Alt ←→</Kbd>
@@ -423,7 +504,7 @@ export function CommandPalette() {
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-white/15 bg-white/[0.06] px-1 font-sans text-[10px] font-semibold text-white/60', className)}>
+    <kbd className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-white/15 bg-white/[0.06] px-1 font-sans text-[10px] font-semibold text-muted', className)}>
       {children}
     </kbd>
   );

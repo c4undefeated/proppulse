@@ -1,5 +1,11 @@
-import type { CorrelationPair, Dataset, DefenseRanking, GameLog, Player, PropLine } from '../data/types';
+import type { ApiStatus, CorrelationPair, Dataset, DefenseRanking, GameLog, Player, PropLine } from '../data/types';
 
+/**
+ * Where the dataset on screen came from. The UI labels every mode:
+ *   bundled-mock  demo data compiled into the app (no API involved)
+ *   api-mock      demo data served by the PHP API (USE_MOCK_DATA = true)
+ *   api-mysql     live data from MySQL, written by the sync providers
+ */
 export type LoadedFrom = 'bundled-mock' | 'api-mock' | 'api-mysql';
 
 const MODE = import.meta.env.VITE_DATA_SOURCE ?? 'auto';
@@ -8,7 +14,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE ?? './api').replace(/\/$/, '');
 interface PropsResponse {
   ok: boolean;
   source: 'mock' | 'mysql';
-  generatedAt: string;
+  generatedAt: string | null;
   players: Player[];
   props: PropLine[];
   correlations: CorrelationPair[];
@@ -21,7 +27,15 @@ interface LogsResponse {
   defense: DefenseRanking[];
 }
 
-const fetchJson = async <T,>(url: string, timeoutMs = 6000): Promise<T> => {
+export interface LoadResult {
+  dataset: Dataset;
+  from: LoadedFrom;
+  /** Set when the API was expected but failed and bundled demo data is shown instead. */
+  fallbackReason?: string;
+  status: ApiStatus | null;
+}
+
+const fetchJson = async <T,>(url: string, timeoutMs = 8000): Promise<T> => {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -30,45 +44,63 @@ const fetchJson = async <T,>(url: string, timeoutMs = 6000): Promise<T> => {
     const type = res.headers.get('content-type') ?? '';
     if (!type.includes('application/json')) throw new Error(`${url} → not JSON (${type || 'unknown'})`);
     return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw new Error(`${url} timed out`);
+    throw e;
   } finally {
     window.clearTimeout(timer);
   }
 };
 
-const loadFromApi = async (): Promise<{ dataset: Dataset; from: LoadedFrom }> => {
-  const [props, logs] = await Promise.all([
+/** Status is informative only: a failure here never blocks the app. */
+const loadStatus = async (): Promise<ApiStatus | null> => {
+  try {
+    const s = await fetchJson<ApiStatus>(`${API_BASE}/status.php`, 5000);
+    return s && s.ok ? s : null;
+  } catch {
+    return null;
+  }
+};
+
+const loadFromApi = async (): Promise<LoadResult> => {
+  const [props, logs, status] = await Promise.all([
     fetchJson<PropsResponse>(`${API_BASE}/get-props.php?sport=all`),
     fetchJson<LogsResponse>(`${API_BASE}/get-player-logs.php?player_id=all`),
+    loadStatus(),
   ]);
-  if (!props.ok || !logs.ok || !Array.isArray(props.players) || !props.players.length) {
-    throw new Error('API returned an empty or invalid payload');
+  if (!props.ok || !logs.ok || !Array.isArray(props.players) || !Array.isArray(props.props)) {
+    throw new Error('API returned an invalid payload');
   }
+  // An empty live database is a real state ("nothing synced yet"), not an error: it is shown as
+  // such and never papered over with demo data.
   return {
     dataset: {
-      generatedAt: props.generatedAt,
+      generatedAt: props.generatedAt ?? null,
       source: props.source,
       players: props.players,
       props: props.props,
       correlations: props.correlations ?? [],
-      logs: logs.logs,
-      defense: logs.defense,
+      logs: logs.logs ?? [],
+      defense: logs.defense ?? [],
     },
     from: props.source === 'mysql' ? 'api-mysql' : 'api-mock',
+    status,
   };
 };
 
-const loadBundled = async (): Promise<{ dataset: Dataset; from: LoadedFrom }> => {
+const loadBundled = async (): Promise<Omit<LoadResult, 'status'>> => {
   const { buildMockDataset } = await import('../data/mockData');
   return { dataset: buildMockDataset(), from: 'bundled-mock' };
 };
 
-export const loadDataset = async (): Promise<{ dataset: Dataset; from: LoadedFrom; warning?: string }> => {
-  if (MODE === 'mock') return loadBundled();
+export const loadDataset = async (): Promise<LoadResult> => {
+  if (MODE === 'mock') return { ...(await loadBundled()), status: null };
   try {
     return await loadFromApi();
   } catch (err) {
     if (MODE === 'api') throw err;
+    // Auto mode: keep the app usable, but say loudly that this is demo data (see DataBanner).
     const fallback = await loadBundled();
-    return { ...fallback, warning: err instanceof Error ? err.message : String(err) };
+    return { ...fallback, status: null, fallbackReason: err instanceof Error ? err.message : String(err) };
   }
 };

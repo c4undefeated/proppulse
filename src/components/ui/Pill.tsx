@@ -47,7 +47,7 @@ export function PillGroup<T extends string>({ options, value, onChange, tone, si
 
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-white/70', className)}>
+    <span className={cn('inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-slate-300', className)}>
       {children}
     </span>
   );

@@ -14,7 +14,7 @@ const BOOK_TINT: Record<BookKey, string> = {
 export function BookDot({ book, className }: { book: BookKey; className?: string }) {
   return (
     <span
-      className={cn('inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[9px] font-bold tracking-tight text-obsidian', className)}
+      className={cn('inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[9px] font-bold tracking-tight text-ink', className)}
       style={{ background: BOOK_TINT[book] }}
       title={BOOKS[book].name}
     >

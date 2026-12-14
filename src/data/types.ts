@@ -94,12 +94,15 @@ export interface LinePoint {
 
 export interface PropLine {
   id: string;
+  /** Provider event id (live data only). */
+  eventId?: string;
   playerId: string;
   market: StatKey;
   line: number; // current consensus line
   openLine: number;
   books: BookOdds[];
   movement: LinePoint[];
+  /** When the newest price in `books` was captured (ISO-8601). */
   updatedAt: string;
 }
 
@@ -125,7 +128,8 @@ export interface CorrelationPair {
 }
 
 export interface Dataset {
-  generatedAt: string;
+  /** Newest odds snapshot in the dataset (ISO-8601), or null when nothing has been synced yet. */
+  generatedAt: string | null;
   source: 'mock' | 'mysql';
   players: Player[];
   logs: GameLog[];
@@ -142,4 +146,49 @@ export interface SlipLeg {
   line: number;
   odds: number;
   book: BookKey;
+}
+
+// ------------------------------------------------------------------------------- data status
+/** One upstream data provider as reported by /api/status.php (never includes credentials). */
+export interface ProviderStatus {
+  key: string; // "oddsapi" | "sportsdataio" | "propline" | "demo"
+  label: string;
+  role: string; // "Odds & line movement", "Box scores", …
+  /** integrated: code + credentials present · not-configured: code present, no credentials · awaiting-docs: no verified integration yet */
+  state: 'integrated' | 'not-configured' | 'awaiting-docs' | 'demo';
+  lastSuccessAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  note?: string;
+}
+
+export interface ApiStatus {
+  ok: boolean;
+  mode: 'mock' | 'mysql';
+  latestSnapshotAt: string | null;
+  oddsStaleMinutes: number;
+  providers: ProviderStatus[];
+}
+
+export interface PickRecord {
+  id: string;
+  createdAt: string;
+  playerId: string;
+  playerName: string;
+  sport: Sport;
+  team: string;
+  opponent: string;
+  market: StatKey;
+  side: Side;
+  line: number;
+  odds: number | null;
+  book: BookKey | null;
+  /** Game start, when known. */
+  gameAt: string | null;
+  stake: number | null; // units
+  status: 'saved' | 'pending' | 'won' | 'lost' | 'push' | 'void';
+  settledAt: string | null;
+  note: string;
+  /** Whether the price was captured from demo (simulated) data. */
+  demo: boolean;
 }

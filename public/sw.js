@@ -1,5 +1,5 @@
-/* PropPulse service worker: cache-first app shell, network-first API (never serves stale odds silently). */
-const VERSION = 'proppulse-v1';
+/* PropPulse service worker: cache-first app shell, network-first API. Offline API fallbacks keep their original capture times, so the UI flags them as stale. */
+const VERSION = 'proppulse-v2';
 const SHELL = ['./', './index.html', './manifest.json', './favicon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

@@ -8,11 +8,11 @@
  * Options
  *   --sport=all|NFL|NBA|MLB|NHL|EPL|UFC   which league(s) to sync (default all)
  *                         Box scores: NFL/NBA via SportsDataIO. Odds: NFL/NBA/MLB/NHL/EPL via The Odds API.
- *                         UFC (and any league) odds can come from PropLine.
+ *                         PropLine (intended production source) is not integrated yet — see docs/DATA_PROVIDERS.md.
  *   --odds                The Odds API → prop_odds_snapshots + line_movements + next game
  *   --stats               SportsDataIO → player_game_logs (+ absences)
  *   --defense             recompute team_defense_rankings from logs
- *   --propline            PropLine normalized feed → odds tables
+ *   --propline            PropLine provider → odds tables (skipped until the integration is verified)
  *   (no task flags = run every task that has credentials configured)
  *   --weeks=N             NFL: re-pull the last N completed weeks (default 1)
  *   --dry-run             fetch + parse, write nothing
@@ -150,15 +150,17 @@ foreach ($sports as $sport) {
         }
     }
 
-    // ------------------------------------------------------------ PropLine
+    // ------------------------------------------------------------ PropLine (provider slot)
     if ($want('propline')) {
-        if (PROPLINE_API_KEY === '' || PROPLINE_BASE === '') {
-            $log->info('  propline: skipped (PROPLINE_BASE / PROPLINE_API_KEY not set)');
+        $provider = new PropLineProvider($http, $log);
+        $reason = $provider->notReadyReason();
+        if ($reason !== null) {
+            $log->info("  propline: skipped ($reason)");
         } else {
             $run = new SyncRun($db, $sport, 'propline');
             $before = $http->requests;
             try {
-                $rows = (new PropLineSync($db, $http, $log))->run($sport, $dryRun);
+                $rows = (new ProviderOddsSync($db, $provider, $log))->run($sport, $dryRun);
                 $run->finish('ok', $http->requests - $before, $rows);
             } catch (Throwable $e) {
                 $log->warn('  propline failed: ' . $e->getMessage());

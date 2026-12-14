@@ -124,7 +124,10 @@ export interface BestPrice {
   line: number;
 }
 
-/** Best price for `side` among books quoting the consensus line (falls back to any line). */
+/**
+ * Best price for `side` among books quoting the consensus line (falls back to any line).
+ * Callers must not call this for a prop with no books (propRow filters those out).
+ */
 export const bestPrice = (prop: PropLine, side: Side): BestPrice => {
   const atLine = prop.books.filter((b) => b.line === prop.line);
   const pool = atLine.length ? atLine : prop.books;
@@ -132,8 +135,39 @@ export const bestPrice = (prop: PropLine, side: Side): BestPrice => {
   return { book: best.book, odds: best[side], line: best.line };
 };
 
-export const sharpBook = (prop: PropLine): BookOdds | undefined =>
-  prop.books.find((b) => BOOKS[b.book].sharp) ?? prop.books.find((b) => b.line === prop.line);
+/** Best price, or null when no sportsbook is quoting this prop. */
+export const bestPriceOrNull = (prop: PropLine | undefined, side: Side): BestPrice | null =>
+  prop && prop.books.length ? bestPrice(prop, side) : null;
+
+/**
+ * The sharp (market-making) book used for no-vig fair odds. Only books flagged `sharp` qualify:
+ * when none is quoting, there is no fair price — a soft book's de-vigged price is not
+ * substituted, because that would present a recreational line as a sharp benchmark.
+ */
+export const sharpBook = (prop: PropLine): BookOdds | undefined => prop.books.find((b) => BOOKS[b.book].sharp);
+
+/** Numeric values of `market` in `logs`, skipping games where the stat wasn't recorded. */
+export const statValues = (logs: GameLog[], market: StatKey): number[] =>
+  logs.map((l) => l.stats[market]).filter((v): v is number => typeof v === 'number');
+
+/** Recent form: L5 average vs L20 average. `direction` is 'flat' within ±5% of the L20 mean. */
+export interface Trend {
+  l5Avg: number | null;
+  l20Avg: number | null;
+  delta: number | null;
+  direction: 'up' | 'down' | 'flat' | 'unknown';
+}
+
+export const trendOf = (logs: GameLog[], market: StatKey): Trend => {
+  const l5 = statValues(logs.slice(0, 5), market);
+  const l20 = statValues(logs.slice(0, 20), market);
+  if (l5.length < 3 || l20.length < 8) return { l5Avg: l5.length ? mean(l5) : null, l20Avg: l20.length ? mean(l20) : null, delta: null, direction: 'unknown' };
+  const a = mean(l5);
+  const b = mean(l20);
+  const delta = a - b;
+  const band = Math.max(Math.abs(b) * 0.05, 0.25);
+  return { l5Avg: a, l20Avg: b, delta, direction: delta > band ? 'up' : delta < -band ? 'down' : 'flat' };
+};
 
 // ------------------------------------------------------------------------------- edge score
 export interface EdgeBreakdown {
@@ -143,6 +177,8 @@ export interface EdgeBreakdown {
   valuePts: number;
   impliedProb: number;
   valueEdge: number; // hit rate − implied probability
+  /** No defensive rank was available, so the matchup component used a neutral (mid-table) rank. */
+  matchupAssumed: boolean;
 }
 
 /**
@@ -166,6 +202,7 @@ export const edgeScore = (hitRate: number, rank: number | null, teams: number, s
     valuePts,
     impliedProb,
     valueEdge,
+    matchupAssumed: rank === null,
   };
 };
 
@@ -181,12 +218,12 @@ export interface PropRow {
   best: BestPrice;
   edge: EdgeBreakdown;
   move: number; // current − open
-  recent: number[]; // last 10 values (most recent first)
+  recent: number[]; // last 10 recorded values (most recent first; games without the stat are skipped)
 }
 
 export const propRow = (idx: DataIndex, prop: PropLine, forcedSide?: Side): PropRow | null => {
   const player = idx.players.get(prop.playerId);
-  if (!player) return null;
+  if (!player || !prop.books.length) return null;
   const logs = idx.logsByPlayer.get(player.id) ?? [];
   const pick = (side: Side) => ({
     side,
@@ -210,7 +247,7 @@ export const propRow = (idx: DataIndex, prop: PropLine, forcedSide?: Side): Prop
     best,
     edge: edgeScore(chosen.l10.rate, rank, TEAM_COUNT[player.sport], chosen.side, best.odds),
     move: prop.line - prop.openLine,
-    recent: logs.slice(0, 10).map((l) => l.stats[prop.market] ?? 0),
+    recent: statValues(logs.slice(0, 10), prop.market),
   };
 };
 
@@ -223,6 +260,10 @@ export interface EvRow {
   odds: number;
   fairProb: number;
   fairOdds: number;
+  /** Implied probability of this book's price (includes the book's margin). */
+  implied: number;
+  sharp: BookKey;
+  sharpOdds: number;
   ev: number; // expected return per 1 unit staked
   kelly: number; // quarter-Kelly fraction of bankroll
   modelHit: number; // L20 hit rate at the line
@@ -251,6 +292,9 @@ export const evRows = (idx: DataIndex, props: PropLine[]): EvRow[] => {
             odds: b[side],
             fairProb,
             fairOdds: probToAmerican(fairProb),
+            implied: americanToProb(b[side]),
+            sharp: sharp.book,
+            sharpOdds: sharp[side],
             ev,
             kelly: Math.max(0, kellyFull / 4),
             modelHit: summarize(logs.slice(0, 20), prop.market, prop.line, side).rate,
@@ -272,8 +316,7 @@ export interface CorrelationStats {
   lift: number; // coHitRate / (rateA × rateB)
 }
 
-const legLine = (idx: DataIndex, playerId: string, market: StatKey, fallback?: number) =>
-  idx.props.get(`${playerId}:${market}`)?.line ?? fallback ?? 0;
+const legLine = (idx: DataIndex, playerId: string, market: StatKey): number | null => idx.props.get(`${playerId}:${market}`)?.line ?? null;
 
 export const correlationStats = (
   idx: DataIndex,
@@ -283,6 +326,9 @@ export const correlationStats = (
   const [a, b] = pair.legs;
   const la = lines?.[`${a.playerId}:${a.market}`] ?? legLine(idx, a.playerId, a.market);
   const lb = lines?.[`${b.playerId}:${b.market}`] ?? legLine(idx, b.playerId, b.market);
+  // Without a posted line for either leg there is nothing to measure: report zero shared games
+  // (callers hide pairs with too few samples) instead of testing against an invented line.
+  if (la === null || lb === null) return { pair, shared: 0, coHits: 0, coHitRate: 0, rateA: 0, rateB: 0, lift: 1 };
   const logsA = new Map((idx.logsByPlayer.get(a.playerId) ?? []).map((l) => [l.date, l]));
   const logsB = idx.logsByPlayer.get(b.playerId) ?? [];
   let shared = 0;

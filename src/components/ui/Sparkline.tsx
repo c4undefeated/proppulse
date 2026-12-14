@@ -9,7 +9,7 @@ interface SparklineProps {
 }
 
 /** Tiny step sparkline for line movement (oldest → newest). */
-export function Sparkline({ values, width = 120, height = 36, color = '#00E5FF', className }: SparklineProps) {
+export function Sparkline({ values, width = 120, height = 36, color = '#36D6C3', className }: SparklineProps) {
   const id = useId().replace(/:/g, '');
   if (values.length < 2) return null;
   const min = Math.min(...values);
