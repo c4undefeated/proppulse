@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Upload a folder to an FTPS server with lftp (explicit TLS on port 21).
+#
+#   FTP_SERVER=host FTP_USERNAME=user FTP_PASSWORD=pass scripts/ftps-deploy.sh <local-dir> <remote-dir>
+#
+# Why lftp instead of a Node FTP client: some shared hosts (20i included) reset the encrypted
+# data socket in ways that make single-shot clients abort the whole deploy. lftp reconnects and
+# retries per file, and if a full attempt still fails we retry once with TLS 1.3 disabled, the
+# usual fix for FTPS servers that require TLS session reuse on the data channel.
+#
+# Uploads only (mirror --reverse without --delete): files that exist only on the server, such
+# as a hand-made api/config.local.php, are never removed. The password is passed through the
+# LFTP_PASSWORD environment variable, never on a command line or in a script file.
+set -euo pipefail
+
+LOCAL_DIR=${1:?local dir}
+REMOTE_DIR=${2:?remote dir}
+: "${FTP_SERVER:?FTP_SERVER is not set}" "${FTP_USERNAME:?FTP_USERNAME is not set}" "${FTP_PASSWORD:?FTP_PASSWORD is not set}"
+FTP_PORT=${FTP_PORT:-21}
+VERIFY_CERT=${FTP_VERIFY_CERT:-no}   # "security: loose" equivalent; 20i certs are issued for the FTP host, not your domain
+
+# Accept "ftp.example.com", "ftp://ftp.example.com" or "ftp.example.com:21".
+host=${FTP_SERVER#*://}
+host=${host%%/*}
+if [[ $host == *:* ]]; then FTP_PORT=${host##*:}; host=${host%%:*}; fi
+
+export LFTP_PASSWORD=$FTP_PASSWORD
+
+run_lftp() {
+  local tls_priority=$1
+  lftp -c "
+    set cmd:fail-exit true
+    set ftp:ssl-force true
+    set ftp:ssl-protect-data true
+    set ftp:ssl-protect-list true
+    set ssl:verify-certificate $VERIFY_CERT
+    ${tls_priority:+set ssl:priority \"$tls_priority\"}
+    set ftp:passive-mode true
+    set ftp:prefer-epsv false
+    set net:timeout 30
+    set net:max-retries 5
+    set net:reconnect-interval-base 5
+    set net:reconnect-interval-max 30
+    set net:persist-retries 0
+    set mirror:parallel-transfer-count 3
+    open --env-password -u \"$FTP_USERNAME\" -p $FTP_PORT \"$host\"
+    mkdir -p -f \"$REMOTE_DIR\"
+    mirror --reverse --verbose=1 --no-perms --exclude-glob .git* --exclude-glob .DS_Store \"$LOCAL_DIR\" \"$REMOTE_DIR\"
+  "
+}
+
+echo "Uploading $LOCAL_DIR → $REMOTE_DIR over FTPS (explicit TLS, port $FTP_PORT)"
+if run_lftp ""; then
+  echo "Upload complete."
+  exit 0
+fi
+echo "::warning::FTPS upload failed with default TLS settings; retrying with TLS 1.2 only"
+run_lftp "NORMAL:-VERS-TLS1.3"
+echo "Upload complete (TLS 1.2)."
