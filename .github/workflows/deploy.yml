@@ -89,7 +89,7 @@ jobs:
         run: |
           node scripts/write-deploy-config.mjs deploy_bundle/api/config.php
           php -l deploy_bundle/api/config.php
-          # Prove the secrets were interpolated (no literal "${{ secrets" left), without printing them
+          # Prove the secrets were interpolated (no literal secrets reference left), without printing them
           if grep -q 'secrets\.' deploy_bundle/api/config.php; then
             echo "config.php still contains a literal secrets reference" >&2
             exit 1
@@ -115,9 +115,8 @@ jobs:
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
         run: |
           set -euo pipefail
-          # Same request as
-          #   curl --fail --silent --show-error "$SITE_URL/api/migrate.php?token=${{ secrets.MIGRATE_TOKEN }}"
-          # but the token is passed via env and URL-encoded, so special characters are safe.
+          # GET /api/migrate.php?token=<MIGRATE_TOKEN>. The token comes from env and is URL-encoded,
+          # so special characters are safe and it never appears in the script text.
           response=$(curl --fail-with-body --silent --show-error \
             --retry 3 --retry-delay 10 --retry-all-errors --max-time 120 \
             --get --data-urlencode "token=${MIGRATE_TOKEN}" \
