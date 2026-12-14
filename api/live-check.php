@@ -37,7 +37,7 @@ $all = function (string $sql, array $p = []) use ($db): array {
     return $s->fetchAll();
 };
 
-$expected = ['players', 'player_splits', 'player_game_logs', 'team_defense_rankings', 'prop_odds_snapshots', 'line_movements', 'correlated_pairs', 'sync_runs'];
+$expected = ['players', 'player_splits', 'player_game_logs', 'team_defense_rankings', 'prop_odds_snapshots', 'prop_odds_current', 'line_movements', 'correlated_pairs', 'sync_runs'];
 $tables = $db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
 $missingTables = array_values(array_diff($expected, $tables));
 if ($missingTables) {

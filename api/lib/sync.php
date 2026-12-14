@@ -161,10 +161,18 @@ final class OddsWriter
      */
     public function write(array $rows, string $source, string $capturedAt): int
     {
+        $this->fillCurrentOnce();
         $insert = $this->db->prepare(
             'INSERT INTO prop_odds_snapshots (player_id, market, book, event_id, commence_time, line, over_odds, under_odds, captured_at, source)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE line = VALUES(line), over_odds = VALUES(over_odds), under_odds = VALUES(under_odds)'
+        );
+        // The app reads prices from prop_odds_current (one row per player/market/book/event).
+        $current = $this->db->prepare(
+            'INSERT INTO prop_odds_current (player_id, market, book, event_id, commence_time, line, over_odds, under_odds, captured_at, source)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE commence_time = VALUES(commence_time), line = VALUES(line), over_odds = VALUES(over_odds),
+                                     under_odds = VALUES(under_odds), captured_at = VALUES(captured_at), source = VALUES(source)'
         );
         $written = 0;
         $series = [];
@@ -176,7 +184,9 @@ final class OddsWriter
                 $unmatched[$r['player']] = true;
                 continue;
             }
-            $insert->execute([$pid, $r['market'], $r['book'], $r['eventId'], $r['commence'], $r['line'], $r['over'], $r['under'], $capturedAt, $source]);
+            $values = [$pid, $r['market'], $r['book'], $r['eventId'], $r['commence'], $r['line'], $r['over'], $r['under'], $capturedAt, $source];
+            $insert->execute($values);
+            $current->execute($values);
             $written++;
             $series["$pid|{$r['market']}|{$r['eventId']}"][] = ['book' => $r['book'], 'line' => (float) $r['line'], 'over' => (int) $r['over'], 'under' => (int) $r['under']];
         }
@@ -185,6 +195,41 @@ final class OddsWriter
         }
         $this->writeMovements($series, $capturedAt);
         return $written;
+    }
+
+    private static bool $currentFilled = false;
+
+    /**
+     * One-time fill of prop_odds_current on the first sync after the deploy that adds it: each
+     * book's newest quote from the last 6 hours of captures (older quotes are long stale), so books
+     * missing from that sync's feed still show their last price, exactly as before. Every write
+     * below keeps the table current from then on.
+     */
+    private function fillCurrentOnce(): void
+    {
+        if (self::$currentFilled) {
+            return;
+        }
+        self::$currentFilled = true;
+        if ($this->db->query('SELECT 1 FROM prop_odds_current LIMIT 1')->fetchColumn()) {
+            return;
+        }
+        $latest = $this->db->query('SELECT MAX(captured_at) FROM prop_odds_snapshots')->fetchColumn();
+        if (!$latest) {
+            return;
+        }
+        $stmt = $this->db->prepare(
+            'INSERT INTO prop_odds_current (player_id, market, book, event_id, commence_time, line, over_odds, under_odds, captured_at, source)
+             SELECT s.player_id, s.market, s.book, s.event_id, s.commence_time, s.line, s.over_odds, s.under_odds, s.captured_at, s.source
+             FROM prop_odds_snapshots s
+             WHERE s.captured_at >= ? - INTERVAL 6 HOUR AND s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR
+             ORDER BY s.captured_at
+             ON DUPLICATE KEY UPDATE commence_time = VALUES(commence_time), line = VALUES(line), over_odds = VALUES(over_odds),
+                                     under_odds = VALUES(under_odds), captured_at = VALUES(captured_at), source = VALUES(source)'
+        );
+        $stmt->execute([$latest, (int) PROPS_STALE_HOURS]);
+        $n = (int) $this->db->query('SELECT COUNT(*) FROM prop_odds_current')->fetchColumn();
+        $this->log->info("  Filled prop_odds_current with $n current quotes from recent snapshots (one-time).");
     }
 
     /** Append a consensus point to line_movements when the line or sharp price changed. */
