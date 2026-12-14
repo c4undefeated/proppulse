@@ -9,6 +9,11 @@
  * 200 → {"status":"ok","message":"Database schema synced successfully","created":[…],"changes":[…]}
  * 403 → {"status":"error","message":"Unauthorized"}     (bad / missing token, or MIGRATE_TOKEN unset)
  * 500 → {"status":"error","message":"<PDO / schema error>","stage":"connect|lock|schema","hint":"<what to fix>"}
+ *
+ * CLI (over SSH or a StackCP scheduled task): `php api/migrate.php` — same sync and JSON report,
+ * exit code 0 on success and 1 on failure. No token: running PHP on the server already requires
+ * shell access to the account, which can read config.php anyway. The HTTP endpoint above always
+ * requires the token; the CLI branch cannot be reached from the web (PHP_SAPI is never "cli" there).
  */
 declare(strict_types=1);
 
@@ -17,27 +22,36 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/settings.php';
 require_once __DIR__ . '/lib/schema-sync.php';
 
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-header('X-Robots-Tag: noindex');
+$cli = PHP_SAPI === 'cli';
+if (!$cli) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+}
 
-$respond = static function (int $status, array $body): void {
+$respond = static function (int $status, array $body) use ($cli): void {
+    if ($cli) {
+        echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . "\n";
+        exit($status === 200 ? 0 : 1);
+    }
     http_response_code($status);
     echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 };
 
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-if (!in_array($method, ['GET', 'POST'], true)) {
-    header('Allow: GET, POST');
-    $respond(405, ['status' => 'error', 'message' => 'Method not allowed']);
-}
+if (!$cli) {
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        header('Allow: GET, POST');
+        $respond(405, ['status' => 'error', 'message' => 'Method not allowed']);
+    }
 
-// The token must be configured (≥ 16 chars) and match exactly; hash_equals avoids timing leaks.
-$token = $_GET['token'] ?? $_POST['token'] ?? null;
-$expected = defined('MIGRATE_TOKEN') ? (string) MIGRATE_TOKEN : '';
-if (!is_string($token) || strlen($expected) < 16 || !hash_equals($expected, $token)) {
-    $respond(403, ['status' => 'error', 'message' => 'Unauthorized']);
+    // The token must be configured (≥ 16 chars) and match exactly; hash_equals avoids timing leaks.
+    $token = $_GET['token'] ?? $_POST['token'] ?? null;
+    $expected = defined('MIGRATE_TOKEN') ? (string) MIGRATE_TOKEN : '';
+    if (!is_string($token) || strlen($expected) < 16 || !hash_equals($expected, $token)) {
+        $respond(403, ['status' => 'error', 'message' => 'Unauthorized']);
+    }
 }
 
 $schemaFile = null;
