@@ -1,0 +1,49 @@
+# PropLine connectivity + coverage check (6 requests: one per league). Writes nothing anywhere.
+# The Markdown report goes to the job summary and is posted as a comment on the commit, so the
+# result can be read without access to the Actions logs. The API key comes from the
+# PROPLINE_API_KEY repository secret and is never printed.
+name: PropLine check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'api/lib/providers/**'
+      - 'scripts/propline-check.php'
+      - 'database/tracked-players.json'
+      - '.github/workflows/propline-check.yml'
+
+concurrency:
+  group: propline-check
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # commit comment with the report
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Call PropLine for every league
+        env:
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+        run: |
+          if [ -z "$PROPLINE_API_KEY" ]; then
+            echo "## PropLine check: the PROPLINE_API_KEY secret is not available to this workflow." > report.md
+          else
+            php scripts/propline-check.php > report.md || echo "(script exited with $?)" >> report.md
+          fi
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post the report on the commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f report.md ] || echo "PropLine check failed before producing a report." > report.md
+          printf '\n\n_Posted by the PropLine check workflow (run %s)._\n' "$GITHUB_RUN_ID" >> report.md
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@report.md > /dev/null

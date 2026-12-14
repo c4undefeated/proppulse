@@ -1,0 +1,418 @@
+[
+  {
+    "id": "burrow",
+    "sport": "NFL",
+    "name": "Joe Burrow",
+    "firstName": "Joe",
+    "lastName": "Burrow",
+    "team": "CIN",
+    "teamName": "Cincinnati Bengals",
+    "position": "QB",
+    "markets": [
+      "pass_yds",
+      "pass_tds",
+      "rush_yds"
+    ]
+  },
+  {
+    "id": "chase",
+    "sport": "NFL",
+    "name": "Ja'Marr Chase",
+    "firstName": "Ja'Marr",
+    "lastName": "Chase",
+    "team": "CIN",
+    "teamName": "Cincinnati Bengals",
+    "position": "WR",
+    "markets": [
+      "rec_yds",
+      "receptions",
+      "tds"
+    ]
+  },
+  {
+    "id": "higgins",
+    "sport": "NFL",
+    "name": "Tee Higgins",
+    "firstName": "Tee",
+    "lastName": "Higgins",
+    "team": "CIN",
+    "teamName": "Cincinnati Bengals",
+    "position": "WR",
+    "markets": [
+      "rec_yds",
+      "receptions",
+      "tds"
+    ]
+  },
+  {
+    "id": "jefferson",
+    "sport": "NFL",
+    "name": "Justin Jefferson",
+    "firstName": "Justin",
+    "lastName": "Jefferson",
+    "team": "MIN",
+    "teamName": "Minnesota Vikings",
+    "position": "WR",
+    "markets": [
+      "rec_yds",
+      "receptions",
+      "tds"
+    ]
+  },
+  {
+    "id": "mccaffrey",
+    "sport": "NFL",
+    "name": "Christian McCaffrey",
+    "firstName": "Christian",
+    "lastName": "McCaffrey",
+    "team": "SF",
+    "teamName": "San Francisco 49ers",
+    "position": "RB",
+    "markets": [
+      "rush_yds",
+      "receptions",
+      "rec_yds",
+      "tds"
+    ]
+  },
+  {
+    "id": "stbrown",
+    "sport": "NFL",
+    "name": "Amon-Ra St. Brown",
+    "firstName": "Amon-Ra",
+    "lastName": "St. Brown",
+    "team": "DET",
+    "teamName": "Detroit Lions",
+    "position": "WR",
+    "markets": [
+      "rec_yds",
+      "receptions",
+      "tds"
+    ]
+  },
+  {
+    "id": "allen",
+    "sport": "NFL",
+    "name": "Josh Allen",
+    "firstName": "Josh",
+    "lastName": "Allen",
+    "team": "BUF",
+    "teamName": "Buffalo Bills",
+    "position": "QB",
+    "markets": [
+      "pass_yds",
+      "pass_tds",
+      "rush_yds",
+      "tds"
+    ]
+  },
+  {
+    "id": "jokic",
+    "sport": "NBA",
+    "name": "Nikola Jokić",
+    "firstName": "Nikola",
+    "lastName": "Jokić",
+    "team": "DEN",
+    "teamName": "Denver Nuggets",
+    "position": "C",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "murray",
+    "sport": "NBA",
+    "name": "Jamal Murray",
+    "firstName": "Jamal",
+    "lastName": "Murray",
+    "team": "DEN",
+    "teamName": "Denver Nuggets",
+    "position": "PG",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "sga",
+    "sport": "NBA",
+    "name": "Shai Gilgeous-Alexander",
+    "firstName": "Shai",
+    "lastName": "Gilgeous-Alexander",
+    "team": "OKC",
+    "teamName": "Oklahoma City Thunder",
+    "position": "PG",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "luka",
+    "sport": "NBA",
+    "name": "Luka Dončić",
+    "firstName": "Luka",
+    "lastName": "Dončić",
+    "team": "LAL",
+    "teamName": "Los Angeles Lakers",
+    "position": "PG",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "lebron",
+    "sport": "NBA",
+    "name": "LeBron James",
+    "firstName": "LeBron",
+    "lastName": "James",
+    "team": "LAL",
+    "teamName": "Los Angeles Lakers",
+    "position": "SF",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "edwards",
+    "sport": "NBA",
+    "name": "Anthony Edwards",
+    "firstName": "Anthony",
+    "lastName": "Edwards",
+    "team": "MIN",
+    "teamName": "Minnesota Timberwolves",
+    "position": "SG",
+    "markets": [
+      "pts",
+      "reb",
+      "ast",
+      "threes",
+      "pra"
+    ]
+  },
+  {
+    "id": "judge",
+    "sport": "MLB",
+    "name": "Aaron Judge",
+    "firstName": "Aaron",
+    "lastName": "Judge",
+    "team": "NYY",
+    "teamName": "New York Yankees",
+    "position": "OF",
+    "markets": [
+      "total_bases",
+      "hits",
+      "rbis"
+    ]
+  },
+  {
+    "id": "ohtani",
+    "sport": "MLB",
+    "name": "Shohei Ohtani",
+    "firstName": "Shohei",
+    "lastName": "Ohtani",
+    "team": "LAD",
+    "teamName": "Los Angeles Dodgers",
+    "position": "DH",
+    "markets": [
+      "total_bases",
+      "hits",
+      "rbis"
+    ]
+  },
+  {
+    "id": "skubal",
+    "sport": "MLB",
+    "name": "Tarik Skubal",
+    "firstName": "Tarik",
+    "lastName": "Skubal",
+    "team": "DET",
+    "teamName": "Detroit Tigers",
+    "position": "SP",
+    "markets": [
+      "strikeouts",
+      "outs",
+      "hits_allowed"
+    ]
+  },
+  {
+    "id": "skenes",
+    "sport": "MLB",
+    "name": "Paul Skenes",
+    "firstName": "Paul",
+    "lastName": "Skenes",
+    "team": "PIT",
+    "teamName": "Pittsburgh Pirates",
+    "position": "SP",
+    "markets": [
+      "strikeouts",
+      "outs",
+      "hits_allowed"
+    ]
+  },
+  {
+    "id": "mcdavid",
+    "sport": "NHL",
+    "name": "Connor McDavid",
+    "firstName": "Connor",
+    "lastName": "McDavid",
+    "team": "EDM",
+    "teamName": "Edmonton Oilers",
+    "position": "C",
+    "markets": [
+      "sog",
+      "points",
+      "nhl_ast"
+    ]
+  },
+  {
+    "id": "mackinnon",
+    "sport": "NHL",
+    "name": "Nathan MacKinnon",
+    "firstName": "Nathan",
+    "lastName": "MacKinnon",
+    "team": "COL",
+    "teamName": "Colorado Avalanche",
+    "position": "C",
+    "markets": [
+      "sog",
+      "points",
+      "nhl_ast"
+    ]
+  },
+  {
+    "id": "makar",
+    "sport": "NHL",
+    "name": "Cale Makar",
+    "firstName": "Cale",
+    "lastName": "Makar",
+    "team": "COL",
+    "teamName": "Colorado Avalanche",
+    "position": "D",
+    "markets": [
+      "sog",
+      "points",
+      "nhl_ast"
+    ]
+  },
+  {
+    "id": "matthews",
+    "sport": "NHL",
+    "name": "Auston Matthews",
+    "firstName": "Auston",
+    "lastName": "Matthews",
+    "team": "TOR",
+    "teamName": "Toronto Maple Leafs",
+    "position": "C",
+    "markets": [
+      "sog",
+      "points",
+      "nhl_ast"
+    ]
+  },
+  {
+    "id": "haaland",
+    "sport": "EPL",
+    "name": "Erling Haaland",
+    "firstName": "Erling",
+    "lastName": "Haaland",
+    "team": "MCI",
+    "teamName": "Manchester City",
+    "position": "FWD",
+    "markets": [
+      "sot",
+      "shots",
+      "goals"
+    ]
+  },
+  {
+    "id": "salah",
+    "sport": "EPL",
+    "name": "Mohamed Salah",
+    "firstName": "Mohamed",
+    "lastName": "Salah",
+    "team": "LIV",
+    "teamName": "Liverpool",
+    "position": "FWD",
+    "markets": [
+      "sot",
+      "shots",
+      "goals"
+    ]
+  },
+  {
+    "id": "saka",
+    "sport": "EPL",
+    "name": "Bukayo Saka",
+    "firstName": "Bukayo",
+    "lastName": "Saka",
+    "team": "ARS",
+    "teamName": "Arsenal",
+    "position": "FWD",
+    "markets": [
+      "shots",
+      "sot",
+      "goals"
+    ]
+  },
+  {
+    "id": "makhachev",
+    "sport": "UFC",
+    "name": "Islam Makhachev",
+    "firstName": "Islam",
+    "lastName": "Makhachev",
+    "team": "AKA",
+    "teamName": "American Kickboxing Academy",
+    "position": "WW",
+    "markets": [
+      "takedowns",
+      "sig_strikes"
+    ]
+  },
+  {
+    "id": "pereira",
+    "sport": "UFC",
+    "name": "Alex Pereira",
+    "firstName": "Alex",
+    "lastName": "Pereira",
+    "team": "TXR",
+    "teamName": "Teixeira MMA & Fitness",
+    "position": "LHW",
+    "markets": [
+      "sig_strikes",
+      "takedowns"
+    ]
+  },
+  {
+    "id": "topuria",
+    "sport": "UFC",
+    "name": "Ilia Topuria",
+    "firstName": "Ilia",
+    "lastName": "Topuria",
+    "team": "CLC",
+    "teamName": "Climent Club",
+    "position": "LW",
+    "markets": [
+      "sig_strikes",
+      "takedowns"
+    ]
+  }
+]
