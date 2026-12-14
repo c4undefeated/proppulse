@@ -86,7 +86,9 @@ $check('logs: unknown response shape throws', $threw);
 
 // Team names: soccer events carry the first book's spelling, NFL defenses carry no team.
 $epl = ['Manchester United FC' => 'MUN', 'Man Utd' => 'MUN', 'Man City' => 'MCI', 'Brighton & Hove Albion' => 'BHA', 'AFC Bournemouth' => 'BOU',
-    "Nott'm Forest" => 'NFO', 'Wolverhampton' => 'WOL', 'Tottenham Hotspur' => 'TOT', 'Liverpool FC' => 'LIV', 'MNC' => 'MCI'];
+    "Nott'm Forest" => 'NFO', 'Wolverhampton' => 'WOL', 'Tottenham Hotspur' => 'TOT', 'Liverpool FC' => 'LIV', 'MNC' => 'MCI',
+    // seen in the 2026-12-14 deploy report
+    'Man.United' => 'MUN', 'Coventry City' => 'COV', 'Ipswich Town' => 'IPS'];
 $check('teams: EPL book spellings map', array_map(fn ($n) => pp_team_abbr('EPL', $n), array_keys($epl)) === array_values($epl));
 $check('teams: ambiguous / unknown names stay unmapped', pp_team_abbr('EPL', 'Manchester') === null && pp_team_abbr('EPL', 'Real Madrid') === null && pp_team_abbr('NFL', 'New York') === null);
 $check('teams: D/ST defenses by nickname', pp_dst_team('LA Chargers D/ST') === 'LAC' && pp_dst_team('LA Rams D/ST') === 'LAR' && pp_dst_team('SF 49ers D/ST') === 'SF' && pp_dst_team('Justin Jefferson') === null);

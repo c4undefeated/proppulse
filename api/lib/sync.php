@@ -598,10 +598,9 @@ final class OddsPruner
             $del->execute([$days]);
             $cur += $n = $del->rowCount();
         } while ($n === self::BATCH && $cur < (int) PRUNE_MAX_ROWS);
-        if ($snap + $moves + $cur > 0) {
-            $this->log->info(sprintf('Pruned %d odds snapshots older than %d h, %d line moves older than %d days, %d current prices for games over %d days old',
-                $snap, SNAPSHOT_RETENTION_HOURS, $moves, MOVEMENT_RETENTION_DAYS, $cur, $days));
-        }
+        $oldest = $this->db->query('SELECT captured_at FROM prop_odds_snapshots ORDER BY id LIMIT 1')->fetchColumn();
+        $this->log->info(sprintf('Retention: pruned %d odds snapshots older than %d h, %d line moves older than %d days, %d current prices for games over %d days old · oldest snapshot kept: %s UTC',
+            $snap, SNAPSHOT_RETENTION_HOURS, $moves, MOVEMENT_RETENTION_DAYS, $cur, $days, $oldest ?: 'none'));
     }
 
     /**
