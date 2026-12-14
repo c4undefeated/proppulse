@@ -6,7 +6,9 @@
  *   php /home/sites/<site-id>/public_html/api/sync-props.php --sport=all --quiet
  *
  * Options
- *   --sport=all|NFL|NBA   which sport(s) to sync (default all)
+ *   --sport=all|NFL|NBA|MLB|NHL|EPL|UFC   which league(s) to sync (default all)
+ *                         Box scores: NFL/NBA via SportsDataIO. Odds: NFL/NBA/MLB/NHL/EPL via The Odds API.
+ *                         UFC (and any league) odds can come from PropLine.
  *   --odds                The Odds API → prop_odds_snapshots + line_movements + next game
  *   --stats               SportsDataIO → player_game_logs (+ absences)
  *   --defense             recompute team_defense_rankings from logs
@@ -53,7 +55,7 @@ if (!pp_is_cli()) {
 $sportOpt = strtoupper((string) ($opts['sport'] ?? 'all'));
 $sports = $sportOpt === 'ALL' ? PP_SPORTS : [$sportOpt];
 if (array_diff($sports, PP_SPORTS)) {
-    fwrite(STDERR, "Invalid --sport. Use all, NFL or NBA.\n");
+    fwrite(STDERR, 'Invalid --sport. Use all, ' . implode(', ', PP_SPORTS) . ".\n");
     exit(2);
 }
 $explicit = array_intersect(['odds', 'stats', 'defense', 'propline'], array_keys($opts));
@@ -88,10 +90,12 @@ foreach ($sports as $sport) {
     $derive = new Derivations($db, $log);
 
     // ------------------------------------------------------------ box scores
-    $sdioKey = $sport === 'NFL' ? SPORTSDATAIO_NFL_KEY : SPORTSDATAIO_NBA_KEY;
+    $sdioKey = $sport === 'NFL' ? SPORTSDATAIO_NFL_KEY : ($sport === 'NBA' ? SPORTSDATAIO_NBA_KEY : '');
     $season = null;
     if ($want('stats')) {
-        if ($sdioKey === '') {
+        if (!in_array($sport, ['NFL', 'NBA'], true)) {
+            $log->info("  stats: skipped ($sport box scores are not wired to a provider yet — load them into player_game_logs, e.g. via seed or a manual import)");
+        } elseif ($sdioKey === '') {
             $log->info('  stats: skipped (no SPORTSDATAIO_' . $sport . '_KEY)');
         } else {
             $run = new SyncRun($db, $sport, 'sportsdataio');
@@ -126,7 +130,9 @@ foreach ($sports as $sport) {
 
     // ------------------------------------------------------------ odds
     if ($want('odds')) {
-        if (ODDS_API_KEY === '') {
+        if (!isset(OddsApiSync::SPORT_KEYS[$sport])) {
+            $log->info("  odds: skipped (The Odds API has no $sport player props — use PropLine)");
+        } elseif (ODDS_API_KEY === '') {
             $log->info('  odds: skipped (no ODDS_API_KEY)');
         } else {
             $run = new SyncRun($db, $sport, 'oddsapi');

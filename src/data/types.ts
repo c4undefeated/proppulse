@@ -1,11 +1,15 @@
 // Shared domain model for PropPulse. The PHP API (/api/*.php) returns exactly these shapes,
 // whether it is serving mock data (USE_MOCK_DATA = true) or rows from MySQL.
 
-export type Sport = 'NFL' | 'NBA';
+export type Sport = 'NFL' | 'NBA' | 'MLB' | 'NHL' | 'EPL' | 'UFC';
 
 export type NflStat = 'pass_yds' | 'pass_tds' | 'rush_yds' | 'rec_yds' | 'receptions' | 'tds';
 export type NbaStat = 'pts' | 'reb' | 'ast' | 'threes' | 'pra';
-export type StatKey = NflStat | NbaStat;
+export type MlbStat = 'total_bases' | 'hits' | 'rbis' | 'strikeouts' | 'outs' | 'hits_allowed';
+export type NhlStat = 'sog' | 'points' | 'nhl_ast';
+export type EplStat = 'sot' | 'shots' | 'goals';
+export type UfcStat = 'sig_strikes' | 'takedowns';
+export type StatKey = NflStat | NbaStat | MlbStat | NhlStat | EplStat | UfcStat;
 
 export type Side = 'over' | 'under';
 
@@ -32,6 +36,10 @@ export interface NextGame {
   home: boolean;
   startsAt: string; // ISO-8601 with offset
   label: string; // "THU 7:00 PM"
+  /** Full opponent name when the abbreviation isn't a team (UFC fighters). */
+  opponentName?: string;
+  /** Event name, e.g. "UFC 324" or "Opening Day". */
+  event?: string;
 }
 
 export interface Player {
@@ -62,8 +70,8 @@ export interface GameLog {
   opponent: string;
   home: boolean;
   result: string; // "W 27-20"
-  minutes: number | null; // NBA
-  snaps: number | null; // NFL
+  minutes: number | null; // NBA / NHL (TOI) / EPL / UFC (fight time)
+  snaps: number | null; // NFL snaps · MLB plate appearances (hitters) or pitches (pitchers)
   snapPct: number | null; // NFL
   stats: Partial<Record<StatKey, number>>;
   /** Split ids active in this game, e.g. ["wo-chase", "wo-keydef"]. */

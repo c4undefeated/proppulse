@@ -6,12 +6,35 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config.php';
 require_once __DIR__ . '/analytics.php';
+require_once __DIR__ . '/search.php';
 require_once __DIR__ . '/repository.php';
 
-const PP_SPORTS = ['NFL', 'NBA'];
+const PP_SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'EPL', 'UFC'];
 const PP_MARKETS = [
     'NFL' => ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds'],
     'NBA' => ['pts', 'reb', 'ast', 'threes', 'pra'],
+    'MLB' => ['total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed'],
+    'NHL' => ['sog', 'points', 'nhl_ast'],
+    'EPL' => ['sot', 'shots', 'goals'],
+    'UFC' => ['sig_strikes', 'takedowns'],
+];
+/** Box-score columns of player_game_logs (every market except the derived NBA "pra"). */
+const PP_STAT_COLUMNS = [
+    'pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds',
+    'pts', 'reb', 'ast', 'threes',
+    'total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed',
+    'sog', 'points', 'nhl_ast',
+    'sot', 'shots', 'goals',
+    'sig_strikes', 'takedowns',
+];
+/** Default label of the league-wide "wo-keydef" split when a player has no stored override. */
+const PP_KEY_SPLIT_LABEL = [
+    'NFL' => 'W/O Key Defender',
+    'NBA' => 'W/O Key Defender',
+    'MLB' => 'vs Bullpen Game',
+    'NHL' => 'vs Backup Goalie',
+    'EPL' => 'W/O Key Defender',
+    'UFC' => '5-Round Fights',
 ];
 
 final class ApiError extends RuntimeException
@@ -98,7 +121,7 @@ function pp_sport_param(): ?string
         return null;
     }
     if (!in_array($s, PP_SPORTS, true)) {
-        throw new ApiError('sport must be one of: all, NFL, NBA');
+        throw new ApiError('sport must be one of: all, ' . implode(', ', PP_SPORTS));
     }
     return $s;
 }

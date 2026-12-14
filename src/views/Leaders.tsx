@@ -1,6 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, Flame, Plus, Sparkles, Trophy, Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { BOOKS, MARKETS, SPORT_STATS, TEAM_COUNT, ordinal } from '../data/constants';
+import { BOOKS, LEAGUES, MARKETS, SPORT_STATS, TEAM_COUNT, ordinal } from '../data/constants';
 import type { Side, Sport, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
@@ -74,7 +74,7 @@ export function Leaders() {
     [dataset.props, index, sport],
   );
 
-  const marketOptions: StatKey[] = sport === 'ALL' ? [...SPORT_STATS.NFL, ...SPORT_STATS.NBA] : SPORT_STATS[sport];
+  const marketOptions: StatKey[] = sport === 'ALL' ? LEAGUES.flatMap((l) => SPORT_STATS[l.key]) : SPORT_STATS[sport];
 
   const addRow = (r: PropRow) =>
     add(
@@ -144,16 +144,13 @@ export function Leaders() {
           <div className="flex flex-wrap items-center gap-2">
             <PillGroup
               ariaLabel="Sport"
+              className="max-w-full"
               value={sport}
               onChange={(s) => {
                 setSport(s);
                 setMarket('ALL');
               }}
-              options={[
-                { value: 'ALL', label: 'All' },
-                { value: 'NFL', label: '🏈 NFL' },
-                { value: 'NBA', label: '🏀 NBA' },
-              ]}
+              options={[{ value: 'ALL', label: 'All' }, ...LEAGUES.map((l) => ({ value: l.key, label: `${l.emoji} ${l.label}` }))]}
             />
             <span className="hidden h-6 w-px bg-white/10 sm:block" />
             <PillGroup

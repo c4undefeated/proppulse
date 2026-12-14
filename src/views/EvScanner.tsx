@@ -1,6 +1,6 @@
 import { Activity, ArrowDownRight, ArrowUpRight, Check, Plus, Radar, Zap } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { BOOKS, BOOK_ORDER, MARKETS } from '../data/constants';
+import { BOOKS, BOOK_ORDER, LEAGUES, MARKETS } from '../data/constants';
 import type { BookKey, PropLine, Sport } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
@@ -104,13 +104,10 @@ export function EvScanner() {
             <div className="flex flex-wrap gap-2">
               <PillGroup
                 ariaLabel="Sport"
+              className="max-w-full"
                 value={sport}
                 onChange={setSport}
-                options={[
-                  { value: 'ALL', label: 'All' },
-                  { value: 'NFL', label: '🏈 NFL' },
-                  { value: 'NBA', label: '🏀 NBA' },
-                ]}
+                options={[{ value: 'ALL', label: 'All' }, ...LEAGUES.map((l) => ({ value: l.key, label: `${l.emoji} ${l.label}` }))]}
               />
             </div>
             <PillGroup

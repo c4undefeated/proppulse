@@ -21,7 +21,8 @@ pp_run(function (): array {
         'mode' => USE_MOCK_DATA ? 'mock' : 'mysql',
         'database' => $db,
         'endpoints' => [
-            'get-props.php' => '?sport=all|NFL|NBA&market=&player_id=',
+            'get-props.php' => '?sport=all|NFL|NBA|MLB|NHL|EPL|UFC&market=&player_id=',
+            'search-players.php' => '?q=<name|team|position|league>&sport=&limit=',
             'get-player-logs.php' => '?player_id=<id>|all&market=&split=&line=&side=&limit=',
             'get-leaders.php' => '?sport=&market=&side=best|over|under&sort=edge|l10|l20|streak|move&limit=',
             'sync-props.php' => 'CLI cron: php sync-props.php --sport=all [--odds] [--stats] [--defense]',

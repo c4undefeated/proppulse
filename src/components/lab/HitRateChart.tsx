@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { usageLabel } from '../../data/constants';
 import type { Side, Sport } from '../../data/types';
 import { fmtNum } from '../../lib/analytics';
 
@@ -22,6 +23,7 @@ interface HitRateChartProps {
   threshold: number;
   side: Side;
   sport: Sport;
+  position: string;
   marketShort: string;
   yMax: number;
   splitLabels: Record<string, string>;
@@ -32,8 +34,14 @@ const shortDate = (iso: string) => {
   return `${Number(m)}/${Number(d)}`;
 };
 
-export function HitRateChart({ data, threshold, side, sport, marketShort, yMax, splitLabels }: HitRateChartProps) {
+export function HitRateChart({ data, threshold, side, sport, position, marketShort, yMax, splitLabels }: HitRateChartProps) {
   const dense = data.length > 12;
+  // Evenly spaced "nice" ticks (0/50/100/150, 0/1/2/3/4…) instead of Recharts' uneven defaults.
+  const rawStep = yMax / 4;
+  const mag = 10 ** Math.floor(Math.log10(Math.max(rawStep, 1e-9)));
+  const tickStep = Math.max(1, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= rawStep) ?? 10 * mag);
+  const yTop = Math.ceil(yMax / tickStep) * tickStep;
+  const yTicks = Array.from({ length: Math.round(yTop / tickStep) + 1 }, (_, i) => +(i * tickStep).toFixed(2));
 
   // ---------------------------------------------------------------- X-axis: opponent badge + date
   const OpponentTick = (props: { x?: number; y?: number; payload?: { index: number } }) => {
@@ -123,7 +131,8 @@ export function HitRateChart({ data, threshold, side, sport, marketShort, yMax, 
             <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.05)" />
             <XAxis dataKey="key" tick={<OpponentTick />} interval={0} axisLine={false} tickLine={false} height={48} />
             <YAxis
-              domain={[0, yMax]}
+              domain={[0, yTop]}
+              ticks={yTicks}
               tick={{ fill: 'rgba(255,255,255,0.35)', fontSize: 11 }}
               axisLine={false}
               tickLine={false}
@@ -160,7 +169,7 @@ export function HitRateChart({ data, threshold, side, sport, marketShort, yMax, 
                     </div>
                     <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                       <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-white/70">
-                        {sport === 'NBA' ? `${fmtNum(d.minutes ?? 0)} min` : `${d.snaps ?? 0} snaps · ${d.snapPct ?? 0}%`}
+                        {usageLabel(sport, position, d)}
                       </span>
                       <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-center text-white/70">{d.result}</span>
                     </div>

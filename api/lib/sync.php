@@ -211,7 +211,8 @@ final class OddsWriter
 // =============================================================================================
 final class OddsApiSync
 {
-    public const SPORT_KEYS = ['NFL' => 'americanfootball_nfl', 'NBA' => 'basketball_nba'];
+    /** Leagues with player-prop coverage at The Odds API. UFC props are not offered there (use PropLine). */
+    public const SPORT_KEYS = ['NFL' => 'americanfootball_nfl', 'NBA' => 'basketball_nba', 'MLB' => 'baseball_mlb', 'NHL' => 'icehockey_nhl', 'EPL' => 'soccer_epl'];
     public const MARKETS = [
         'NFL' => [
             'player_pass_yds' => 'pass_yds',
@@ -228,7 +229,27 @@ final class OddsApiSync
             'player_threes' => 'threes',
             'player_points_rebounds_assists' => 'pra',
         ],
+        'MLB' => [
+            'batter_total_bases' => 'total_bases',
+            'batter_hits' => 'hits',
+            'batter_rbis' => 'rbis',
+            'pitcher_strikeouts' => 'strikeouts',
+            'pitcher_outs' => 'outs',
+            'pitcher_hits_allowed' => 'hits_allowed',
+        ],
+        'NHL' => [
+            'player_shots_on_goal' => 'sog',
+            'player_points' => 'points',
+            'player_assists' => 'nhl_ast',
+        ],
+        'EPL' => [
+            'player_shots_on_target' => 'sot',
+            'player_shots' => 'shots',
+            'player_goal_scorer_anytime' => 'goals',
+        ],
     ];
+    /** Yes/No markets (no point): a missing "No" is derived with a standard hold. */
+    private const YES_NO_MARKETS = ['tds', 'goals'];
     /** Bookmaker key at The Odds API → PropPulse book key */
     public const BOOKS = [
         'fanduel' => 'fanduel', 'draftkings' => 'draftkings', 'betmgm' => 'betmgm',
@@ -364,10 +385,10 @@ final class OddsApiSync
                             continue;
                         }
                         if (!isset($p['under'])) {
-                            if ($market !== 'tds') {
+                            if (!in_array($market, self::YES_NO_MARKETS, true)) {
                                 continue;
                             }
-                            // Many books only post "Yes" for anytime TD: derive "No" with a standard 5% hold.
+                            // Many books only post "Yes" for anytime TD / goalscorer: derive "No" with a standard 5% hold.
                             $p['under'] = pp_prob_to_american(max(0.02, 1 - pp_american_to_prob($p['over']) + 0.05));
                         }
                         $dist = abs(pp_american_to_prob($p['over']) - 0.5);
@@ -411,7 +432,7 @@ final class PropLineSync
     {
         $url = rtrim((string) PROPLINE_BASE, '/') . '/props?' . http_build_query(['sport' => strtolower($sport)]);
         $payload = $this->http->getJson($url, ['X-API-Key: ' . PROPLINE_API_KEY]);
-        $map = OddsApiSync::MARKETS[$sport];
+        $map = OddsApiSync::MARKETS[$sport] ?? []; // PropLine may already use PropPulse keys (e.g. UFC sig_strikes)
         $valid = PP_MARKETS[$sport];
         $rows = [];
         foreach ($payload['props'] ?? [] as $p) {
@@ -724,7 +745,8 @@ final class Derivations
         $byPosStat = [];
         foreach ($agg as $k => $perStat) {
             [$team, $pos] = explode('|', $k);
-            if (!isset(PP_TEAMS[$sport][$team])) {
+            // UFC "teams" are opponents (fighters), so any code is accepted there.
+            if (PP_TEAMS[$sport] && !isset(PP_TEAMS[$sport][$team])) {
                 continue;
             }
             foreach ($perStat as $st => [$sum, $games]) {

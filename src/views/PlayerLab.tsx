@@ -169,6 +169,7 @@ export function PlayerLab() {
                 threshold={threshold}
                 side={side}
                 sport={player.sport}
+                position={player.position}
                 marketShort={def.short}
                 yMax={yMax}
                 splitLabels={splitLabels}

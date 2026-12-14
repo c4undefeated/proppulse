@@ -24,6 +24,12 @@ interface Repository
 
     /** @return array<int, array> */
     public function correlations(?string $playerId = null): array;
+
+    /**
+     * Global player search by name, team (code or name), position or league.
+     * @return array<int, array{player: array, score: float}> best match first
+     */
+    public function searchPlayers(string $query, ?string $sport = null, int $limit = 20): array;
 }
 
 // =============================================================================================
@@ -59,6 +65,11 @@ final class MockRepository implements Repository
             }
         }
         return null;
+    }
+
+    public function searchPlayers(string $query, ?string $sport = null, int $limit = 20): array
+    {
+        return array_slice(pp_rank_players($this->players($sport), $query), 0, $limit);
     }
 
     public function players(?string $sport = null, ?string $playerId = null): array
@@ -124,7 +135,7 @@ final class MockRepository implements Repository
 // =============================================================================================
 final class MysqlRepository implements Repository
 {
-    private const STAT_COLUMNS = ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'pts', 'reb', 'ast', 'threes'];
+    private const STAT_COLUMNS = PP_STAT_COLUMNS;
 
     public function __construct(private PDO $db)
     {
@@ -157,6 +168,62 @@ final class MysqlRepository implements Repository
             }
         }
         return $sql;
+    }
+
+    /**
+     * Prepared LIKE prefilter (every token must hit name / team / position / league), relevance
+     * ordered in SQL, then re-scored with the same fuzzy ranking the mock and the UI use.
+     */
+    public function searchPlayers(string $query, ?string $sport = null, int $limit = 20): array
+    {
+        $tokens = pp_search_tokens($query);
+        if (!$tokens) {
+            return [];
+        }
+        $params = [];
+        $where = ['is_tracked = 1'];
+        if ($sport !== null) {
+            $where[] = 'sport = ?';
+            $params[] = $sport;
+        }
+        foreach ($tokens as $t) {
+            $like = '%' . pp_like_escape($t) . '%';
+            $prefix = pp_like_escape($t) . '%';
+            $alias = PP_SPORT_ALIASES[$t] ?? strtoupper($t);
+            $where[] = "(full_name LIKE ? ESCAPE '!' OR team_name LIKE ? ESCAPE '!' OR team LIKE ? ESCAPE '!'
+                        OR position = ? OR sport = ? OR next_opponent_name LIKE ? ESCAPE '!')";
+            array_push($params, $like, $like, $prefix, strtoupper($t), in_array($alias, PP_SPORTS, true) ? $alias : '', $like);
+        }
+        $first = pp_like_escape($tokens[0]);
+        $sql = 'SELECT id FROM players WHERE ' . implode(' AND ', $where) . "
+                ORDER BY CASE
+                    WHEN full_name LIKE ? ESCAPE '!' OR last_name LIKE ? ESCAPE '!' THEN 0
+                    WHEN team = ? THEN 1
+                    WHEN full_name LIKE ? ESCAPE '!' THEN 2
+                    WHEN position = ? THEN 3
+                    ELSE 4 END, sort_order, last_name
+                LIMIT ?";
+        array_push($params, "$first%", "$first%", strtoupper($tokens[0]), "% $first%", strtoupper($tokens[0]), max(1, $limit * 3));
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        $ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (!$ids) {
+            // No substring hit: typo-tolerant fuzzy pass over the (small) tracked roster.
+            return array_slice(pp_rank_players($this->players($sport), $query), 0, $limit);
+        }
+        $wanted = array_flip($ids);
+        $found = array_values(array_filter($this->players($sport), fn ($p) => isset($wanted[$p['id']])));
+        $ranked = pp_rank_players($found, $query);
+        // The SQL prefilter can be looser than the fuzzy scorer (e.g. collation-level accent
+        // matches): keep those too, after the scored ones, in SQL relevance order.
+        $scored = array_flip(array_map(fn ($r) => $r['player']['id'], $ranked));
+        $byId = array_column($found, null, 'id');
+        foreach ($ids as $id) {
+            if (!isset($scored[$id]) && isset($byId[$id])) {
+                $ranked[] = ['player' => $byId[$id], 'score' => 0.3];
+            }
+        }
+        return array_slice($ranked, 0, $limit);
     }
 
     public function players(?string $sport = null, ?string $playerId = null): array
@@ -195,6 +262,18 @@ final class MysqlRepository implements Repository
                     'startsAt' => $at->format(DATE_ATOM),
                     'label' => strtoupper($at->format('D')) . ' ' . $at->format('g:i A'),
                 ];
+                if (!empty($r['next_opponent_name'])) {
+                    $next['opponentName'] = $r['next_opponent_name'];
+                }
+                if (!empty($r['next_event'])) {
+                    $next['event'] = $r['next_event'];
+                }
+            }
+            // Every player gets the league's key split; a stored row (e.g. a pitcher's
+            // "vs Top-10 Offense") overrides the default label.
+            $own = $splits[$r['id']] ?? [];
+            if (!in_array('wo-keydef', array_column($own, 'id'), true)) {
+                $own[] = ['id' => 'wo-keydef', 'label' => PP_KEY_SPLIT_LABEL[$r['sport']] ?? 'W/O Key Defender', 'kind' => 'defender', 'teammateId' => null];
             }
             return [
                 'id' => $r['id'],
@@ -212,10 +291,7 @@ final class MysqlRepository implements Repository
                 'teamColor' => $r['team_color'],
                 'teamColorAlt' => $r['team_color_alt'],
                 'markets' => array_values(array_filter(explode(',', (string) $r['markets']))),
-                'splits' => array_merge(
-                    $splits[$r['id']] ?? [],
-                    [['id' => 'wo-keydef', 'label' => 'W/O Key Defender', 'kind' => 'defender', 'teammateId' => null]]
-                ),
+                'splits' => $own,
                 'nextGame' => $next,
             ];
         }, $rows);

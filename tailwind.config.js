@@ -38,11 +38,21 @@ export default {
           '0%, 100%': { opacity: '0.55' },
           '50%': { opacity: '1' },
         },
+        fadeIn: {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
+        },
+        paletteIn: {
+          '0%': { opacity: '0', transform: 'translateY(-10px) scale(0.97)' },
+          '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+        },
       },
       animation: {
         'pulse-wave': 'pulseWave 2.4s ease-in-out infinite alternate',
         'float-in': 'floatIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both',
         breathe: 'breathe 2.2s ease-in-out infinite',
+        'fade-in': 'fadeIn 180ms ease-out both',
+        'palette-in': 'paletteIn 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both',
       },
     },
   },

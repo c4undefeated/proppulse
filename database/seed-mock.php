@@ -64,13 +64,15 @@ try {
     // ------------------------------------------------------------------ players + splits
     $playerStmt = $db->prepare(
         'INSERT INTO players (id, sport, first_name, last_name, full_name, team, team_name, position, jersey, height, weight, status,
-                              team_color, team_color_alt, markets, is_tracked, sort_order, odds_api_name, next_opponent, next_home, next_game_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                              team_color, team_color_alt, markets, is_tracked, sort_order, odds_api_name, next_opponent, next_home, next_game_at,
+                              next_opponent_name, next_event)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE first_name = VALUES(first_name), last_name = VALUES(last_name), full_name = VALUES(full_name),
            team = VALUES(team), team_name = VALUES(team_name), position = VALUES(position), jersey = VALUES(jersey), height = VALUES(height),
            weight = VALUES(weight), status = VALUES(status), team_color = VALUES(team_color), team_color_alt = VALUES(team_color_alt),
            markets = VALUES(markets), is_tracked = 1, sort_order = VALUES(sort_order), next_opponent = VALUES(next_opponent),
-           next_home = VALUES(next_home), next_game_at = VALUES(next_game_at)'
+           next_home = VALUES(next_home), next_game_at = VALUES(next_game_at), next_opponent_name = VALUES(next_opponent_name),
+           next_event = VALUES(next_event)'
     );
     $splitStmt = $db->prepare(
         'INSERT INTO player_splits (player_id, split_id, label, kind, teammate_player_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)
@@ -96,21 +98,19 @@ try {
             $p['id'], $p['sport'], $p['firstName'], $p['lastName'], $p['name'], $p['team'], $p['teamName'], $p['position'], $p['jersey'],
             $p['height'], $p['weight'], $p['status'], $p['teamColor'], $p['teamColorAlt'], implode(',', $p['markets']), $i,
             $p['name'], $p['nextGame']['opponent'], $p['nextGame']['home'] ? 1 : 0, $utc($p['nextGame']['startsAt']),
+            $p['nextGame']['opponentName'] ?? null, $p['nextGame']['event'] ?? null,
         ]);
     }
     // Splits after all players exist (teammate FK-free but keeps order tidy)
     foreach ($data['players'] as $p) {
         foreach ($p['splits'] as $j => $s) {
-            if ($s['id'] === 'wo-keydef') {
-                continue; // the API always appends the key-defender split
-            }
             $splitStmt->execute([$p['id'], $s['id'], $s['label'], $s['kind'], $s['teammateId'] ?? null, $j]);
         }
     }
     echo '  players: ' . count($data['players']) . "\n";
 
     // ------------------------------------------------------------------ game logs
-    $cols = ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'pts', 'reb', 'ast', 'threes'];
+    $cols = PP_STAT_COLUMNS;
     $logStmt = $db->prepare(
         'INSERT INTO player_game_logs (player_id, sport, season, game_date, team, opponent, position, is_home, result, minutes, snaps, snap_pct, '
         . implode(', ', $cols) . ', opp_key_def_out, absences, source)

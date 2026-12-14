@@ -1,6 +1,8 @@
 import { DataProvider } from './context/DataContext';
 import { NavProvider, useNav } from './context/NavContext';
+import { SearchProvider } from './context/SearchContext';
 import { SlipProvider } from './context/SlipContext';
+import { CommandPalette } from './components/search/CommandPalette';
 import { NavDock, NavRail } from './components/Navigation';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
@@ -31,6 +33,7 @@ function Shell() {
       </main>
       <NavDock />
       <Toast />
+      <CommandPalette />
     </div>
   );
 }
@@ -40,7 +43,9 @@ export default function App() {
     <DataProvider>
       <NavProvider>
         <SlipProvider>
-          <Shell />
+          <SearchProvider>
+            <Shell />
+          </SearchProvider>
         </SlipProvider>
       </NavProvider>
     </DataProvider>
