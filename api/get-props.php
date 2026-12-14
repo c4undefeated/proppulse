@@ -5,7 +5,7 @@
  * Current prop lines with multi-book odds and line movement, plus the players and correlation
  * pairs needed to render them.
  *
- *   ?sport=all|NFL|NBA     (default all)
+ *   ?sport=all|NFL|NBA|MLB|NHL|EPL|UFC     (default all)
  *   ?market=rec_yds        (optional)
  *   ?player_id=chase       (optional)
  *

@@ -4,11 +4,15 @@ Sports prop research & analytics: hit-rate charts, injury splits, Edge Scores, a
 
 The frontend is a static **Vite + React + TypeScript + Tailwind CSS** app. The backend is plain **PHP 8 + PDO + MySQL/MariaDB**. Both are built to run on **20i Reseller (StackCP) shared hosting**: no Node.js runtime is needed on the server.
 
-It works with no setup: it ships with a deterministic NFL + NBA demo dataset (13 players × 20 game logs, teammate splits, defense-vs-position ranks, 6-book odds, line movement and 23 correlated pairs).
+It works with no setup: it ships with a deterministic **six-league** demo dataset (NFL, NBA, MLB, NHL, EPL, UFC: 27 players with 20 game logs each, 15 bouts for fighters), plus teammate/situational splits, defense-vs-position ranks, 6-book odds, line movement and 45 correlated pairs.
+
+Each league brings its own prop markets: NFL yards/TDs, NBA pts/reb/ast/3PM/PRA, MLB Total Bases / Hits / RBIs and pitcher Strikeouts / Outs / Hits Allowed, NHL Shots on Goal / Points / Assists, EPL Shots on Target / Shots / Goals, and UFC Significant Strikes / Takedowns. When you switch players, the chart's market pills follow and so does the threshold step (5.0 for yardage and significant strikes, 0.5 for low-count props).
 
 ---
 
 ## Views
+
+**Global search (⌘K / Ctrl+K or `/`, from anywhere).** The glass pill in the top bar opens a command palette that searches every league at once by player name, team code or name, position or league word ("soccer", "hockey", "mma"). It is accent-insensitive ("doncic") and tolerates typos ("mcdvid"). It has league filter pills with live match counts. Each result row shows the avatar, a glowing league pill, team · position, the next opponent or event, and the primary prop (best side, line, best book price, L10) with its Edge Score. Navigate with ↑/↓, PgUp/PgDn and Home/End, use Alt+←/→ to change league, press Enter to open, and Esc to clear or close. With an empty query it shows recent picks, then the top edges. Picking a player loads them into the Player Lab, resets the market to their primary prop, and recalculates the chart, average, median and Edge Score.
 
 | View | What it does |
 | --- | --- |
@@ -27,14 +31,17 @@ public/                 favicon.svg, manifest.json, icons/, sw.js, .htaccess (HT
 src/
   data/                 types.ts (shared data contract), constants.ts, mockData.ts (seeded demo generator)
   lib/                  analytics.ts (hit rates, edge, de-vig/EV, co-hit), dataSource.ts (API → mock fallback)
-  context/              Data, hash navigation, slip state
-  components/           ui/ (Bento, pills, avatar, edge ring, sparkline…), lab/ (chart, slider, matrix, odds strip…)
+  lib/search.ts         accent-insensitive fuzzy player search (mirrored by api/lib/search.php)
+  context/              Data, hash navigation, slip state, search palette state + ⌘K / "/" shortcuts
+  components/           ui/ (Bento, pills, avatar, edge ring, sparkline…), lab/ (chart, slider, matrix, odds strip…),
+                        search/CommandPalette.tsx
   views/                PlayerLab, Leaders, EvScanner, SlipBuilder
 api/
   config.php            USE_MOCK_DATA = true by default; put secrets in config.local.php instead
   get-props.php         props + multi-book odds + movement + players + correlations (with co-hit stats)
   get-player-logs.php   one player's logs/splits/summary, or ?player_id=all for every log + defense ranks
   get-leaders.php       server-ranked cheat sheet (Edge Score / hit rate / streak / line move)
+  search-players.php    global cross-league player search (prepared LIKE query + fuzzy re-rank)
   sync-props.php        cron: SportsDataIO box scores, The Odds API props, PropLine feed, defense ranks
   index.php             health check
   lib/                  bootstrap (PDO, JSON, CORS, validation), repository (mock | MySQL), analytics, sync, teams
@@ -42,6 +49,7 @@ database/
   schema.sql            players, player_splits, player_game_logs, team_defense_rankings,
                         prop_odds_snapshots, line_movements, correlated_pairs, sync_runs
   seed-mock.php         loads the demo dataset into MySQL
+  migrations/002_multi_league.sql   upgrades an NFL/NBA-era database (new leagues, stat columns, search indexes)
 scripts/render-icons.mjs  re-renders the PWA PNG icons from the SVG logo (needs Playwright)
 ```
 
@@ -72,7 +80,7 @@ The top bar pill shows where the data came from: **Demo data**, **API · Demo da
 2. **Upload** the *contents* of `dist/` to the site's `public_html/` (File Manager or FTP). This includes `.htaccess`, `api/` and `api/data/mock-data.json`.
 3. Open the site. It works now in demo mode (`USE_MOCK_DATA = true`). `https://your-site/api/` returns a health-check JSON.
 4. **Create a database**: StackCP → *MySQL Databases*. Note the database name, user, password and host (shown as `mdb-…stackcp.net`).
-5. **Import the schema**: StackCP → *phpMyAdmin* → Import `database/schema.sql`. It is also uploaded at `public_html/api/database/schema.sql`, where `.htaccess` blocks web access to it.
+5. **Import the schema**: StackCP → *phpMyAdmin* → Import `database/schema.sql`. If you already imported the older NFL/NBA schema, import `database/migrations/002_multi_league.sql` instead. It is also uploaded at `public_html/api/database/schema.sql`, where `.htaccess` blocks web access to it.
 6. **Create `public_html/api/config.local.php`**. It is never overwritten by deploys and cannot be fetched over HTTP:
    ```php
    <?php
@@ -96,6 +104,7 @@ The top bar pill shows where the data came from: **Demo data**, **API · Demo da
 
 ### Sync pipeline
 
+* **Per league**: box scores come from SportsDataIO for NFL and NBA. The Odds API prices NFL, NBA, MLB (`batter_total_bases`, `batter_hits`, `batter_rbis`, `pitcher_strikeouts`, `pitcher_outs`, `pitcher_hits_allowed`), NHL (`player_shots_on_goal`, `player_points`, `player_assists`) and EPL (`player_shots_on_target`, `player_shots`, `player_goal_scorer_anytime`). UFC props, and any league, can come through the PropLine adapter. MLB, NHL, EPL and UFC box scores have no provider wired up: load them into `player_game_logs` yourself, and the sync then rebuilds defense ranks and absences from them. Unsupported tasks are skipped with a log message.
 * **SportsDataIO** (`PlayerGameStatsByWeek` + `ScoresByWeek` for NFL; `PlayerGameStatsByDate` + `GamesByDate` for NBA) → `player_game_logs`. Then teammate absences are recomputed, then `team_defense_rankings` are rebuilt (per-game allowed to each position, ranked 1 = toughest).
 * **The Odds API** (`/events`, then `/events/{id}/odds` with the player-prop markets) → `prop_odds_snapshots` (every price, every run) and `line_movements`. A consensus point (Pinnacle if quoted, otherwise the median) is added only when the line or price moved. Each player's next opponent and kickoff are updated too. When a book posts only "Yes" for anytime TD, the "No" price is derived with a 5% hold.
 * **PropLine adapter**: any feed that returns this normalized JSON can be ingested with `PROPLINE_BASE` + `PROPLINE_API_KEY`:
@@ -111,7 +120,8 @@ All endpoints are `GET`, return JSON, validate input (400 on bad parameters, 404
 
 | Endpoint | Parameters |
 | --- | --- |
-| `get-props.php` | `sport=all\|NFL\|NBA`, `market`, `player_id` |
+| `get-props.php` | `sport=all\|NFL\|NBA\|MLB\|NHL\|EPL\|UFC`, `market`, `player_id` |
+| `search-players.php` | `q` (name, team, position or league; ≤ 64 chars), `sport`, `limit` (1–50). An empty `q` returns the top edges. The response includes per-league `counts` and each result's primary prop + Edge Score. |
 | `get-player-logs.php` | `player_id=<id>\|all` (required), `sport`, `limit` (1–100), `market`, `split`, `line`, `side=over\|under` |
 | `get-leaders.php` | `sport`, `market`, `side=best\|over\|under`, `sort=edge\|l10\|l20\|streak\|move`, `limit` |
 

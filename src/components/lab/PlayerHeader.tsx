@@ -1,4 +1,5 @@
 import { CalendarClock, Ruler, Weight } from 'lucide-react';
+import { LEAGUE_META } from '../../data/constants';
 import type { Player } from '../../data/types';
 import { cn } from '../../lib/cn';
 import { EdgeRing } from '../ui/EdgeRing';
@@ -13,7 +14,13 @@ const STATUS_STYLE: Record<Player['status'], string> = {
 
 export function PlayerHeader({ player, edge }: { player: Player; edge: number }) {
   const g = player.nextGame;
-  const matchup = g.home ? `${player.team} vs. ${g.opponent}` : `${player.team} @ ${g.opponent}`;
+  const matchup =
+    player.sport === 'UFC'
+      ? `vs. ${g.opponentName ?? g.opponent}`
+      : g.home
+        ? `${player.team} vs. ${g.opponent}`
+        : `${player.team} @ ${g.opponent}`;
+  const league = LEAGUE_META[player.sport];
   const date = new Date(g.startsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 
   return (
@@ -37,7 +44,8 @@ export function PlayerHeader({ player, edge }: { player: Player; edge: number })
                 </span>
               </div>
               <p className="mt-1 text-sm text-white/55">
-                {player.teamName} · {player.position} · #{player.jersey}
+                {player.teamName} · {player.position}
+                {player.jersey > 0 && ` · #${player.jersey}`}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1 text-xs text-white/75">
@@ -46,7 +54,12 @@ export function PlayerHeader({ player, edge }: { player: Player; edge: number })
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1 text-xs text-white/75">
                   <Weight size={12} className="text-white/40" /> {player.weight} lbs
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1 text-xs text-white/75">{player.sport}</span>
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
+                  style={{ color: league.color, borderColor: `${league.color}55`, background: `${league.color}14`, boxShadow: `0 0 14px ${league.color}33` }}
+                >
+                  {league.emoji} {player.sport}
+                </span>
               </div>
             </div>
           </div>
@@ -57,7 +70,7 @@ export function PlayerHeader({ player, edge }: { player: Player; edge: number })
                 <CalendarClock size={18} />
               </span>
               <span className="leading-tight">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">Next Game · {date}</span>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">{g.event ?? (player.sport === 'UFC' ? 'Next Fight' : 'Next Game')} · {date}</span>
                 <span className="block font-display text-sm font-semibold num">
                   {g.label} <span className="text-white/30">|</span> {matchup}
                 </span>

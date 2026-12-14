@@ -2,7 +2,7 @@
 /**
  * GET /api/get-leaders.php — server-ranked Prop Leaders / Edge Feed (cheat sheet).
  *
- *   ?sport=all|NFL|NBA   ?market=pts   ?side=best|over|under (default best)
+ *   ?sport=all|NFL|NBA|MLB|NHL|EPL|UFC   ?market=pts   ?side=best|over|under (default best)
  *   ?sort=edge|l10|l20|streak|move (default edge)   ?limit=1..100 (default 25)
  *
  * 200 → { ok, source, generatedAt, count, leaders: [{ propId, playerId, name, team, position,

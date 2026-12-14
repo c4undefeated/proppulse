@@ -20,7 +20,7 @@ export function PlayerAvatar({ player, size = 'md', ring = false, className }: {
       aria-hidden
     >
       <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">{initials}</span>
-      {size === 'lg' && (
+      {size === 'lg' && player.jersey > 0 && (
         <span
           className="absolute -bottom-1 -right-1 grid h-8 min-w-8 place-items-center rounded-full border-2 border-[#121621] px-1.5 text-xs font-bold text-obsidian"
           style={{ background: player.teamColorAlt === '#000000' ? '#F5F7FF' : player.teamColorAlt }}

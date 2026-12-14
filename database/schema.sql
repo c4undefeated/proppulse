@@ -6,6 +6,10 @@
 -- Then optionally load the demo dataset:
 --   php database/seed-mock.php
 --
+-- Upgrading a database created before the multi-league release? Run
+--   database/migrations/002_multi_league.sql
+-- instead of re-importing this file.
+--
 -- Times are stored in UTC (the API sets the session time_zone to +00:00).
 -- =============================================================================================
 
@@ -18,7 +22,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS players (
   id                VARCHAR(64)   NOT NULL,                     -- slug, e.g. "chase" or "sdio-nfl-22564"
-  sport             ENUM('NFL','NBA') NOT NULL,
+  sport             ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
   first_name        VARCHAR(48)   NOT NULL,
   last_name         VARCHAR(48)   NOT NULL,
   full_name         VARCHAR(96)   NOT NULL,
@@ -39,13 +43,17 @@ CREATE TABLE IF NOT EXISTS players (
   next_opponent     VARCHAR(4)    NULL,
   next_home         TINYINT(1)    NULL,
   next_game_at      DATETIME      NULL,                         -- UTC
+  next_opponent_name VARCHAR(64) NULL,                         -- UFC: opponent's full name
+  next_event        VARCHAR(48)   NULL,                         -- e.g. "UFC 324", "Opening Day"
   created_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_players_sdio (sport, sdio_player_id),
   KEY ix_players_tracked (is_tracked, sport),
   KEY ix_players_team (sport, team),
-  KEY ix_players_odds_name (sport, odds_api_name)
+  KEY ix_players_odds_name (sport, odds_api_name),
+  KEY ix_players_search (is_tracked, last_name),           -- /api/search-players.php prefix matches
+  KEY ix_players_full_name (full_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------------------------
@@ -72,7 +80,7 @@ CREATE TABLE IF NOT EXISTS player_splits (
 CREATE TABLE IF NOT EXISTS player_game_logs (
   id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   player_id        VARCHAR(64)   NOT NULL,
-  sport            ENUM('NFL','NBA') NOT NULL,
+  sport            ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
   season           SMALLINT UNSIGNED NOT NULL,
   week             TINYINT UNSIGNED NULL,                      -- NFL only
   game_date        DATE          NOT NULL,
@@ -80,9 +88,9 @@ CREATE TABLE IF NOT EXISTS player_game_logs (
   opponent         VARCHAR(4)    NOT NULL,
   position         VARCHAR(4)    NOT NULL,                     -- position played (drives defense-vs-position)
   is_home          TINYINT(1)    NOT NULL DEFAULT 0,
-  result           VARCHAR(16)   NOT NULL DEFAULT '',          -- "W 27-20"
-  minutes          DECIMAL(4,1)  NULL,                         -- NBA
-  snaps            SMALLINT UNSIGNED NULL,                     -- NFL offensive snaps
+  result           VARCHAR(16)   NOT NULL DEFAULT '',          -- "W 27-20", "W 4-3 OT", "D 1-1", "W KO/TKO R2"
+  minutes          DECIMAL(4,1)  NULL,                         -- NBA/EPL minutes, NHL TOI, UFC fight time
+  snaps            SMALLINT UNSIGNED NULL,                     -- NFL offensive snaps, MLB plate appearances / pitch count
   snap_pct         TINYINT UNSIGNED NULL,
   pass_yds         SMALLINT      NULL,
   pass_tds         TINYINT UNSIGNED NULL,
@@ -94,6 +102,24 @@ CREATE TABLE IF NOT EXISTS player_game_logs (
   reb              TINYINT UNSIGNED NULL,
   ast              TINYINT UNSIGNED NULL,
   threes           TINYINT UNSIGNED NULL,
+  -- MLB (hitters: total_bases/hits/rbis; starting pitchers: strikeouts/outs/hits_allowed)
+  total_bases      TINYINT UNSIGNED NULL,
+  hits             TINYINT UNSIGNED NULL,
+  rbis             TINYINT UNSIGNED NULL,
+  strikeouts       TINYINT UNSIGNED NULL,
+  outs             TINYINT UNSIGNED NULL,
+  hits_allowed     TINYINT UNSIGNED NULL,
+  -- NHL
+  sog              TINYINT UNSIGNED NULL,
+  points           TINYINT UNSIGNED NULL,
+  nhl_ast          TINYINT UNSIGNED NULL,
+  -- EPL
+  sot              TINYINT UNSIGNED NULL,
+  shots            TINYINT UNSIGNED NULL,
+  goals            TINYINT UNSIGNED NULL,
+  -- UFC
+  sig_strikes      SMALLINT UNSIGNED NULL,
+  takedowns        TINYINT UNSIGNED NULL,
   opp_key_def_out  TINYINT(1)    NOT NULL DEFAULT 0,           -- opponent's top defender inactive (manual / injury feed)
   absences         VARCHAR(255)  NOT NULL DEFAULT '',          -- CSV of active split ids, e.g. "wo-chase,wo-keydef"
   source           ENUM('mock','sportsdataio','manual') NOT NULL DEFAULT 'sportsdataio',
@@ -113,7 +139,7 @@ CREATE TABLE IF NOT EXISTS player_game_logs (
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS team_defense_rankings (
   id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  sport             ENUM('NFL','NBA') NOT NULL,
+  sport             ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
   season            SMALLINT UNSIGNED NOT NULL,
   team              VARCHAR(4)    NOT NULL,
   position          VARCHAR(4)    NOT NULL,

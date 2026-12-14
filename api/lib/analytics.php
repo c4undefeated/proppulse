@@ -5,7 +5,8 @@
  */
 declare(strict_types=1);
 
-const PP_TEAM_COUNT = ['NFL' => 32, 'NBA' => 30];
+/** Teams (UFC: ranked opponents in the division pool) per league: the N in "rank 1…N". */
+const PP_TEAM_COUNT = ['NFL' => 32, 'NBA' => 30, 'MLB' => 30, 'NHL' => 32, 'EPL' => 20, 'UFC' => 18];
 
 function pp_american_to_decimal(float $a): float
 {

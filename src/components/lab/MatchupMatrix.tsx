@@ -5,16 +5,43 @@ import type { DataIndex } from '../../lib/analytics';
 import { cn } from '../../lib/cn';
 import { Bento } from '../ui/Bento';
 
+/** Headline stats per `sport:position` for the summary banner. */
 const KEY_STATS: Record<string, StatKey[]> = {
-  QB: ['pass_yds', 'pass_tds', 'rush_yds'],
-  RB: ['rush_yds', 'rec_yds', 'tds'],
-  WR: ['rec_yds', 'rush_yds', 'tds'],
-  TE: ['rec_yds', 'receptions', 'tds'],
-  PG: ['pts', 'ast', 'threes'],
-  SG: ['pts', 'threes', 'ast'],
-  SF: ['pts', 'reb', 'ast'],
-  PF: ['pts', 'reb', 'threes'],
-  C: ['pts', 'reb', 'ast'],
+  'NFL:QB': ['pass_yds', 'pass_tds', 'rush_yds'],
+  'NFL:RB': ['rush_yds', 'rec_yds', 'tds'],
+  'NFL:WR': ['rec_yds', 'rush_yds', 'tds'],
+  'NFL:TE': ['rec_yds', 'receptions', 'tds'],
+  'NBA:PG': ['pts', 'ast', 'threes'],
+  'NBA:SG': ['pts', 'threes', 'ast'],
+  'NBA:SF': ['pts', 'reb', 'ast'],
+  'NBA:PF': ['pts', 'reb', 'threes'],
+  'NBA:C': ['pts', 'reb', 'ast'],
+  'MLB:SP': ['strikeouts', 'outs', 'hits_allowed'],
+  'MLB:OF': ['total_bases', 'hits', 'rbis'],
+  'MLB:DH': ['total_bases', 'hits', 'rbis'],
+  'NHL:C': ['sog', 'points', 'nhl_ast'],
+  'NHL:W': ['sog', 'points', 'nhl_ast'],
+  'NHL:D': ['sog', 'points', 'nhl_ast'],
+  'EPL:FWD': ['sot', 'shots', 'goals'],
+  'EPL:MID': ['shots', 'sot', 'goals'],
+  'EPL:DEF': ['shots', 'sot', 'goals'],
+  'UFC:LW': ['sig_strikes', 'takedowns'],
+  'UFC:WW': ['sig_strikes', 'takedowns'],
+  'UFC:LHW': ['sig_strikes', 'takedowns'],
+};
+
+const PITCHER_STATS: StatKey[] = ['strikeouts', 'outs', 'hits_allowed'];
+
+/** Columns and rows that make sense for this player (pitchers vs. hitters, one weight class in UFC). */
+const matrixShape = (player: Player): { stats: StatKey[]; positions: string[] } => {
+  const all = SPORT_STATS[player.sport];
+  if (player.sport === 'MLB') {
+    return player.position === 'SP'
+      ? { stats: PITCHER_STATS, positions: ['SP'] }
+      : { stats: all.filter((s) => !PITCHER_STATS.includes(s)), positions: SPORT_POSITIONS.MLB.filter((p) => p !== 'SP') };
+  }
+  if (player.sport === 'UFC') return { stats: all, positions: [player.position] };
+  return { stats: all, positions: SPORT_POSITIONS[player.sport] };
 };
 
 export const rankTone = (rank: number, n: number) => {
@@ -26,17 +53,16 @@ export const rankTone = (rank: number, n: number) => {
 export function MatchupMatrix({ player, index, market }: { player: Player; index: DataIndex; market: StatKey }) {
   const opp = player.nextGame.opponent;
   const n = TEAM_COUNT[player.sport];
-  const stats = SPORT_STATS[player.sport];
-  const positions = SPORT_POSITIONS[player.sport];
+  const { stats, positions } = matrixShape(player);
   const ranksFor = (pos: string) => index.defense.get(`${player.sport}:${opp}:${pos}`) ?? {};
   const mine = ranksFor(player.position);
-  const summary = (KEY_STATS[player.position] ?? stats.slice(0, 3)).map((k) => `${MARKETS[k].short} ${ordinal(mine[k] ?? 0)}`).join(' • ');
+  const summary = (KEY_STATS[`${player.sport}:${player.position}`] ?? stats.slice(0, 3)).map((k) => `${MARKETS[k].short} ${ordinal(mine[k] ?? 0)}`).join(' • ');
 
   return (
     <Bento title="Opponent Matchup" subtitle={`Defensive rank vs. position · 1st = toughest, ${ordinal(n)} = softest`} icon={<Shield size={15} />}>
       <div className="mb-4 rounded-2xl border border-violet/30 bg-violet/10 px-4 py-3 text-sm">
         <span className="font-display font-bold text-white">
-          {opp} vs {player.position}:
+          {player.nextGame.opponentName ?? opp} vs {player.position}:
         </span>{' '}
         <span className="text-white/80 num">{summary}</span>
       </div>
