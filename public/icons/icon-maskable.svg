@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="glow" cx=".5" cy=".55" r=".45"><stop offset="0" stop-color="#BBFF00" stop-opacity=".25"/><stop offset="1" stop-color="#BBFF00" stop-opacity="0"/></radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6"/></filter>
+  </defs>
+  <rect width="64" height="64" fill="#0B0E15"/>
+  <circle cx="32" cy="33" r="22" fill="url(#glow)"/>
+  <g transform="translate(32 33) scale(0.62) translate(-32 -34)">
+    <path d="M10 34H21L25.5 24L31 44L36.5 16L41.5 38L44.5 34H54" fill="none" stroke="#BBFF00" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity=".55" filter="url(#blur)"/>
+    <path d="M10 34H21L25.5 24L31 44L36.5 16L41.5 38L44.5 34H54" fill="none" stroke="#BBFF00" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="54" cy="34" r="2.6" fill="#BBFF00"/>
+  </g>
+</svg>
