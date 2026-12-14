@@ -151,7 +151,7 @@ final class MysqlRepository implements Repository
     {
         // Never report "now" for an empty database: the UI must be able to tell that nothing
         // has been synced yet, rather than showing a fresh-looking timestamp.
-        $ts = $this->db->query('SELECT MAX(captured_at) FROM prop_odds_snapshots')->fetchColumn();
+        $ts = $this->db->query('SELECT MAX(captured_at) FROM prop_odds_current')->fetchColumn();
         return $ts ? self::isoUtc((string) $ts) : null;
     }
 
@@ -304,21 +304,18 @@ final class MysqlRepository implements Repository
     {
         $params = [(int) PROPS_STALE_HOURS];
         $filter = self::where(['p.sport' => $sport, 's.market' => $market, 's.player_id' => $playerId], $params);
-        // For each player/market: the soonest event that hasn't gone stale, then the latest
-        // snapshot per book within that event (never mixes two different games). Window functions
-        // keep this one pass on both MySQL 8 and MariaDB (a nested GROUP BY join was re-evaluated
-        // per player on MariaDB).
+        // prop_odds_current holds each book's latest quote per event. For each player/market keep
+        // only the soonest event that hasn't gone stale (never mixes two different games).
         $sql = "
             SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at
             FROM (
                 SELECT s.player_id, s.market, s.book, s.event_id, s.line, s.over_odds, s.under_odds, s.captured_at, s.commence_time,
-                       MIN(s.commence_time) OVER (PARTITION BY s.player_id, s.market) AS first_commence,
-                       ROW_NUMBER() OVER (PARTITION BY s.player_id, s.market, s.book, s.event_id ORDER BY s.captured_at DESC) AS rn
-                FROM prop_odds_snapshots s
+                       MIN(s.commence_time) OVER (PARTITION BY s.player_id, s.market) AS first_commence
+                FROM prop_odds_current s
                 JOIN players p ON p.id = s.player_id AND p.is_tracked = 1
                 WHERE s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR $filter
             ) t
-            WHERE rn = 1 AND commence_time = first_commence
+            WHERE commence_time = first_commence
             ORDER BY player_id, market, book";
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);

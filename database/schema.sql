@@ -191,6 +191,26 @@ CREATE TABLE IF NOT EXISTS prop_odds_snapshots (
 -- line_movements: consensus line per player × market × event over time (first row = open).
 -- Written once per sync run, only when the consensus line or sharp price changed.
 -- ---------------------------------------------------------------------------------------------
+-- Latest quote per player / market / book / event (one row each, upserted by every odds sync).
+-- The app reads current prices from here: prop_odds_snapshots keeps every 15-minute capture and
+-- grows by ~1M rows a day, which made ranking "latest per book" on each request take 20 s+.
+CREATE TABLE IF NOT EXISTS prop_odds_current (
+  player_id       VARCHAR(64)   NOT NULL,
+  market          VARCHAR(16)   NOT NULL,
+  book            VARCHAR(16)   NOT NULL,
+  event_id        VARCHAR(64)   NOT NULL,
+  commence_time   DATETIME      NOT NULL,                      -- UTC
+  line            DECIMAL(6,1)  NOT NULL,
+  over_odds       SMALLINT      NOT NULL,
+  under_odds      SMALLINT      NOT NULL,
+  captured_at     DATETIME      NOT NULL,                      -- UTC
+  source          VARCHAR(16)   NOT NULL DEFAULT 'propline',
+  PRIMARY KEY (player_id, market, book, event_id),
+  KEY ix_cur_commence (commence_time),
+  KEY ix_cur_captured (captured_at),
+  CONSTRAINT fk_cur_player FOREIGN KEY (player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS line_movements (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   player_id       VARCHAR(64)   NOT NULL,

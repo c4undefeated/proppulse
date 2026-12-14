@@ -35,7 +35,11 @@ export interface LoadResult {
   status: ApiStatus | null;
 }
 
-const fetchJson = async <T,>(url: string, timeoutMs = 8000): Promise<T> => {
+// Generous: ~700 KB of live props + game logs can take several seconds on a cellular connection, and
+// timing out here means falling back to the demo dataset.
+const DATA_TIMEOUT_MS = 20_000;
+
+const fetchJson = async <T,>(url: string, timeoutMs = DATA_TIMEOUT_MS): Promise<T> => {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {

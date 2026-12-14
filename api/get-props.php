@@ -28,13 +28,15 @@ pp_run(function (): array {
     $props = $repo->props($sport, $market, $playerId);
 
     // Correlation pairs, enriched with server-computed co-hit stats at current lines.
-    $lines = [];
-    foreach ($repo->props($sport) as $p) {
-        $lines[$p['playerId'] . ':' . $p['market']] = (float) $p['line'];
-    }
     $pairs = $repo->correlations($playerId);
+    $lines = [];
     $logsByPlayer = [];
     if ($pairs) {
+        // Lines for every prop in the sport (the pair's legs may be outside a market/player filter);
+        // reuse the list already loaded when nothing narrowed it.
+        foreach (($market === null && $playerId === null ? $props : $repo->props($sport)) as $p) {
+            $lines[$p['playerId'] . ':' . $p['market']] = (float) $p['line'];
+        }
         foreach ($repo->logs(null, $sport, (int) LOGS_PER_PLAYER) as $l) {
             $logsByPlayer[$l['playerId']][] = $l;
         }

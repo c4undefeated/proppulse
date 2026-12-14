@@ -38,7 +38,9 @@ pp_run(function (): array {
             foreach ($last->fetchAll() as $r) {
                 $runs[$r['provider']]['status'] = $r['status'];
             }
-            $latest = $db->query('SELECT MAX(captured_at) FROM prop_odds_snapshots')->fetchColumn() ?: null;
+            // prop_odds_current is small and indexed on captured_at; the snapshot history is not.
+            $latest = $db->query('SELECT MAX(captured_at) FROM prop_odds_current')->fetchColumn()
+                ?: $db->query('SELECT MAX(captured_at) FROM prop_odds_snapshots')->fetchColumn() ?: null;
         } catch (Throwable $e) {
             error_log('[PropPulse] status: ' . $e->getMessage());
             throw new ApiError('Database unavailable', 503);
