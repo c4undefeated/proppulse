@@ -7,13 +7,16 @@
  * that would mix with live data, game logs and defense ranks by source, recent PropLine runs and
  * today's PropLine request count, plus the absolute sync script path and PHP version for the
  * StackCP cron. Read-only; returns no secrets. 403 without a valid token.
+ *
+ * CLI (over SSH): `php api/live-check.php` prints the same JSON with no token needed (shell access
+ * to the account already implies access to the config); the web endpoint always needs the token.
  */
 declare(strict_types=1);
 
 require __DIR__ . '/lib/bootstrap.php';
 
 $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? '');
-if (SYNC_TOKEN === '' || strlen((string) SYNC_TOKEN) < 16 || $token === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
+if (!pp_is_cli() && (SYNC_TOKEN === '' || strlen((string) SYNC_TOKEN) < 16 || $token === '' || !hash_equals((string) SYNC_TOKEN, $token))) {
     pp_json(['ok' => false, 'error' => 'Forbidden'], 403, false);
 }
 
@@ -98,11 +101,22 @@ foreach ($mockRows as $t => $n) {
     }
 }
 
+// What the public API would serve with USE_MOCK_DATA off (same repository the endpoints use).
+$apiRead = null;
+try {
+    $repo = new MysqlRepository($db);
+    $apiRead = ['props' => count($repo->props()), 'players' => count($repo->players()), 'generatedAt' => $repo->generatedAt()];
+} catch (Throwable $e) {
+    $apiRead = ['error' => $e->getMessage()];
+    $blockers[] = 'The live repository could not be read: ' . $e->getMessage();
+}
+
 pp_json([
     'ok' => true,
     'mode' => USE_MOCK_DATA ? 'mock' : 'mysql',
     'readyForLive' => !$blockers,
     'blockers' => $blockers,
+    'liveApi' => $apiRead,
     'latestSnapshotAt' => $latest ? gmdate('c', (int) strtotime($latest . ' UTC')) : null,
     'leagues' => $leagues,
     'defenseRanks' => (int) $one('SELECT COUNT(*) FROM team_defense_rankings'),

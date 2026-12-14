@@ -6,6 +6,9 @@
 #   MIGRATE_TOKEN                            long random string (≥ 16 chars), e.g. `openssl rand -hex 32`
 # Optional:
 #   PROPLINE_API_KEY                         PropLine odds API key (server-side sync only)
+#   SSH_HOST, SSH_USER, SSH_PRIVATE_KEY      20i StackCP → SSH Access. When set, the migration and the
+#   [SSH_PORT, SSH_KNOWN_HOSTS, SSH_SITE_DIR]  go-live check run over SSH instead of HTTPS, so StackCDN's
+#                                            bot challenge cannot block them (docs/DEPLOYMENT.md)
 name: Deploy to 20i
 
 on:
@@ -104,6 +107,12 @@ jobs:
           echo "Bundle contents:"
           (cd deploy_bundle && find . -type f | grep -v '/assets/' | sort)
 
+      # The site upgrades its own database on the first request after this upload
+      # (api/lib/auto-migrate.php), so the migration does not depend on GitHub getting past StackCDN.
+      - name: Queue the database migration
+        run: |
+          printf '{"id":"%s"}\n' "${{ github.run_id }}-${{ github.run_attempt }}" > deploy_bundle/api/data/migrate-pending.json
+
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
@@ -119,94 +128,45 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: scripts/ftps-deploy.sh ./deploy_bundle ./public_html
 
+      # 1. Over SSH when the optional SSH_* secrets exist (php api/migrate.php on the server).
+      # 2. Else GET /api/migrate.php?token=… over HTTPS.
+      # 3. If StackCDN's bot check blocks that, the site migrates itself on its next visit and this
+      #    step reads api/data/migrate-result.json back over FTPS (it waits up to 20 minutes and
+      #    asks, in a notice, for the site to be opened once in a browser).
       - name: Create / upgrade MySQL tables
+        timeout-minutes: 25
         env:
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
-        run: |
-          set -uo pipefail
-          # GET /api/migrate.php?token=<MIGRATE_TOKEN>. The token comes from env and is URL-encoded,
-          # so special characters are safe and it never appears in the script text.
-          # The response body is always printed: on failure it carries the database error and a hint.
-          # Only 20i's temporary gateway errors (502/503/504, e.g. right after an upload) are retried;
-          # a 500 is an application/database error that a retry will not fix.
-          body=$(mktemp)
-          for attempt in 1 2 3 4 5 6; do
-            code=$(curl --silent --show-error --max-time 60 --output "$body" --write-out '%{http_code}' \
-              --get --data-urlencode "token=${MIGRATE_TOKEN}" "$SITE_URL/api/migrate.php") || code=000
-            case "$code" in
-              502|503|504|000) echo "Attempt $attempt: HTTP $code (site not ready yet), retrying in 15s…"; sleep 15 ;;
-              *) break ;;
-            esac
-          done
-          echo "HTTP $code"
-          if command -v jq >/dev/null && jq -e . "$body" >/dev/null 2>&1; then jq . "$body"; else head -c 2000 "$body"; echo; fi
-          if [ "$code" != "200" ] || ! grep -q '"status":"ok"' "$body"; then
-            msg=$(jq -r '"\(.message // "no message")  →  \(.hint // "")"' "$body" 2>/dev/null || echo "HTTP $code")
-            echo "::error title=Database migration failed::$msg"
-            exit 1
-          fi
+          MIGRATE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_SITE_DIR: ${{ secrets.SSH_SITE_DIR }}
+        run: scripts/ci-server.sh migrate
 
       - name: Smoke test
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 30 "$SITE_URL/" | grep -q '<div id="root">'
-          curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/" | tee /dev/stderr | grep -q '"ok":true'
-          curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/search-players.php?q=judge&limit=1" | grep -q '"ok":true'
-          # Secrets and tooling must not be downloadable
-          for path in api/config.php api/config.local.php database/schema.sql database/tracked-players.json api/data/mock-data.json; do
-            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 "$SITE_URL/$path")
-            if [ "$code" = "200" ]; then
-              echo "::error::$SITE_URL/$path is publicly readable (HTTP $code)"
-              exit 1
-            fi
-            echo "$path → HTTP $code (blocked)"
-          done
+        run: scripts/ci-server.sh smoke
 
-      # PropLine go-live check (only when the PROPLINE_API_KEY secret exists). Runs on the server,
-      # which holds the key and the database: a documented dry run (1 request, writes nothing),
-      # one real sync of every league (≤ 6 requests), the readiness report, and the live API read
-      # through the operator preview. The site keeps serving whatever USE_MOCK_DATA says; this
-      # step never fails the deploy. The report is posted as a comment on the deployed commit.
+      # PropLine go-live check (only when the PROPLINE_API_KEY secret exists): a documented dry
+      # run (1 request, writes nothing), one sync of every league (≤ 6 requests) and the readiness
+      # report with the live API read. Over SSH when configured, else over HTTPS. Never fails the
+      # deploy; the report is posted as a comment on the deployed commit.
       - name: PropLine go-live check
         if: ${{ always() && steps.config.outcome == 'success' }}
         continue-on-error: true
         env:
-          TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
           HAS_PROPLINE: ${{ secrets.PROPLINE_API_KEY != '' }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          out=golive.md
-          fence='```'
-          get() { curl --silent --show-error --max-time 300 -H "$1" "$SITE_URL/api/$2"; }
-          {
-            echo "## PropLine go-live check · $(date -u '+%Y-%m-%d %H:%M') UTC"
-            echo
-            if [ "$HAS_PROPLINE" != "true" ]; then
-              echo "Skipped: the PROPLINE_API_KEY secret is not set."
-            else
-              echo "### 1. Dry run: \`sync-props.php --propline --sport=NFL --dry-run\` (writes nothing)"
-              echo "$fence"; get "X-Sync-Token: $TOKEN" "sync-props.php?propline&dry-run&sport=NFL" | head -c 15000; echo "$fence"
-              echo
-              echo "### 2. Sync: \`sync-props.php --propline\` (all leagues)"
-              echo "$fence"; get "X-Sync-Token: $TOKEN" "sync-props.php?propline" | head -c 20000; echo "$fence"
-              echo
-              echo "### 3. Readiness: \`live-check.php\`"
-              echo "$fence"json; get "X-Sync-Token: $TOKEN" "live-check.php" | jq . | head -c 15000; echo "$fence"
-              echo
-              echo "### 4. Live API read (operator preview of the MySQL data)"
-              echo "$fence"
-              get "X-Preview-Token: $TOKEN" "get-props.php?sport=all" \
-                | jq -r '"get-props: source=\(.source) generatedAt=\(.generatedAt) props=\(.count) players=\(.players|length)",
-                         (.props[:12][] | "  \(.playerId) \(.market) \(.books|map("\(.book) \(.line) o\(.over)/u\(.under)")|join(", "))")'
-              get "X-Preview-Token: $TOKEN" "get-player-logs.php?player_id=all" | jq -r '"get-player-logs: source=\(.source) logs=\(.count) defense=\(.defense|length)"'
-              echo "$fence"
-              echo
-              echo "Public site mode: $(curl -s --max-time 30 "$SITE_URL/api/status.php" | jq -r .mode)"
-            fi
-            echo
-            echo "_Posted by the deploy workflow (run $GITHUB_RUN_ID)._"
-          } > "$out" 2>&1
-          sed -i "s/${TOKEN}/***/g" "$out" 2>/dev/null || true
-          cat "$out" >> "$GITHUB_STEP_SUMMARY"
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@"$out" > /dev/null
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_SITE_DIR: ${{ secrets.SSH_SITE_DIR }}
+        run: scripts/ci-server.sh golive

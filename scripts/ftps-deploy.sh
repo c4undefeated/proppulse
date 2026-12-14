@@ -2,6 +2,7 @@
 # Upload a folder to an FTPS server with lftp (explicit TLS on port 21).
 #
 #   FTP_SERVER=host FTP_USERNAME=user FTP_PASSWORD=pass scripts/ftps-deploy.sh <local-dir> <remote-dir>
+#   … scripts/ftps-deploy.sh --cat <remote-file>      print one remote file (exit 1 if it is missing)
 #
 # Why lftp instead of a Node FTP client: some shared hosts (20i included) reset the encrypted
 # data socket in ways that make single-shot clients abort the whole deploy. lftp reconnects and
@@ -13,8 +14,13 @@
 # LFTP_PASSWORD environment variable, never on a command line or in a script file.
 set -euo pipefail
 
-LOCAL_DIR=${1:?local dir}
-REMOTE_DIR=${2:?remote dir}
+CAT_FILE=""
+if [ "${1:-}" = "--cat" ]; then
+  CAT_FILE=${2:?remote file}
+else
+  LOCAL_DIR=${1:?local dir}
+  REMOTE_DIR=${2:?remote dir}
+fi
 : "${FTP_SERVER:?FTP_SERVER is not set}" "${FTP_USERNAME:?FTP_USERNAME is not set}" "${FTP_PASSWORD:?FTP_PASSWORD is not set}"
 FTP_PORT=${FTP_PORT:-21}
 VERIFY_CERT=${FTP_VERIFY_CERT:-no}   # "security: loose" equivalent; 20i certs are issued for the FTP host, not your domain
@@ -27,7 +33,13 @@ if [[ $host == *:* ]]; then FTP_PORT=${host##*:}; host=${host%%:*}; fi
 export LFTP_PASSWORD=$FTP_PASSWORD
 
 run_lftp() {
-  local tls_priority=$1
+  local tls_priority=$1 action
+  if [ -n "$CAT_FILE" ]; then
+    action="cat \"$CAT_FILE\""
+  else
+    action="mkdir -p -f \"$REMOTE_DIR\"
+    mirror --reverse --verbose=1 --no-perms --exclude-glob .git* --exclude-glob .DS_Store \"$LOCAL_DIR\" \"$REMOTE_DIR\""
+  fi
   lftp -c "
     set cmd:fail-exit true
     set ftp:ssl-force true
@@ -44,10 +56,14 @@ run_lftp() {
     set net:persist-retries 0
     set mirror:parallel-transfer-count 3
     open --env-password -u \"$FTP_USERNAME\" -p $FTP_PORT \"$host\"
-    mkdir -p -f \"$REMOTE_DIR\"
-    mirror --reverse --verbose=1 --no-perms --exclude-glob .git* --exclude-glob .DS_Store \"$LOCAL_DIR\" \"$REMOTE_DIR\"
+    $action
   "
 }
+
+if [ -n "$CAT_FILE" ]; then
+  run_lftp "" 2>/dev/null || run_lftp "NORMAL:-VERS-TLS1.3" 2>/dev/null
+  exit $?
+fi
 
 echo "Uploading $LOCAL_DIR → $REMOTE_DIR over FTPS (explicit TLS, port $FTP_PORT)"
 if run_lftp ""; then
