@@ -67,6 +67,9 @@ final class PropLinePlayers
         $relist = $this->db->prepare('UPDATE players SET is_tracked = 1, markets = ?, team = IF(? = \'\', team, ?), team_name = IF(? = \'\', team_name, ?) WHERE id = ?');
         foreach ($seen as $key => $s) {
             $team = $s['team'] !== null ? (pp_team_abbr($sport, $s['team']) ?? '') : '';
+            if ($team === '' && $sport === 'NFL') {
+                $team = pp_dst_team($s['name']) ?? ''; // PropLine sends no team for "SF 49ers D/ST"
+            }
             $p = $s['plId'] !== null ? ($byPl[$s['plId']] ?? null) : null;
             if ($p === null) {
                 // Same name, and the team agrees (or one side does not know it), and not already
@@ -136,7 +139,7 @@ final class PropLinePlayers
         $stmt = $this->db->prepare(
             "UPDATE players p SET p.is_tracked = 0
               WHERE p.sport = ? AND p.auto_tracked = 1 AND p.is_tracked = 1
-                AND NOT EXISTS (SELECT 1 FROM prop_odds_snapshots s
+                AND NOT EXISTS (SELECT 1 FROM prop_odds_current s
                                  WHERE s.player_id = p.id AND s.source <> 'mock' AND s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? DAY)"
         );
         $stmt->execute([$sport, (int) PROPLINE_AUTO_DAYS]);

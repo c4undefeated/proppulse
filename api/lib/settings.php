@@ -90,6 +90,12 @@ $__defaults = [
     'LOGS_PER_PLAYER' => 20,
     'PROPS_STALE_HOURS' => 6,          // hide props whose event started more than N hours ago
     'ODDS_STALE_MINUTES' => 90,        // the UI flags live prices captured longer ago than this
+
+    // ---------------------------------------------------------------- retention (pruned after each sync)
+    'SNAPSHOT_RETENTION_HOURS' => 48,  // raw 15-minute odds captures; current prices and line history live in other tables
+    'CURRENT_RETENTION_DAYS' => 7,     // current-price rows for games that started longer ago than this
+    'MOVEMENT_RETENTION_DAYS' => 30,   // line-movement history
+    'PRUNE_MAX_ROWS' => 500000,        // per table per run, so a large first cleanup spreads over a few runs
 ];
 
 foreach ($__defaults as $__name => $__default) {
