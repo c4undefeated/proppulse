@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS player_game_logs (
   takedowns        TINYINT UNSIGNED NULL,
   opp_key_def_out  TINYINT(1)    NOT NULL DEFAULT 0,           -- opponent's top defender inactive (manual / injury feed)
   absences         VARCHAR(255)  NOT NULL DEFAULT '',          -- CSV of active split ids, e.g. "wo-chase,wo-keydef"
-  source           ENUM('mock','sportsdataio','manual') NOT NULL DEFAULT 'sportsdataio',
+  source           ENUM('mock','sportsdataio','manual','propline') NOT NULL DEFAULT 'sportsdataio',
   created_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),

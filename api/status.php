@@ -71,6 +71,12 @@ pp_run(function (): array {
         $propLineReady ? 'integrated' : 'not-configured',
         $propLineReady ? null : 'Add a PropLine API key on the server to start syncing. Nothing is fetched from PropLine yet.'
     );
+    $providers[] = $provider(
+        'propline-logs',
+        'PropLine game logs',
+        'Real box scores for tracked players (NFL, NBA, MLB, NHL, EPL, UFC)',
+        $propLineReady ? 'integrated' : 'not-configured'
+    );
     $providers[] = $provider('oddsapi', 'The Odds API', 'Odds & line movement (NFL, NBA, MLB, NHL, EPL)', ODDS_API_KEY !== '' ? 'integrated' : 'not-configured');
     $providers[] = $provider(
         'sportsdataio',

@@ -43,6 +43,7 @@ One sportsbook price for one player prop:
 | --- | --- | --- |
 | Demo (`MockRepository`) | everything, simulated | always available; labelled "Demo" |
 | The Odds API | NFL, NBA, MLB, NHL, EPL player props | active when `ODDS_API_KEY` is set |
+| PropLine game logs | real box scores for the tracked players, all six leagues | active when `PROPLINE_API_KEY` is set (free tier) |
 | SportsDataIO | NFL and NBA box scores | active when `SPORTSDATAIO_NFL_KEY` / `SPORTSDATAIO_NBA_KEY` are set |
 | PropLine | player props for NFL, NBA, MLB, NHL, UFC; EPL anytime goalscorer | active when `PROPLINE_API_KEY` is set |
 
@@ -101,9 +102,28 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
 6. Check readiness: `GET /api/live-check.php` with the header `X-Sync-Token: <SYNC_TOKEN>`. It reports tracked and priced players per league, demo rows that would mix with live data, recent PropLine runs, today's request count and the cron script path. Over SSH, `php api/live-check.php` prints the same report without a token. It also reads the live API from MySQL (`liveApi`: props and players the app would serve). `readyForLive` must be `true`. The live endpoints can be read before switching with the header `X-Preview-Token: <SYNC_TOKEN>` (never cached). Both need `SYNC_TOKEN` (16+ characters) in the server config, and are disabled while it is empty.
 7. Switch the site to live data with `USE_MOCK_DATA: 'false'` in `.github/workflows/deploy.yml`, only once step 6 passes. Demo mode stays available for development (`PP_USE_MOCK_DATA=true`, `VITE_DATA_SOURCE=mock`).
 
-### What the live site shows without game logs
+### Game logs (real past games)
 
-PropLine supplies prices, not box scores. Until game logs are loaded (SportsDataIO for NFL/NBA, or a future PropLine `/players/{name}/games` adapter), live props show prices, line movement and the next game, while hit rates, averages and the Edge Score show "—". The Edge Score is not computed without a hit rate (it used to show a misleading low score).
+`--propline` also refreshes the tracked players' game logs from PropLine's free player game log, `GET /v1/sports/{sport_key}/players/{name}/games` (`api/lib/providers/propline-stats.php`).
+
+* **Cost:** one request per tracked player, at most every `PROPLINE_STATS_HOURS` (12) per league. That's about 54 requests a day for 27 players.
+* **Backfill:** the first import pulls the last 50 games per player; later runs pull 10.
+* **Which games:** only `final` games are stored, and preseason and All-Star games are skipped.
+* **Missing stats:** a stat the box score doesn't carry is stored as NULL, never 0.
+* **Shared names:** a name shared by two players (PropLine answers 409) is resolved with `/players?search=` to the player on the tracked team, and the id is cached.
+* **Stat mapping:** PropLine's documented `stat_type` names map to PropPulse columns:
+
+  | League | Mapping |
+  | --- | --- |
+  | NFL | `passing_yards`, `passing_tds`, `rushing_yards`, `receiving_yards`, `receptions`; TDs = `rushing_tds` + `receiving_tds` |
+  | NBA | `points`, `rebounds`, `assists`, `threes`, `minutes` |
+  | MLB | `total_bases`, `hits`, `rbis`, pitching `strikeouts`, `outs`, `hits_allowed` |
+  | NHL | `shots_on_goal`, `points_nhl`; assists = `points_nhl` − `goals` |
+  | EPL | `shots_on_target`, `shots`, `goals` |
+  | UFC | `significant_strikes`, `takedowns` |
+
+* **Coverage:** PropLine's box-score archive starts in April 2026. NBA, NHL and NFL logs start at their 2026-27 openers.
+* **Forcing a refresh:** `--gamelogs` refreshes now, and adding `--dry-run` prints the stat names PropLine actually returned plus the first mapped row.
 
 If The Odds API is also configured, run only one of the two odds tasks (`--odds` or `--propline`): their event ids differ, so running both would split line history for the same game.
 
@@ -111,7 +131,7 @@ If The Odds API is also configured, run only one of the two odds tasks (`--odds`
 
 Odds alone don't drive the Edge Score. It also needs:
 
-* **Game logs** (`player_game_logs`) for hit rates and charts. Today: SportsDataIO for NFL and NBA only. MLB, NHL, EPL and UFC need a stats source.
+* **Game logs** (`player_game_logs`) for hit rates and charts: PropLine game logs (above), for the tracked players.
 * **Defense-vs-position ranks** (`team_defense_rankings`), rebuilt from game logs. Without them, the matchup component is scored as neutral and labelled as an assumption.
 * **Injury / status** data. Demo statuses are labelled "sim".
 

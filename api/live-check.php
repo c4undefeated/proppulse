@@ -79,7 +79,11 @@ $runs = $all(
     "SELECT sport, status, requests, rows_written, quota_remaining, message, started_at FROM sync_runs
      WHERE provider = 'propline' ORDER BY id DESC LIMIT 12"
 );
-$requestsToday = (int) $one("SELECT COALESCE(SUM(requests), 0) FROM sync_runs WHERE provider = 'propline' AND started_at >= UTC_DATE()");
+$requestsToday = (int) $one("SELECT COALESCE(SUM(requests), 0) FROM sync_runs WHERE provider IN ('propline', 'propline-logs') AND started_at >= UTC_DATE()");
+$logRuns = $all(
+    "SELECT sport, status, requests, rows_written, message, started_at FROM sync_runs
+     WHERE provider = 'propline-logs' ORDER BY id DESC LIMIT 6"
+);
 $latest = $one("SELECT MAX(captured_at) FROM prop_odds_snapshots WHERE source <> 'mock'");
 $lastRunOk = $runs && $runs[0]['status'] === 'ok';
 
@@ -121,7 +125,7 @@ pp_json([
     'leagues' => $leagues,
     'defenseRanks' => (int) $one('SELECT COUNT(*) FROM team_defense_rankings'),
     'mockRows' => $mockRows,
-    'propline' => ['requestsToday' => $requestsToday, 'recentRuns' => $runs],
+    'propline' => ['requestsToday' => $requestsToday, 'recentRuns' => $runs, 'gameLogRuns' => $logRuns],
     'cron' => [
         'script' => realpath(__DIR__ . '/sync-props.php') ?: null,
         'phpVersion' => PHP_VERSION,

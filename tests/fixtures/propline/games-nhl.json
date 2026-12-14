@@ -1,0 +1,7 @@
+{
+  "player_id": "nhl:8478402",
+  "games": [
+    {"event_id": "71001", "commence_time": "2026-12-12T00:00:00Z", "status": "final", "home_team": "Toronto Maple Leafs", "away_team": "Edmonton Oilers", "home_score": 3, "away_score": 4, "team_abbr": "EDM", "opponent_abbr": "TOR", "is_home": false, "season": "2026-27", "season_type": "regular",
+     "stats": {"goals": 1, "points_nhl": 3, "shots_on_goal": 5, "blocked_shots": 0}}
+  ]
+}

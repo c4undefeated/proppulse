@@ -11,6 +11,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/teams.php';
 require_once __DIR__ . '/providers/provider.php';
 require_once __DIR__ . '/providers/propline.php';
+require_once __DIR__ . '/providers/propline-stats.php';
 
 final class SyncLogger
 {
