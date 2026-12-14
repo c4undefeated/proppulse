@@ -4,7 +4,7 @@
  */
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/config.php';
+require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/search.php';
 require_once __DIR__ . '/repository.php';

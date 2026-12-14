@@ -10,7 +10,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 /**
  * 20i deploy helper: after `vite build`, copy the PHP API into dist/api and write the mock
  * dataset the PHP endpoints serve while USE_MOCK_DATA = true. Upload dist/ to public_html.
- * config.local.php (real credentials) is never copied — create it on the server.
+ * config.php / config.local.php (real credentials) are never copied: CI generates config.php
+ * from GitHub Secrets, and config.local.php is created by hand on the server if needed.
  */
 function shipPhpApi(): Plugin {
   return {
@@ -22,7 +23,7 @@ function shipPhpApi(): Plugin {
       if (!existsSync(src)) return;
       cpSync(src, out, {
         recursive: true,
-        filter: (path) => !/config\.local\.php$/.test(path) && !/[\\/]data[\\/]mock-data\.json$/.test(path),
+        filter: (path) => !/[\\/]config(\.local)?\.php$/.test(path) && !/[\\/]data[\\/]mock-data\.json$/.test(path),
       });
       mkdirSync(resolve(out, 'data'), { recursive: true });
       writeFileSync(resolve(out, 'data/mock-data.json'), JSON.stringify(buildMockDataset()));
