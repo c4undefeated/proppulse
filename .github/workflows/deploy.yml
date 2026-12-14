@@ -107,6 +107,12 @@ jobs:
           echo "Bundle contents:"
           (cd deploy_bundle && find . -type f | grep -v '/assets/' | sort)
 
+      # The site upgrades its own database on the first request after this upload
+      # (api/lib/auto-migrate.php), so the migration does not depend on GitHub getting past StackCDN.
+      - name: Queue the database migration
+        run: |
+          printf '{"id":"%s"}\n' "${{ github.run_id }}-${{ github.run_attempt }}" > deploy_bundle/api/data/migrate-pending.json
+
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
@@ -122,12 +128,19 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: scripts/ftps-deploy.sh ./deploy_bundle ./public_html
 
-      # Over SSH when the SSH_* secrets exist (php api/migrate.php on the server, unaffected by
-      # StackCDN's bot challenge); otherwise GET /api/migrate.php?token=… over HTTPS. Either way
-      # the response is printed and a StackCDN "Security Verification" page is reported as such.
+      # 1. Over SSH when the optional SSH_* secrets exist (php api/migrate.php on the server).
+      # 2. Else GET /api/migrate.php?token=… over HTTPS.
+      # 3. If StackCDN's bot check blocks that, the site migrates itself on its next visit and this
+      #    step reads api/data/migrate-result.json back over FTPS (it waits up to 20 minutes and
+      #    asks, in a notice, for the site to be opened once in a browser).
       - name: Create / upgrade MySQL tables
+        timeout-minutes: 25
         env:
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          MIGRATE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}

@@ -6,11 +6,12 @@
 #         (php api/migrate.php, php api/sync-props.php, php api/live-check.php). StackCDN only
 #         fronts HTTP, so its bot challenge cannot block this path. No tokens are needed: CLI
 #         access already requires the account's SSH key.
-#   HTTP  otherwise: calls https://<site>/api/… with the tokens, exactly as before, but detects
-#         StackCDN's "Security Verification" bot challenge and reports it as such instead of a
-#         bare HTTP 401.
+#   HTTP  otherwise: calls https://<site>/api/… with the tokens and detects StackCDN's "Security
+#         Verification" bot challenge. If the migration call is blocked, the site migrates itself
+#         on its next visit (api/lib/auto-migrate.php) and the result is read back over FTPS.
 #
-# Env: SITE_URL; MIGRATE_TOKEN (HTTP only); SSH_HOST SSH_USER SSH_PRIVATE_KEY [SSH_PORT]
+# Env: SITE_URL; MIGRATE_TOKEN (HTTP only); MIGRATE_ID + FTP_SERVER/FTP_USERNAME/FTP_PASSWORD
+#      [FTP_REMOTE_DIR=./public_html] [MIGRATE_WAIT_MINUTES=20] for the self-migration fallback; SSH_HOST SSH_USER SSH_PRIVATE_KEY [SSH_PORT]
 #      [SSH_KNOWN_HOSTS] [SSH_SITE_DIR=public_html] [SSH_PHP=php]; HAS_PROPLINE; GH_TOKEN for golive.
 # Never prints a token or key.
 set -uo pipefail
@@ -18,7 +19,7 @@ set -uo pipefail
 cmd="${1:-}"
 SITE_DIR="${SSH_SITE_DIR:-public_html}"
 PHP_BIN="${SSH_PHP:-php}"
-CHALLENGE_HINT="StackCDN (20i's CDN in front of the site) answered with its bot-check page ('Security Verification', HTTP 401) instead of passing the request to PHP. Fix: add the SSH_HOST / SSH_USER / SSH_PRIVATE_KEY secrets so deploy steps run over SSH (see docs/DEPLOYMENT.md), or add a StackCDN exception for /api/ in StackCP."
+CHALLENGE_HINT="StackCDN (20i's CDN in front of the site) answered with its bot-check page ('Security Verification', HTTP 401) instead of passing the request to PHP, so this check could not run from GitHub. See docs/DEPLOYMENT.md."
 
 use_ssh() { [ -n "${SSH_HOST:-}" ] && [ -n "${SSH_USER:-}" ] && [ -n "${SSH_PRIVATE_KEY:-}" ]; }
 
@@ -75,7 +76,7 @@ migrate)
   fi
 
   # HTTP: GET /api/migrate.php?token=… (token from env, URL-encoded, never in the script text).
-  # Only 20i's temporary gateway errors are retried; a bot challenge or a 500 will not clear by retrying.
+  # Only 20i's temporary gateway errors are retried here.
   for attempt in 1 2 3 4 5 6; do
     HTTP_CODE=$(curl --silent --show-error --max-time 60 --output "$BODY_FILE" --write-out '%{http_code}' \
       --get --data-urlencode "token=${MIGRATE_TOKEN}" "$SITE_URL/api/migrate.php") || HTTP_CODE=000
@@ -84,17 +85,49 @@ migrate)
       *) break ;;
     esac
   done
-  echo "HTTP $HTTP_CODE"
+  if [ "$HTTP_CODE" = "200" ] && grep -q '"status":"ok"' "$BODY_FILE"; then
+    jq . "$BODY_FILE"
+    exit 0
+  fi
   if is_challenge; then
-    echo "::error title=Blocked by StackCDN bot protection (not a PropPulse auth error)::$CHALLENGE_HINT"
+    echo "HTTP $HTTP_CODE: StackCDN's bot check ('Security Verification') answered instead of the site. This is not a PropPulse login error."
+  else
+    echo "HTTP $HTTP_CODE from api/migrate.php:"
+    if jq -e . "$BODY_FILE" >/dev/null 2>&1; then jq . "$BODY_FILE"; else head -c 2000 "$BODY_FILE"; echo; fi
+  fi
+
+  # Fallback: the deploy uploaded api/data/migrate-pending.json over FTPS, so the next PHP request
+  # to the site (any visitor) runs the migration itself (api/lib/auto-migrate.php) and writes
+  # api/data/migrate-result.json, which is read back here over FTPS (not through the CDN).
+  if [ -z "${MIGRATE_ID:-}" ] || [ -z "${FTP_SERVER:-}" ]; then
+    echo "::error title=Database migration failed::HTTP $HTTP_CODE. $CHALLENGE_HINT"
     exit 1
   fi
-  if jq -e . "$BODY_FILE" >/dev/null 2>&1; then jq . "$BODY_FILE"; else head -c 2000 "$BODY_FILE"; echo; fi
-  if [ "$HTTP_CODE" != "200" ] || ! grep -q '"status":"ok"' "$BODY_FILE"; then
-    msg=$(jq -r '"\(.message // "no message")  →  \(.hint // "")"' "$BODY_FILE" 2>/dev/null || echo "HTTP $HTTP_CODE")
-    echo "::error title=Database migration failed::$msg"
-    exit 1
-  fi
+  result_path="${FTP_REMOTE_DIR:-./public_html}/api/data/migrate-result.json"
+  echo "::notice title=Open the site to finish the database migration::Open $SITE_URL in your browser (any page, once). The site then upgrades its own database; this step is waiting up to ${MIGRATE_WAIT_MINUTES:-20} minutes for it."
+  echo "Waiting for the site to run the migration (open $SITE_URL in a browser)…"
+  deadline=$(( $(date +%s) + ${MIGRATE_WAIT_MINUTES:-20} * 60 ))
+  while :; do
+    curl --silent --max-time 30 --output /dev/null "$SITE_URL/api/" || true   # works whenever the CDN lets it through
+    if res=$(scripts/ftps-deploy.sh --cat "$result_path" 2>/dev/null) && jq -e --arg id "$MIGRATE_ID" '.id == $id' >/dev/null 2>&1 <<<"$res"; then
+      jq 'del(.apiDir)' <<<"$res"
+      if [ "$(jq -r .status <<<"$res")" = "ok" ]; then
+        echo "Database migration completed by the site itself ($(jq -r '.trigger + " at " + .at' <<<"$res"))."
+        api_dir=$(jq -r '.apiDir // empty' <<<"$res")
+        if [ -n "$api_dir" ]; then
+          echo "::notice title=Command for the StackCP scheduled task (PropLine sync every 15 minutes)::php $api_dir/sync-props.php --propline --quiet"
+        fi
+        exit 0
+      fi
+      echo "::error title=Database migration failed::$(jq -r '"\(.message // "no message")  →  \(.hint // "")"' <<<"$res")"
+      exit 1
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "::error title=Database migration not run yet::Nobody opened $SITE_URL within ${MIGRATE_WAIT_MINUTES:-20} minutes, so the site has not upgraded its database yet. Open the site in your browser, then re-run this workflow (Re-run jobs). Nothing is lost by re-running."
+      exit 1
+    fi
+    sleep 20
+  done
   ;;
 
 # -------------------------------------------------------------------------------------- smoke

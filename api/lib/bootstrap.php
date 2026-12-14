@@ -8,6 +8,10 @@ require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/search.php';
 require_once __DIR__ . '/repository.php';
+require_once __DIR__ . '/auto-migrate.php';
+
+// After a deploy, the first request applies the new database schema (see auto-migrate.php).
+pp_auto_migrate();
 
 const PP_SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'EPL', 'UFC'];
 const PP_MARKETS = [
