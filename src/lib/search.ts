@@ -1,4 +1,5 @@
-import type { Player, Sport } from '../data/types';
+import { LEAGUES, MARKETS } from '../data/constants';
+import type { Player, Sport, StatKey } from '../data/types';
 
 /** League words people type instead of the code ("soccer" → EPL). Mirrored in api/lib/search.php. */
 const LEAGUE_WORDS: Record<Sport, string> = {
@@ -101,4 +102,79 @@ export const searchPlayers = (players: Player[], query: string, sport: Sport | '
     .map((player) => ({ player, score: scorePlayer(query, player) }))
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score || a.player.name.localeCompare(b.player.name))
+    .slice(0, limit);
+
+// ------------------------------------------------------------------------------- teams / leagues / markets
+
+export interface TeamHit {
+  key: string; // "NFL:CIN" (board / directory filter key)
+  sport: Sport;
+  code: string;
+  name: string;
+  color: string;
+  players: number;
+  score: number;
+}
+
+const tokenScore = (query: string, fields: SearchField[]): number => {
+  const tokens = fold(query).split(' ').filter(Boolean);
+  if (!tokens.length) return 0;
+  let total = 0;
+  for (const t of tokens) {
+    const s = scoreToken(t, fields);
+    if (s <= 0) return 0;
+    total += s;
+  }
+  return total / tokens.length;
+};
+
+/** Teams that have at least one tracked player (UFC has no teams). */
+export const searchTeams = (players: Player[], query: string, limit = 5): TeamHit[] => {
+  const teams = new Map<string, TeamHit>();
+  players.forEach((p) => {
+    if (p.sport === 'UFC') return;
+    const key = `${p.sport}:${p.team}`;
+    const t = teams.get(key) ?? { key, sport: p.sport, code: p.team, name: p.teamName, color: p.teamColor, players: 0, score: 0 };
+    t.players += 1;
+    teams.set(key, t);
+  });
+  return [...teams.values()]
+    .map((t) => ({
+      ...t,
+      score: tokenScore(query, [
+        { value: t.name, weight: 1 },
+        { value: t.code, weight: 0.95, code: true },
+        { value: t.sport, weight: 0.5, code: true },
+      ]),
+    }))
+    .filter((t) => t.score >= 0.5)
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, limit);
+};
+
+export const searchLeagues = (query: string): { sport: Sport; score: number }[] =>
+  LEAGUES.map((l) => ({
+    sport: l.key,
+    score: tokenScore(query, [
+      { value: l.label, weight: 1, code: true },
+      { value: l.full, weight: 0.9 },
+      { value: LEAGUE_WORDS[l.key], weight: 0.8 },
+    ]),
+  }))
+    .filter((l) => l.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+
+export const searchMarkets = (query: string, available: Set<StatKey>, limit = 5): { key: StatKey; score: number }[] =>
+  (Object.keys(MARKETS) as StatKey[])
+    .filter((k) => available.has(k))
+    .map((k) => ({
+      key: k,
+      score: tokenScore(query, [
+        { value: MARKETS[k].label, weight: 1 },
+        { value: MARKETS[k].short, weight: 0.9 },
+        { value: MARKETS[k].sport, weight: 0.4, code: true },
+      ]),
+    }))
+    .filter((m) => m.score >= 0.55)
+    .sort((a, b) => b.score - a.score)
     .slice(0, limit);

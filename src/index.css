@@ -7,20 +7,20 @@
     color-scheme: dark;
   }
   html {
-    background: #090b10;
+    background: #080d16;
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-obsidian font-sans text-white antialiased;
+    @apply bg-ink font-sans text-text antialiased;
     -webkit-tap-highlight-color: transparent;
     font-feature-settings: 'cv11', 'ss01';
     min-height: 100dvh;
   }
   ::selection {
-    background: rgba(187, 255, 0, 0.3);
+    background: rgba(163, 247, 107, 0.28);
   }
   :focus-visible {
-    outline: 2px solid #00e5ff;
+    outline: 2px solid #36d6c3;
     outline-offset: 2px;
   }
 }
@@ -28,16 +28,16 @@
 @layer components {
   /* ---------------------------------------------------------------- Bento surfaces */
   .bento {
-    @apply relative min-w-0 rounded-3xl border border-white/10 bg-[#121621]/85 p-5 shadow-bento backdrop-blur-xl sm:p-6;
+    @apply relative min-w-0 rounded-bento border border-white/[0.08] bg-surface/85 p-4 shadow-bento backdrop-blur-xl sm:p-6;
   }
   .bento::before {
-    /* delicate inner top-edge highlight */
+    /* hairline top-edge highlight: the "bubble" rim */
     content: '';
     pointer-events: none;
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 28%);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 24%);
     mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
     -webkit-mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
     mask-composite: exclude;
@@ -45,45 +45,59 @@
     padding: 1px;
   }
   .bento-inset {
-    @apply rounded-2xl border border-white/[0.06] bg-white/[0.03];
+    @apply rounded-2xl border border-white/[0.06] bg-white/[0.025];
   }
   .bento-title {
-    @apply flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-white;
+    @apply flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-text;
   }
   .bento-sub {
-    @apply text-xs text-white/45;
+    @apply text-xs leading-relaxed text-muted;
+  }
+  .eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-muted;
   }
 
-  /* ---------------------------------------------------------------- Pills */
+  /* ---------------------------------------------------------------- Pills & buttons */
   .pill {
-    @apply inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-all duration-300 active:scale-95 disabled:pointer-events-none disabled:opacity-40;
-    transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    @apply inline-flex min-h-[36px] select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium transition-[background-color,border-color,color,transform,box-shadow] duration-200 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40;
   }
   .pill-sm {
-    @apply px-2.5 py-1 text-xs;
+    @apply min-h-[30px] px-2.5 py-1 text-xs;
   }
   .pill-idle {
-    @apply border-white/10 bg-white/[0.04] text-white/70 hover:scale-[1.03] hover:border-white/20 hover:bg-white/[0.08] hover:text-white;
+    @apply border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-white/20 hover:bg-white/[0.08] hover:text-text;
   }
   .pill-volt {
-    @apply border-volt bg-volt text-obsidian shadow-volt hover:scale-[1.03] hover:shadow-volt-lg;
+    @apply border-accent bg-accent font-semibold text-ink shadow-volt hover:brightness-105;
   }
   .pill-violet {
-    @apply border-violet/60 bg-violet/20 text-white shadow-violet hover:scale-[1.03];
+    @apply border-accent/40 bg-accent/[0.12] text-accent;
   }
   .pill-cyan {
-    @apply border-cyan/50 bg-cyan/15 text-cyan shadow-cyan hover:scale-[1.03];
+    @apply border-teal/40 bg-teal/[0.12] text-teal;
   }
   .pill-coral {
-    @apply border-coral/50 bg-coral/15 text-coral hover:scale-[1.03];
+    @apply border-neg/40 bg-neg/[0.12] text-neg;
   }
   .pill-ghost {
-    @apply border-transparent bg-transparent text-white/60 hover:bg-white/[0.06] hover:text-white;
+    @apply border-transparent bg-transparent text-muted hover:bg-white/[0.06] hover:text-text;
   }
 
   .icon-btn {
-    @apply inline-grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/[0.05] text-white/80 transition-all duration-300 hover:scale-105 hover:bg-white/10 hover:text-white active:scale-95;
-    transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    @apply inline-grid h-9 w-9 place-items-center rounded-full border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-[background-color,color,transform] duration-200 hover:bg-white/10 hover:text-text active:scale-95;
+  }
+
+  .field {
+    @apply w-full rounded-full border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm text-text outline-none transition placeholder:text-slate-500 focus:border-teal/50 focus:bg-white/[0.06];
+  }
+  select.field {
+    @apply appearance-none pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+  }
+  select.field option {
+    background: #111a28;
   }
 
   .num {
@@ -97,7 +111,15 @@
     display: none;
   }
   .fade-x {
-    mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 20px), transparent);
+  }
+
+  .skeleton {
+    @apply rounded-2xl bg-white/[0.05];
+    background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0) 100%);
+    background-size: 400px 100%;
+    background-repeat: no-repeat;
+    @apply animate-shimmer;
   }
 
   /* ---------------------------------------------------------------- Pill range slider */
@@ -106,43 +128,43 @@
     --pct: 50%;
   }
   .pill-range::-webkit-slider-runnable-track {
-    height: 12px;
+    height: 10px;
     border-radius: 9999px;
-    background: linear-gradient(90deg, #8b5cf6 0%, #00e5ff var(--pct), rgba(255, 255, 255, 0.08) var(--pct));
+    background: linear-gradient(90deg, #36d6c3 0%, #a3f76b var(--pct), rgba(255, 255, 255, 0.08) var(--pct));
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   }
   .pill-range::-moz-range-track {
-    height: 12px;
+    height: 10px;
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.08);
   }
   .pill-range::-moz-range-progress {
-    height: 12px;
+    height: 10px;
     border-radius: 9999px;
-    background: linear-gradient(90deg, #8b5cf6, #00e5ff);
+    background: linear-gradient(90deg, #36d6c3, #a3f76b);
   }
   .pill-range::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    margin-top: -8px;
+    margin-top: -9px;
     height: 28px;
-    width: 44px;
+    width: 40px;
     border-radius: 9999px;
-    background: #f5f7ff;
-    border: 3px solid #00e5ff;
-    box-shadow: 0 0 0 4px rgba(0, 229, 255, 0.15), 0 4px 14px rgba(0, 0, 0, 0.5);
-    transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    background: #f8fafc;
+    border: 3px solid #a3f76b;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    transition: transform 160ms ease-out;
   }
   .pill-range:active::-webkit-slider-thumb {
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
   .pill-range::-moz-range-thumb {
     height: 22px;
-    width: 38px;
+    width: 36px;
     border-radius: 9999px;
-    background: #f5f7ff;
-    border: 3px solid #00e5ff;
-    box-shadow: 0 0 0 4px rgba(0, 229, 255, 0.15), 0 4px 14px rgba(0, 0, 0, 0.5);
+    background: #f8fafc;
+    border: 3px solid #a3f76b;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
   }
 
   /* number input without spinners */
@@ -161,4 +183,16 @@
 .recharts-surface,
 .recharts-wrapper *:focus {
   outline: none;
+}
+
+/* Respect the OS "reduce motion" setting everywhere (animations, transitions, smooth scroll). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

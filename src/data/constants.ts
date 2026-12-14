@@ -39,12 +39,12 @@ export const MARKETS: Record<StatKey, MarketDef> = {
 };
 
 export const LEAGUES: { key: Sport; label: string; emoji: string; color: string; full: string }[] = [
-  { key: 'NFL', label: 'NFL', emoji: '🏈', color: '#BBFF00', full: 'Football' },
-  { key: 'NBA', label: 'NBA', emoji: '🏀', color: '#FF9F43', full: 'Basketball' },
-  { key: 'MLB', label: 'MLB', emoji: '⚾', color: '#00E5FF', full: 'Baseball' },
-  { key: 'NHL', label: 'NHL', emoji: '🏒', color: '#8B5CF6', full: 'Hockey' },
-  { key: 'EPL', label: 'EPL', emoji: '⚽', color: '#3DDC97', full: 'Soccer' },
-  { key: 'UFC', label: 'UFC', emoji: '🥊', color: '#FF4D6D', full: 'MMA' },
+  { key: 'NFL', label: 'NFL', emoji: '🏈', color: '#9DB8FF', full: 'Football' },
+  { key: 'NBA', label: 'NBA', emoji: '🏀', color: '#F6A564', full: 'Basketball' },
+  { key: 'MLB', label: 'MLB', emoji: '⚾', color: '#7DD3FC', full: 'Baseball' },
+  { key: 'NHL', label: 'NHL', emoji: '🏒', color: '#C4B5FD', full: 'Hockey' },
+  { key: 'EPL', label: 'EPL', emoji: '⚽', color: '#86EFAC', full: 'Soccer' },
+  { key: 'UFC', label: 'UFC', emoji: '🥊', color: '#FDA4AF', full: 'MMA' },
 ];
 export const LEAGUE_META = Object.fromEntries(LEAGUES.map((l) => [l.key, l])) as Record<Sport, (typeof LEAGUES)[number]>;
 

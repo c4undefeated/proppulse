@@ -1,13 +1,13 @@
-import { BarChart3, Plus, UserMinus, Users } from 'lucide-react';
+import { BarChart3, Minus, TrendingDown, TrendingUp, UserMinus, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { MARKETS, TEAM_COUNT, ordinal } from '../data/constants';
-import type { Side, StatKey } from '../data/types';
+import type { GameLog, Side, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { legId, useSlip } from '../context/SlipContext';
-import { applyTimeframe, bestPrice, edgeScore, fmtNum, fmtOdds, isHit, matchupRank, summarize, type Timeframe } from '../lib/analytics';
+import { applyTimeframe, bestPriceOrNull, edgeScore, fmtNum, isHit, matchupRank, statValues, summarize, trendOf, type HitSummary, type Timeframe } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { Bento } from '../components/ui/Bento';
+import { InfoTip } from '../components/ui/InfoTip';
 import { PillButton, PillGroup } from '../components/ui/Pill';
 import { PlayerPicker } from '../components/lab/PlayerPicker';
 import { PlayerHeader } from '../components/lab/PlayerHeader';
@@ -17,6 +17,7 @@ import { MatchupMatrix } from '../components/lab/MatchupMatrix';
 import { EdgeBreakdownCard } from '../components/lab/EdgeBreakdown';
 import { OddsStrip } from '../components/lab/OddsStrip';
 import { CorrelatedStacks } from '../components/lab/CorrelatedStacks';
+import { SaveButton, SlipButton } from '../components/props/PropBits';
 
 const DEFAULT_PLAYER = 'higgins';
 
@@ -27,13 +28,37 @@ const TIMEFRAMES: { value: Timeframe; label: string; hint: string }[] = [
   { value: 'H2H', label: 'H2H', hint: 'Head-to-head vs. next opponent' },
 ];
 
-function StatTile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'volt' | 'coral' | 'plain' }) {
+/** One column of the performance strip: hit rate + average for a sample. */
+function SampleTile({ label, s, active, onClick }: { label: string; s: HitSummary; active?: boolean; onClick?: () => void }) {
+  const empty = s.total === 0;
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag
+      {...(onClick ? { onClick, type: 'button' as const, 'aria-pressed': active } : {})}
+      className={cn(
+        'flex min-w-0 flex-col rounded-2xl border px-3 py-2.5 text-left transition-colors',
+        active ? 'border-accent/40 bg-accent/[0.08]' : 'border-white/[0.06] bg-white/[0.025]',
+        onClick && !active && 'hover:border-white/15 hover:bg-white/[0.05]',
+      )}
+    >
+      <span className="eyebrow">{label}</span>
+      <span className={cn('mt-0.5 font-display text-xl font-bold num', empty ? 'text-slate-500' : s.rate >= 0.6 ? 'text-accent' : s.rate < 0.45 ? 'text-neg' : 'text-text')}>
+        {empty ? '—' : `${Math.round(s.rate * 100)}%`}
+      </span>
+      <span className="text-[11px] text-muted num">{empty ? 'No games' : `${s.hits}/${s.total} · avg ${fmtNum(s.avg)}`}</span>
+    </Tag>
+  );
+}
+
+function StatTile({ label, value, sub, tone, info }: { label: string; value: string; sub?: string; tone?: 'pos' | 'neg' | 'plain'; info?: 'hitRate' | 'average' | 'trend' }) {
   return (
     <div className="bento-inset px-4 py-3">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">{label}</p>
-      <p className={cn('mt-1 font-display text-2xl font-bold num sm:text-[28px]', tone === 'volt' ? 'text-volt drop-shadow-[0_0_12px_rgba(187,255,0,0.35)]' : tone === 'coral' ? 'text-coral' : 'text-white')}>
+      <p className="eyebrow flex items-center gap-1">
+        {label} {info && <InfoTip term={info} />}
+      </p>
+      <p className={cn('mt-1 font-display text-2xl font-bold num', tone === 'pos' ? 'text-accent' : tone === 'neg' ? 'text-neg' : 'text-text')}>
         {value}
-        {sub && <span className="ml-1.5 text-sm font-semibold text-white/45">{sub}</span>}
+        {sub && <span className="ml-1.5 text-sm font-semibold text-muted">{sub}</span>}
       </p>
     </div>
   );
@@ -42,7 +67,6 @@ function StatTile({ label, value, sub, tone }: { label: string; value: string; s
 export function PlayerLab() {
   const { dataset, index } = useData();
   const { route, openPlayer } = useNav();
-  const { add, legs } = useSlip();
 
   const player = index.players.get(route.playerId ?? '') ?? index.players.get(DEFAULT_PLAYER) ?? dataset.players[0];
   const market: StatKey = route.market && player.markets.includes(route.market) ? route.market : player.markets[0];
@@ -57,9 +81,9 @@ export function PlayerLab() {
 
   // Reset the research controls whenever the player or market changes.
   useEffect(() => {
-    setThreshold(prop?.line ?? 0);
+    setThreshold(prop?.line ?? (statValues(allLogs.slice(0, 10), market).sort((a, b) => a - b)[4] ?? 0));
     setSide('over');
-  }, [player.id, market, prop?.line]);
+  }, [player.id, market, prop?.line]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setSplit('all');
   }, [player.id]);
@@ -70,20 +94,30 @@ export function PlayerLab() {
     [player, allLogs],
   );
 
-  const filtered = useMemo(() => {
-    const base = split === 'all' ? allLogs : allLogs.filter((l) => l.absences.includes(split));
-    return applyTimeframe(base, timeframe, player.nextGame.opponent);
-  }, [allLogs, split, timeframe, player.nextGame.opponent]);
+  const base = useMemo(() => (split === 'all' ? allLogs : allLogs.filter((l) => l.absences.includes(split))), [allLogs, split]);
+  const filtered = useMemo(() => applyTimeframe(base, timeframe, player.nextGame.opponent), [base, timeframe, player.nextGame.opponent]);
+  // Only games where this stat was recorded are charted / counted.
+  const charted = useMemo(() => filtered.filter((l): l is GameLog => typeof l.stats[market] === 'number'), [filtered, market]);
 
   const summary = summarize(filtered, market, threshold, side);
-  const allValues = allLogs.map((l) => l.stats[market] ?? 0);
-  const sliderMax = Math.ceil(Math.max(...allValues, (prop?.line ?? 1) * 1.6) / def.step) * def.step;
+  const season = allLogs[0]?.season;
+  const strip = {
+    season: summarize(base.filter((l) => l.season === season), market, threshold, side),
+    l20: summarize(applyTimeframe(base, 'L20'), market, threshold, side),
+    l10: summarize(applyTimeframe(base, 'L10'), market, threshold, side),
+    l5: summarize(applyTimeframe(base, 'L5'), market, threshold, side),
+    h2h: summarize(applyTimeframe(base, 'H2H', player.nextGame.opponent), market, threshold, side),
+  };
+  const trend = trendOf(base, market);
+
+  const allValues = statValues(allLogs, market);
+  const sliderMax = Math.ceil(Math.max(...allValues, (prop?.line ?? 1) * 1.6, def.step) / def.step) * def.step;
   const rawMax = Math.max(...allValues, threshold, 1) * 1.12;
   const yStep = 10 ** Math.floor(Math.log10(rawMax)) / 2;
   const yMax = Math.ceil(rawMax / yStep) * yStep;
 
-  const chartData: ChartDatum[] = [...filtered].reverse().map((l) => {
-    const v = l.stats[market] ?? 0;
+  const chartData: ChartDatum[] = [...charted].reverse().map((l) => {
+    const v = l.stats[market] as number;
     return {
       key: l.id,
       value: v,
@@ -101,66 +135,65 @@ export function PlayerLab() {
   });
 
   const rank = matchupRank(index, player, market);
-  const best = prop ? bestPrice(prop, side) : null;
-  const edge = edgeScore(summary.rate, rank, TEAM_COUNT[player.sport], side, best?.odds ?? -110);
-  const rate = summary.total ? summary.rate : 0;
+  const best = bestPriceOrNull(prop, side);
+  // No posted price → no Edge Score (never invent a price to score against).
+  const edge = best && summary.total ? edgeScore(summary.rate, rank, TEAM_COUNT[player.sport], side, best.odds) : null;
   const delta = summary.avg - threshold;
-  const slipId = legId(player.id, market, side);
-  const inSlip = legs.some((l) => l.id === slipId);
+  const TrendIcon = trend.direction === 'up' ? TrendingUp : trend.direction === 'down' ? TrendingDown : Minus;
 
   return (
     <div className="space-y-5">
       <PlayerPicker players={dataset.players} selectedId={player.id} onSelect={(id) => openPlayer(id)} />
-      <PlayerHeader player={player} edge={edge.score} />
+      <PlayerHeader player={player} edge={edge?.score ?? null} prop={prop ?? null} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* ------------------------------------------------------------- Hit-rate research bento */}
         <Bento
           className="xl:col-span-8"
-          title={`${def.label} Hit Rate`}
-          subtitle={`${summary.total} game${summary.total === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}`}
+          title={`${def.label}`}
+          subtitle={`${summary.total} game${summary.total === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}${prop ? '' : ' · no posted line — using a research threshold'}`}
           icon={<BarChart3 size={15} />}
+          info="hitRate"
           action={
-            prop &&
             best && (
-              <PillButton
-                active={inSlip}
-                tone="violet"
-                size="sm"
-                onClick={() =>
-                  add(
-                    { id: slipId, playerId: player.id, market, side, line: best.line, odds: best.odds, book: best.book },
-                    `${player.lastName} ${side === 'over' ? 'O' : 'U'} ${fmtNum(best.line)} ${def.short} added`,
-                  )
-                }
-              >
-                <Plus size={13} strokeWidth={2.6} />
-                {side === 'over' ? 'O' : 'U'} {fmtNum(best.line)} <span className="opacity-70">{fmtOdds(best.odds)}</span>
-              </PillButton>
+              <div className="flex items-center gap-1.5">
+                <SaveButton player={player} market={market} side={side} line={best.line} odds={best.odds} book={best.book} />
+                <SlipButton player={player} market={market} side={side} line={best.line} odds={best.odds} book={best.book} size="pill" />
+              </div>
             )
           }
         >
           <div className="space-y-4">
             <PillGroup
               ariaLabel="Market"
+              className="fade-x py-0.5"
               value={market}
               onChange={(m) => openPlayer(player.id, m)}
               options={player.markets.map((k) => ({ value: k, label: MARKETS[k].short, hint: MARKETS[k].label }))}
             />
 
+            {/* Performance strip: every sample at the current threshold, tap to chart it */}
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              <SampleTile label="L5" s={strip.l5} active={timeframe === 'L5'} onClick={() => setTimeframe('L5')} />
+              <SampleTile label="L10" s={strip.l10} active={timeframe === 'L10'} onClick={() => setTimeframe('L10')} />
+              <SampleTile label="L20" s={strip.l20} active={timeframe === 'L20'} onClick={() => setTimeframe('L20')} />
+              <SampleTile label={`H2H ${player.nextGame.opponent}`} s={strip.h2h} active={timeframe === 'H2H'} onClick={() => setTimeframe('H2H')} />
+              <SampleTile label={season ? `${season} season` : 'Season'} s={strip.season} />
+            </div>
+
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div role="group" aria-label="Teammate injury splits" className="flex gap-2 overflow-x-auto no-scrollbar">
+              <div role="group" aria-label="Teammate and situational splits" className="fade-x flex gap-2 overflow-x-auto py-0.5 no-scrollbar">
                 <PillButton size="sm" tone="cyan" active={split === 'all'} onClick={() => setSplit('all')}>
-                  <Users size={13} /> All Games
+                  <Users size={13} /> All games
                 </PillButton>
                 {player.splits.map((s) => (
-                  <PillButton key={s.id} size="sm" tone="cyan" active={split === s.id} onClick={() => setSplit(split === s.id ? 'all' : s.id)} disabled={!splitCounts[s.id]}>
+                  <PillButton key={s.id} size="sm" tone="cyan" active={split === s.id} onClick={() => setSplit(split === s.id ? 'all' : s.id)} disabled={!splitCounts[s.id]} title={splitCounts[s.id] ? undefined : 'No games in this split'}>
                     <UserMinus size={13} /> {s.label}
                     <span className="rounded-full bg-black/25 px-1.5 text-[10px] num">{splitCounts[s.id]}</span>
                   </PillButton>
                 ))}
               </div>
-              <PillGroup ariaLabel="Timeframe" size="sm" tone="violet" value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} className="shrink-0" />
+              <PillGroup ariaLabel="Timeframe" size="sm" value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} className="shrink-0" />
             </div>
 
             {chartData.length ? (
@@ -175,8 +208,8 @@ export function PlayerLab() {
                 splitLabels={splitLabels}
               />
             ) : (
-              <div className="grid h-[300px] place-items-center rounded-3xl border border-dashed border-white/10 text-sm text-white/45">
-                No games match this filter{timeframe === 'H2H' ? ` vs. ${player.nextGame.opponent}` : ''}.
+              <div className="grid h-[260px] place-items-center rounded-3xl border border-dashed border-white/10 px-6 text-center text-sm text-muted">
+                {timeframe === 'H2H' ? `No recorded games vs. ${player.nextGame.opponent} in this sample.` : `No recorded ${def.label.toLowerCase()} in this sample.`}
               </div>
             )}
 
@@ -186,6 +219,7 @@ export function PlayerLab() {
               side={side}
               onSide={setSide}
               line={prop?.line ?? threshold}
+              hasLine={!!prop}
               min={(prop?.line ?? 0) % def.step}
               max={sliderMax}
               step={def.step}
@@ -194,33 +228,51 @@ export function PlayerLab() {
 
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <StatTile
-                label="Hit Rate"
-                value={summary.total ? `${Math.round(rate * 100)}%` : '—'}
-                sub={summary.total ? `(${summary.hits}/${summary.total})` : undefined}
-                tone={rate >= 0.6 ? 'volt' : rate <= 0.4 && summary.total ? 'coral' : 'plain'}
+                label="Hit rate"
+                info="hitRate"
+                value={summary.total ? `${Math.round(summary.rate * 100)}%` : '—'}
+                sub={summary.total ? `${summary.hits}/${summary.total}` : undefined}
+                tone={!summary.total ? 'plain' : summary.rate >= 0.6 ? 'pos' : summary.rate <= 0.4 ? 'neg' : 'plain'}
               />
-              <StatTile label="Average" value={summary.total ? fmtNum(summary.avg) : '—'} />
-              <StatTile label="Median" value={summary.total ? fmtNum(summary.median) : '—'} />
-              <StatTile
-                label={`Avg vs ${side === 'over' ? '≥' : '<'} ${fmtNum(threshold)}`}
-                value={summary.total ? `${delta >= 0 ? '+' : ''}${fmtNum(delta)}` : '—'}
-                sub={summary.streak > 1 ? `🔥${summary.streak}` : undefined}
-                tone={!summary.total ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'volt' : 'coral'}
-              />
+              <StatTile label="Average" info="average" value={summary.total ? fmtNum(summary.avg) : '—'} sub={summary.total ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.total ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
+              <StatTile label="Median" info="average" value={summary.total ? fmtNum(summary.median) : '—'} sub={summary.streak > 1 ? `${summary.streak} straight` : undefined} />
+              <div className="bento-inset px-4 py-3">
+                <p className="eyebrow flex items-center gap-1">
+                  Trend <InfoTip term="trend" />
+                </p>
+                <p className={cn('mt-1 flex items-center gap-1.5 font-display text-2xl font-bold num', trend.direction === 'up' ? 'text-accent' : trend.direction === 'down' ? 'text-neg' : 'text-text')}>
+                  {trend.direction === 'unknown' ? (
+                    '—'
+                  ) : (
+                    <>
+                      <TrendIcon size={20} aria-hidden />
+                      {trend.direction === 'flat' ? 'Steady' : `${trend.delta! > 0 ? '+' : '−'}${fmtNum(Math.abs(trend.delta!))}`}
+                    </>
+                  )}
+                </p>
+                <p className="text-[11px] text-muted num">{trend.l5Avg !== null && trend.l20Avg !== null ? `L5 ${fmtNum(trend.l5Avg)} vs L20 ${fmtNum(trend.l20Avg)}` : 'Not enough games'}</p>
+              </div>
             </div>
           </div>
         </Bento>
 
         {/* ------------------------------------------------------------- Right rail */}
         <div className="space-y-5 xl:col-span-4">
-          {best && (
+          {edge && best ? (
             <EdgeBreakdownCard
               edge={edge}
               hitRate={summary.rate}
-              rankLabel={rank ? `${player.nextGame.opponent} ${ordinal(rank)} vs ${player.position}` : 'n/a'}
+              sampleLabel={`${summary.hits}/${summary.total} ${timeframe}`}
+              rankLabel={rank ? `${player.nextGame.opponent} ${ordinal(rank)} vs ${player.position}` : 'No rank data — neutral'}
               bestBook={best.book}
               bestOdds={best.odds}
             />
+          ) : (
+            <Bento title="Edge Score" icon={<BarChart3 size={15} />} info="edgeScore">
+              <p className="text-sm text-muted">
+                {!prop ? 'No sportsbook is posting this market for the next game, so there is no price to score.' : 'No games in this sample — pick a wider timeframe or split.'}
+              </p>
+            </Bento>
           )}
           <MatchupMatrix player={player} index={index} market={market} />
         </div>

@@ -1,14 +1,15 @@
-import { ArrowLeftRight, Info, Layers, Link2, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Calculator, Layers, Link2, Plus, Trash2, X } from 'lucide-react';
 import { useMemo } from 'react';
-import { BOOKS, MARKETS } from '../data/constants';
-import type { SlipLeg } from '../data/types';
+import { BOOKS, BOOK_ORDER, MARKETS } from '../data/constants';
+import type { BookKey, SlipLeg } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
+import { usePicks } from '../context/PicksContext';
 import { legId, useSlip } from '../context/SlipContext';
 import {
   americanToDecimal,
   americanToProb,
-  bestPrice,
+  bestPriceOrNull,
   correlationStats,
   decimalToAmerican,
   devig,
@@ -21,17 +22,34 @@ import {
   type CorrelationStats,
 } from '../lib/analytics';
 import { cn } from '../lib/cn';
+import { gameKey, sideLetter, sideWord } from '../lib/format';
 import { Bento } from '../components/ui/Bento';
+import { EmptyState } from '../components/ui/EmptyState';
+import { DemoTag, FreshBadge } from '../components/ui/Freshness';
+import { InfoTip } from '../components/ui/InfoTip';
 import { PlayerAvatar } from '../components/ui/PlayerAvatar';
 import { BookDot } from '../components/ui/BookBadge';
 
 const QUICK_STAKES = [5, 10, 25, 50, 100];
 const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 
+function Metric({ label, value, sub, tone, info }: { label: string; value: string; sub?: string; tone?: string; info?: 'parlay' | 'modelProb' | 'coHit' | 'ev' }) {
+  return (
+    <div className="bento-inset px-4 py-3">
+      <p className="eyebrow flex items-center gap-1">
+        {label} {info && <InfoTip term={info} />}
+      </p>
+      <p className={cn('font-display text-2xl font-bold num', tone)}>{value}</p>
+      {sub && <p className="text-xs text-muted num">{sub}</p>}
+    </div>
+  );
+}
+
 export function SlipBuilder() {
-  const { dataset, index } = useData();
+  const { dataset, index, demo } = useData();
   const { openPlayer, go } = useNav();
   const { legs, stake, setStake, remove, clear, add } = useSlip();
+  const { save, findOpen } = usePicks();
 
   // ------------------------------------------------------------------ per-leg model probability
   const legModels = useMemo(
@@ -42,27 +60,40 @@ export function SlipBuilder() {
         const logs = index.logsByPlayer.get(leg.playerId) ?? [];
         const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side);
         const sharp = prop ? sharpBook(prop) : undefined;
-        const fair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : americanToProb(leg.odds);
-        // Blend sample hit rate with the sharp market (sample-size weighted) to tame small-sample noise.
+        const sharpFair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : null;
+        const implied = americanToProb(leg.odds);
+        // Market anchor: sharp no-vig when available, otherwise this price's implied probability.
+        const fair = sharpFair ?? implied;
+        // Blend sample hit rate with the market anchor (sample-size weighted) to tame small-sample noise.
         const w = hit.total / (hit.total + 20);
         const p = hit.total ? w * hit.rate + (1 - w) * fair : fair;
-        return { leg, player, prop, hit, fair, p };
+        // A leg whose price is no longer offered (line moved / book dropped it) is flagged, not silently repriced.
+        const live = prop?.books.find((b) => b.book === leg.book);
+        const priceChanged = !live || live.line !== leg.line || live[leg.side] !== leg.odds;
+        return { leg, player, prop, hit, implied, sharpFair, p, priceChanged, live };
       }),
     [legs, index],
   );
 
   // ------------------------------------------------------------------ pairwise correlation
-  const pairs = useMemo(() => {
+  const { pairs, thin } = useMemo(() => {
     const out: { a: SlipLeg; b: SlipLeg; stats: CorrelationStats; lift: number }[] = [];
+    const thinPairs: { a: SlipLeg; b: SlipLeg }[] = [];
     for (let i = 0; i < legs.length; i++) {
       for (let j = i + 1; j < legs.length; j++) {
         const s = legPairStats(index, legs[i], legs[j]);
-        if (!s) continue;
+        if (!s) {
+          // Same game but too few shared games to measure: say so instead of guessing.
+          const pa = index.players.get(legs[i].playerId);
+          const pb = index.players.get(legs[j].playerId);
+          if (pa && pb && gameKey(pa) === gameKey(pb)) thinPairs.push({ a: legs[i], b: legs[j] });
+          continue;
+        }
         const shrunk = 1 + ((s.lift || 1) - 1) * (s.shared / (s.shared + 10));
         out.push({ a: legs[i], b: legs[j], stats: s, lift: Math.min(2.5, Math.max(0.4, shrunk)) });
       }
     }
-    return out;
+    return { pairs: out, thin: thinPairs };
   }, [legs, index]);
 
   const decimal = legs.reduce((acc, l) => acc * americanToDecimal(l.odds), 1);
@@ -73,6 +104,7 @@ export function SlipBuilder() {
   const implied = legs.length ? 1 / decimal : 0;
   const ev = legs.length ? adjusted * decimal - 1 : 0;
   const payout = stake * decimal;
+  const books = [...new Set(legs.map((l) => l.book))];
 
   // ------------------------------------------------------------------ suggestions
   const suggestions = useMemo(() => {
@@ -81,6 +113,7 @@ export function SlipBuilder() {
     return dataset.correlations
       .map((c) => correlationStats(index, c))
       .filter((s) => s.shared >= 5 && !s.pair.legs.every((l) => ids.has(legId(l.playerId, l.market, l.side))))
+      .filter((s) => s.pair.legs.every((l) => (index.props.get(`${l.playerId}:${l.market}`)?.books.length ?? 0) > 0))
       .sort((a, b) => {
         const rel = (s: CorrelationStats) => (s.pair.legs.some((l) => slipPlayers.has(l.playerId)) ? 1 : 0);
         return rel(b) - rel(a) || b.coHitRate - a.coHitRate;
@@ -89,94 +122,176 @@ export function SlipBuilder() {
   }, [dataset.correlations, index, legs]);
 
   const flip = (leg: SlipLeg) => {
-    const prop = index.props.get(`${leg.playerId}:${leg.market}`);
-    if (!prop) return;
     const side = leg.side === 'over' ? 'under' : 'over';
-    const best = bestPrice(prop, side);
+    const best = bestPriceOrNull(index.props.get(`${leg.playerId}:${leg.market}`), side);
+    if (!best) return;
     remove(leg.id);
-    add({ id: legId(leg.playerId, leg.market, side), playerId: leg.playerId, market: leg.market, side, line: best.line, odds: best.odds, book: best.book }, `Flipped to ${side}`);
+    add({ id: legId(leg.playerId, leg.market, side), playerId: leg.playerId, market: leg.market, side, line: best.line, odds: best.odds, book: best.book }, `Switched to ${side}`);
+  };
+
+  const switchBook = (leg: SlipLeg, book: BookKey) => {
+    const b = index.props.get(`${leg.playerId}:${leg.market}`)?.books.find((x) => x.book === book);
+    if (!b) return;
+    add({ ...leg, book, line: b.line, odds: b[leg.side] }, `Now using ${BOOKS[book].name} ${fmtOdds(b[leg.side])}`);
   };
 
   const stackSuggestion = (s: CorrelationStats) =>
     add(
-      s.pair.legs.map((l) => {
-        const prop = index.props.get(`${l.playerId}:${l.market}`)!;
-        const best = bestPrice(prop, l.side);
-        return { id: legId(l.playerId, l.market, l.side), playerId: l.playerId, market: l.market, side: l.side, line: best.line, odds: best.odds, book: best.book };
+      s.pair.legs.flatMap((l) => {
+        const best = bestPriceOrNull(index.props.get(`${l.playerId}:${l.market}`), l.side);
+        return best ? [{ id: legId(l.playerId, l.market, l.side), playerId: l.playerId, market: l.market, side: l.side, line: best.line, odds: best.odds, book: best.book }] : [];
       }),
       'Stack added to slip',
     );
+
+  const saveAll = () => {
+    let n = 0;
+    legModels.forEach(({ leg, player }) => {
+      if (!player || findOpen(leg.playerId, leg.market, leg.side)) return;
+      save({
+        playerId: player.id,
+        playerName: player.name,
+        sport: player.sport,
+        team: player.team,
+        opponent: player.nextGame.opponent,
+        market: leg.market,
+        side: leg.side,
+        line: leg.line,
+        odds: leg.odds,
+        book: leg.book,
+        gameAt: player.nextGame.startsAt || null,
+        demo,
+        status: 'pending',
+      });
+      n++;
+    });
+    return n;
+  };
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
       <div className="space-y-5 xl:col-span-7">
         <Bento
-          title="Your Slip"
-          subtitle={legs.length ? `${legs.length} leg${legs.length === 1 ? '' : 's'} · saved on this device` : 'Add legs from Player Lab, Leaders or the +EV scanner'}
+          title="Your slip"
+          subtitle={legs.length ? `${legs.length} leg${legs.length === 1 ? '' : 's'} · saved on this device` : 'Add legs from the Prop Board, Player Lab or Edge Scanner'}
           icon={<Layers size={15} />}
+          badge={<DemoTag className="ml-1" />}
           action={
             legs.length > 0 && (
-              <button className="pill pill-sm pill-coral" onClick={clear}>
-                <Trash2 size={12} /> Clear
-              </button>
+              <div className="flex gap-1.5">
+                <button className="pill pill-sm pill-idle" onClick={() => saveAll()} title="Save every leg to My Picks as pending">
+                  <BookmarkPlus size={12} /> Track
+                </button>
+                <button className="pill pill-sm pill-coral" onClick={clear}>
+                  <Trash2 size={12} /> Clear
+                </button>
+              </div>
             )
           }
         >
           {!legs.length ? (
-            <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed border-white/10 px-6 py-12 text-center">
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-violet/15 text-violet-200">
-                <Layers size={24} />
-              </span>
-              <div>
-                <p className="font-display text-lg font-semibold">Build a correlated parlay</p>
-                <p className="mt-1 max-w-sm text-sm text-white/50">Stack same-game props with high co-hit rates, or tap any sportsbook price to add a leg.</p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-2">
-                <button className="pill pill-volt" onClick={() => go({ view: 'lab' })}>
-                  Open Player Lab
-                </button>
-                <button className="pill pill-idle" onClick={() => go({ view: 'leaders' })}>
-                  Browse Leaders
-                </button>
-              </div>
-            </div>
+            <EmptyState
+              icon={<Layers size={22} />}
+              title="Build a parlay"
+              action={
+                <>
+                  <button className="pill pill-volt" onClick={() => go({ view: 'board' })}>
+                    Browse the Prop Board
+                  </button>
+                  <button className="pill pill-idle" onClick={() => go({ view: 'lab' })}>
+                    Open Player Lab
+                  </button>
+                </>
+              }
+            >
+              Stack same-game props with a measured co-hit history, or tap + on any price to add a leg. The math on the right updates as you go.
+            </EmptyState>
           ) : (
             <ul className="space-y-2.5">
-              {legModels.map(({ leg, player, hit, p }) => {
-                if (!player) return null;
+              {legModels.map(({ leg, player, prop, hit, implied: legImplied, sharpFair, p, priceChanged, live }) => {
+                if (!player) {
+                  return (
+                    <li key={leg.id} className="bento-inset flex items-center justify-between gap-3 p-3 text-sm text-muted">
+                      This leg's player isn't in the current data set.
+                      <button className="icon-btn h-8 w-8" onClick={() => remove(leg.id)} aria-label="Remove leg">
+                        <X size={13} />
+                      </button>
+                    </li>
+                  );
+                }
+                const quoting = BOOK_ORDER.filter((bk) => prop?.books.some((b) => b.book === bk));
                 return (
-                  <li key={leg.id} className="bento-inset flex items-center gap-3 p-3 animate-float-in">
-                    <button onClick={() => openPlayer(player.id, leg.market)} className="shrink-0" aria-label={`Open ${player.name}`}>
-                      <PlayerAvatar player={player} size="md" />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{player.name}</p>
-                      <p className="truncate text-sm">
-                        <span className={leg.side === 'over' ? 'font-semibold text-volt' : 'font-semibold text-cyan'}>{leg.side === 'over' ? 'Over' : 'Under'}</span>{' '}
-                        <span className="num">{fmtNum(leg.line)}</span> <span className="text-white/55">{MARKETS[leg.market].label}</span>
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-white/45 num">
-                        <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
-                          L20 {hit.hits}/{hit.total}
-                        </span>
-                        <span className="rounded-full bg-white/[0.06] px-2 py-0.5">Model {fmtPct(p)}</span>
-                        <span className="rounded-full bg-white/[0.06] px-2 py-0.5">{player.nextGame.label}</span>
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] py-0.5 pl-0.5 pr-2.5 text-sm font-bold num">
-                        <BookDot book={leg.book} className="h-5 min-w-5 text-[8px]" />
-                        {fmtOdds(leg.odds)}
-                      </span>
-                      <span className="flex gap-1">
-                        <button className="icon-btn h-7 w-7" onClick={() => flip(leg)} aria-label="Flip over/under" title="Flip side">
+                  <li key={leg.id} className="bento-inset animate-float-in p-3">
+                    <div className="flex items-start gap-3">
+                      <button onClick={() => openPlayer(player.id, leg.market)} className="shrink-0" aria-label={`Open ${player.name} in Player Lab`}>
+                        <PlayerAvatar player={player} size="md" />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{player.name}</p>
+                        <p className="truncate text-sm">
+                          <span className={leg.side === 'over' ? 'font-semibold text-accent' : 'font-semibold text-teal'}>{sideWord(leg.side)}</span> <span className="num">{fmtNum(leg.line)}</span>{' '}
+                          <span className="text-muted">{MARKETS[leg.market].label}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <button className="icon-btn h-8 w-8" onClick={() => flip(leg)} aria-label={`Switch to ${leg.side === 'over' ? 'under' : 'over'}`} title="Switch over/under">
                           <ArrowLeftRight size={13} />
                         </button>
-                        <button className="icon-btn h-7 w-7 hover:text-coral" onClick={() => remove(leg.id)} aria-label="Remove leg">
+                        <button className="icon-btn h-8 w-8 hover:text-neg" onClick={() => remove(leg.id)} aria-label={`Remove ${player.lastName} from slip`}>
                           <X size={13} />
                         </button>
-                      </span>
+                      </div>
                     </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] py-0.5 pl-0.5 pr-1">
+                        <BookDot book={leg.book} className="h-6 min-w-6" />
+                        <span className="sr-only">Sportsbook</span>
+                        <select
+                          value={leg.book}
+                          onChange={(e) => switchBook(leg, e.target.value as BookKey)}
+                          className="cursor-pointer bg-transparent py-1 pr-1 text-sm font-bold text-text outline-none num"
+                          aria-label={`Sportsbook for ${player.lastName}`}
+                        >
+                          {quoting.length ? (
+                            quoting.map((bk) => {
+                              const b = prop!.books.find((x) => x.book === bk)!;
+                              return (
+                                <option key={bk} value={bk} className="bg-surface">
+                                  {BOOKS[bk].abbr} {fmtOdds(b[leg.side])}
+                                  {b.line !== leg.line ? ` @ ${fmtNum(b.line)}` : ''}
+                                </option>
+                              );
+                            })
+                          ) : (
+                            <option value={leg.book}>
+                              {BOOKS[leg.book].abbr} {fmtOdds(leg.odds)}
+                            </option>
+                          )}
+                        </select>
+                      </label>
+                      <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title="Implied probability of this price">
+                        Implied {fmtPct(legImplied, 1)}
+                      </span>
+                      <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title={sharpFair !== null ? 'Pinnacle no-vig fair probability' : 'No sharp price at this line'}>
+                        Fair {sharpFair !== null ? fmtPct(sharpFair, 1) : '—'}
+                      </span>
+                      <span className="rounded-full bg-teal/10 px-2.5 py-1 text-[11px] font-semibold text-teal num" title="Model estimate: L20 hit rate blended with the market">
+                        Model {fmtPct(p, 1)}
+                      </span>
+                      <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num">
+                        L20 {hit.total ? `${hit.hits}/${hit.total}` : '—'}
+                      </span>
+                      {prop && <FreshBadge at={prop.updatedAt} compact />}
+                    </div>
+                    {priceChanged && (
+                      <p className="mt-2 flex items-start gap-1.5 text-[11px] text-warn">
+                        <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                        {live
+                          ? `${BOOKS[leg.book].name} now shows ${sideLetter(leg.side)} ${fmtNum(live.line)} ${fmtOdds(live[leg.side])} — the slip still uses the price you added.`
+                          : `${BOOKS[leg.book].name} no longer lists this prop in the current data.`}
+                      </p>
+                    )}
                   </li>
                 );
               })}
@@ -184,8 +299,8 @@ export function SlipBuilder() {
           )}
         </Bento>
 
-        {pairs.length > 0 && (
-          <Bento title="Correlation Map" subtitle="Historical same-game co-hit rate for every connected pair in your slip" icon={<Link2 size={15} />}>
+        {(pairs.length > 0 || thin.length > 0) && (
+          <Bento title="Correlation map" subtitle="Historical same-game co-hit rate for each linked pair in your slip" icon={<Link2 size={15} />} info="coHit">
             <div className="space-y-2">
               {pairs.map(({ a, b, stats, lift }) => {
                 const pa = index.players.get(a.playerId)!;
@@ -193,19 +308,30 @@ export function SlipBuilder() {
                 return (
                   <div key={`${a.id}|${b.id}`} className="flex flex-wrap items-center gap-2 rounded-3xl bg-white/[0.03] p-2.5 text-xs">
                     <span className="rounded-full bg-white/[0.06] px-2.5 py-1 font-medium">
-                      {pa.lastName} {a.side === 'over' ? 'O' : 'U'} {fmtNum(a.line)} {MARKETS[a.market].short}
+                      {pa.lastName} {sideLetter(a.side)} {fmtNum(a.line)} {MARKETS[a.market].short}
                     </span>
-                    <span className="text-white/30">+</span>
+                    <span className="text-slate-600">+</span>
                     <span className="rounded-full bg-white/[0.06] px-2.5 py-1 font-medium">
-                      {pb.lastName} {b.side === 'over' ? 'O' : 'U'} {fmtNum(b.line)} {MARKETS[b.market].short}
+                      {pb.lastName} {sideLetter(b.side)} {fmtNum(b.line)} {MARKETS[b.market].short}
                     </span>
                     <span className="ml-auto flex items-center gap-1.5">
-                      <span className="rounded-full border border-cyan/40 bg-cyan/10 px-2.5 py-1 font-bold text-cyan num">
+                      <span className="rounded-full border border-teal/30 bg-teal/10 px-2.5 py-1 font-bold text-teal num">
                         {fmtPct(stats.coHitRate)} co-hit ({stats.coHits}/{stats.shared})
                       </span>
-                      <span className={cn('rounded-full px-2.5 py-1 font-bold num', lift >= 1 ? 'bg-volt/15 text-volt' : 'bg-coral/15 text-coral')}>{lift.toFixed(2)}×</span>
+                      <span className={cn('rounded-full px-2.5 py-1 font-bold num', lift >= 1 ? 'bg-accent/15 text-accent' : 'bg-neg/15 text-neg')} title="Applied (shrunk) lift">
+                        {lift.toFixed(2)}×
+                      </span>
                     </span>
                   </div>
+                );
+              })}
+              {thin.map(({ a, b }) => {
+                const pa = index.players.get(a.playerId)!;
+                const pb = index.players.get(b.playerId)!;
+                return (
+                  <p key={`${a.id}|${b.id}`} className="rounded-3xl border border-dashed border-white/10 p-2.5 text-xs text-muted">
+                    {pa.lastName} + {pb.lastName} are in the same game, but fewer than 5 shared games exist — no correlation adjustment is applied.
+                  </p>
                 );
               })}
             </div>
@@ -214,48 +340,40 @@ export function SlipBuilder() {
       </div>
 
       <div className="space-y-5 xl:col-span-5">
-        <Bento title="Parlay Math" subtitle="Correlation-adjusted probability vs. the price you're getting" icon={<Info size={15} />}>
+        <Bento title="Parlay math" subtitle="Estimates from historical data and market prices — not guarantees" icon={<Calculator size={15} />} info="parlay" className="xl:sticky xl:top-24">
           <div className="grid grid-cols-2 gap-3">
-            <div className="bento-inset px-4 py-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">Parlay odds</p>
-              <p className="font-display text-2xl font-bold num">{legs.length ? fmtOdds(decimalToAmerican(decimal)) : '—'}</p>
-              <p className="text-xs text-white/40 num">{legs.length ? `${decimal.toFixed(2)} dec · ${fmtPct(implied, 1)} implied` : 'no legs yet'}</p>
-            </div>
-            <div className="bento-inset px-4 py-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">Model hit prob</p>
-              <p className="font-display text-2xl font-bold text-cyan num">{legs.length ? fmtPct(adjusted, 1) : '—'}</p>
-              <p className="text-xs text-white/40 num">{legs.length ? `${fmtPct(independent, 1)} if independent` : ' '}</p>
-            </div>
-            <div className="bento-inset px-4 py-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">Correlation boost</p>
-              <p className={cn('font-display text-2xl font-bold num', corrFactor >= 1 ? 'text-volt' : 'text-coral')}>
-                {legs.length > 1 ? `${corrFactor >= 1 ? '+' : ''}${fmtPct(corrFactor - 1)}` : '—'}
-              </p>
-              <p className="text-xs text-white/40 num">{pairs.length} linked pair{pairs.length === 1 ? '' : 's'}</p>
-            </div>
-            <div className="bento-inset px-4 py-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">Expected value</p>
-              <p className={cn('font-display text-2xl font-bold num', ev >= 0 ? 'text-volt' : 'text-coral')}>
-                {legs.length ? `${ev >= 0 ? '+' : ''}${fmtPct(ev, 1)}` : '—'}
-              </p>
-              <p className="text-xs text-white/40 num">{legs.length ? `${ev >= 0 ? '+' : ''}${money(ev * stake)} on ${money(stake)}` : ' '}</p>
-            </div>
+            <Metric label="Combined odds" value={legs.length ? fmtOdds(decimalToAmerican(decimal)) : '—'} sub={legs.length ? `${decimal.toFixed(2)} decimal · ${fmtPct(implied, 1)} implied` : 'No legs yet'} />
+            <Metric label="Est. hit chance" info="modelProb" value={legs.length ? fmtPct(adjusted, 1) : '—'} sub={legs.length ? `${fmtPct(independent, 1)} if legs were independent` : undefined} tone="text-teal" />
+            <Metric
+              label="Correlation adj."
+              info="coHit"
+              value={legs.length > 1 && pairs.length ? `${corrFactor >= 1 ? '+' : ''}${fmtPct(corrFactor - 1)}` : '—'}
+              sub={pairs.length ? `${pairs.length} measured pair${pairs.length === 1 ? '' : 's'}` : legs.length > 1 ? 'No measured pairs' : undefined}
+              tone={corrFactor >= 1 ? 'text-accent' : 'text-neg'}
+            />
+            <Metric
+              label="Est. value"
+              info="ev"
+              value={legs.length ? `${ev >= 0 ? '+' : ''}${fmtPct(ev, 1)}` : '—'}
+              sub={legs.length ? `${ev >= 0 ? '+' : '−'}${money(Math.abs(ev * stake))} on ${money(stake)} (model)` : undefined}
+              tone={ev >= 0 ? 'text-pos' : 'text-neg'}
+            />
           </div>
 
           <div className="mt-4 space-y-3">
             <label className="flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] py-1.5 pl-4 pr-1.5">
-              <span className="text-sm text-white/55">Stake</span>
-              <span className="text-white/40">$</span>
+              <span className="text-sm text-muted">Stake</span>
+              <span className="text-slate-500">$</span>
               <input
                 type="number"
                 min={0}
                 inputMode="decimal"
                 value={stake}
                 onChange={(e) => setStake(Math.max(0, Number(e.target.value) || 0))}
-                className="no-spin w-full min-w-0 bg-transparent font-display text-lg font-bold text-white outline-none num"
-                aria-label="Stake"
+                className="no-spin w-full min-w-0 bg-transparent font-display text-lg font-bold text-text outline-none num"
+                aria-label="Stake in dollars"
               />
-              <span className="shrink-0 rounded-full bg-volt px-4 py-2 text-sm font-bold text-obsidian shadow-volt num">To win {money(Math.max(0, payout - stake))}</span>
+              <span className="shrink-0 rounded-full bg-accent px-3.5 py-2 text-sm font-bold text-ink num">Pays {money(legs.length ? payout : 0)}</span>
             </label>
             <div className="flex flex-wrap gap-2">
               {QUICK_STAKES.map((s) => (
@@ -264,39 +382,53 @@ export function SlipBuilder() {
                 </button>
               ))}
             </div>
-            <p className="rounded-2xl bg-white/[0.04] px-3.5 py-2.5 text-[11px] leading-relaxed text-white/45">
-              Model probability blends each leg's L20 hit rate with Pinnacle's no-vig price, then applies shrunken pairwise co-hit lift. Sportsbooks price same-game
-              correlation too, so an SGP will usually pay less than the straight multiplied odds shown here
-              {legs.some((l) => l.book !== legs[0]?.book) ? ` — and legs from different books (${[...new Set(legs.map((l) => BOOKS[l.book].abbr))].join(', ')}) can't be combined into one ticket` : ''}.
-            </p>
+            {legs.length > 0 && <p className="text-xs text-muted num">Profit if every leg wins: {money(Math.max(0, payout - stake))}</p>}
+            <div className="space-y-2 rounded-2xl bg-white/[0.04] px-3.5 py-3 text-[11px] leading-relaxed text-muted">
+              <p>
+                <strong className="text-slate-300">How this is estimated:</strong> each leg's L20 hit rate is blended with Pinnacle's no-vig price (or the leg's own implied price when
+                Pinnacle isn't quoting), then multiplied with the measured, shrunk co-hit lift of linked pairs. Pairs with under 5 shared games get no adjustment.
+              </p>
+              <p>Sportsbooks price same-game correlation too, so a real same-game parlay usually pays less than these multiplied odds.</p>
+              {books.length > 1 && (
+                <p className="text-warn">
+                  Legs come from different books ({books.map((b) => BOOKS[b].abbr).join(', ')}). They can't be placed as one ticket — pick a single book per leg in the selectors above.
+                </p>
+              )}
+            </div>
           </div>
         </Bento>
 
-        <Bento title="Suggested Stacks" subtitle="Highest historical co-hit rates at current lines" icon={<Link2 size={15} />}>
-          <div className="space-y-2.5">
-            {suggestions.map((s) => {
-              const [a, b] = s.pair.legs.map((l) => ({ l, p: index.players.get(l.playerId)!, prop: index.props.get(`${l.playerId}:${l.market}`)! }));
-              return (
-                <div key={s.pair.id} className="bento-inset flex items-center gap-3 p-3">
-                  <span className="flex shrink-0 -space-x-3">
-                    <PlayerAvatar player={a.p} size="sm" className="ring-2 ring-[#121621]" />
-                    {b.p.id !== a.p.id && <PlayerAvatar player={b.p} size="sm" className="ring-2 ring-[#121621]" />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{s.pair.label}</p>
-                    <p className="truncate text-xs text-white/50">
-                      {a.p.lastName} {a.l.side === 'over' ? 'O' : 'U'} {fmtNum(a.prop.line)} {MARKETS[a.l.market].short} + {b.p.lastName} {b.l.side === 'over' ? 'O' : 'U'}{' '}
-                      {fmtNum(b.prop.line)} {MARKETS[b.l.market].short}
-                    </p>
+        <Bento title="Suggested stacks" subtitle="Highest measured co-hit rates at current lines" icon={<Link2 size={15} />} info="coHit">
+          {suggestions.length ? (
+            <div className="space-y-2.5">
+              {suggestions.map((s) => {
+                const [a, b] = s.pair.legs.map((l) => ({ l, p: index.players.get(l.playerId)!, prop: index.props.get(`${l.playerId}:${l.market}`)! }));
+                return (
+                  <div key={s.pair.id} className="bento-inset flex items-center gap-3 p-3">
+                    <span className="flex shrink-0 -space-x-3">
+                      <PlayerAvatar player={a.p} size="sm" className="ring-2 ring-surface" />
+                      {b.p.id !== a.p.id && <PlayerAvatar player={b.p} size="sm" className="ring-2 ring-surface" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{s.pair.label}</p>
+                      <p className="truncate text-xs text-muted">
+                        {a.p.lastName} {sideLetter(a.l.side)} {fmtNum(a.prop.line)} {MARKETS[a.l.market].short} + {b.p.lastName} {sideLetter(b.l.side)} {fmtNum(b.prop.line)} {MARKETS[b.l.market].short}
+                      </p>
+                      <p className="text-[11px] text-slate-500 num">
+                        {s.coHits}/{s.shared} games together
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-teal/30 bg-teal/10 px-2 py-1 text-xs font-bold text-teal num">{fmtPct(s.coHitRate)}</span>
+                    <button className="icon-btn shrink-0 border-accent/40 bg-accent/10 text-accent" onClick={() => stackSuggestion(s)} aria-label={`Add stack: ${s.pair.label}`}>
+                      <Plus size={15} />
+                    </button>
                   </div>
-                  <span className="shrink-0 rounded-full border border-cyan/40 bg-cyan/10 px-2 py-1 text-xs font-bold text-cyan num">{fmtPct(s.coHitRate)}</span>
-                  <button className="icon-btn shrink-0 border-volt/50 bg-volt/15 text-volt" onClick={() => stackSuggestion(s)} aria-label={`Stack ${s.pair.label}`}>
-                    <Plus size={15} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-muted">No correlated pairs have enough shared games right now.</p>
+          )}
         </Bento>
       </div>
     </div>

@@ -8,7 +8,8 @@ interface Repository
 {
     public function source(): string;
 
-    public function generatedAt(): string;
+    /** Newest odds snapshot (ISO-8601), or null when nothing has been synced yet. */
+    public function generatedAt(): ?string;
 
     /** @return array<int, array> */
     public function players(?string $sport = null, ?string $playerId = null): array;
@@ -52,9 +53,9 @@ final class MockRepository implements Repository
         return 'mock';
     }
 
-    public function generatedAt(): string
+    public function generatedAt(): ?string
     {
-        return (string) $this->data['generatedAt'];
+        return isset($this->data['generatedAt']) ? (string) $this->data['generatedAt'] : null;
     }
 
     private function sportOf(string $playerId): ?string
@@ -146,10 +147,12 @@ final class MysqlRepository implements Repository
         return 'mysql';
     }
 
-    public function generatedAt(): string
+    public function generatedAt(): ?string
     {
+        // Never report "now" for an empty database: the UI must be able to tell that nothing
+        // has been synced yet, rather than showing a fresh-looking timestamp.
         $ts = $this->db->query('SELECT MAX(captured_at) FROM prop_odds_snapshots')->fetchColumn();
-        return self::isoUtc($ts ?: gmdate('Y-m-d H:i:s'));
+        return $ts ? self::isoUtc((string) $ts) : null;
     }
 
     private static function isoUtc(string $mysqlUtc): string

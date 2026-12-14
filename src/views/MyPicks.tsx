@@ -1,0 +1,377 @@
+import { BookmarkCheck, Download, FlaskConical, Lock, NotebookPen, Trash2, Upload } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { BOOKS, LEAGUE_META, MARKETS } from '../data/constants';
+import type { PickRecord, Sport, StatKey } from '../data/types';
+import { useData } from '../context/DataContext';
+import { useNav } from '../context/NavContext';
+import { usePicks } from '../context/PicksContext';
+import { americanToDecimal, bestPriceOrNull, fmtNum, fmtOdds, fmtPct } from '../lib/analytics';
+import { cn } from '../lib/cn';
+import { sideLetter } from '../lib/format';
+import { Bento } from '../components/ui/Bento';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PillGroup } from '../components/ui/Pill';
+
+type Tab = 'open' | 'settled' | 'all';
+
+const STATUS_LABEL: Record<PickRecord['status'], string> = { saved: 'Saved', pending: 'Pending', won: 'Won', lost: 'Lost', push: 'Push', void: 'Void' };
+const STATUS_STYLE: Record<PickRecord['status'], string> = {
+  saved: 'text-slate-300',
+  pending: 'text-teal',
+  won: 'text-pos',
+  lost: 'text-neg',
+  push: 'text-slate-400',
+  void: 'text-slate-500',
+};
+
+/** Profit in units for a settled pick (stake defaults to 1u). Null when the price is unknown. */
+const profit = (p: PickRecord): number | null => {
+  const stake = p.stake ?? 1;
+  if (p.status === 'lost') return -stake;
+  if (p.status === 'push' || p.status === 'void') return 0;
+  if (p.status === 'won') return p.odds === null ? null : stake * (americanToDecimal(p.odds) - 1);
+  return null;
+};
+
+interface Record_ {
+  won: number;
+  lost: number;
+  push: number;
+  units: number;
+  risked: number;
+}
+
+const tally = (list: PickRecord[]): Record_ => {
+  const r: Record_ = { won: 0, lost: 0, push: 0, units: 0, risked: 0 };
+  list.forEach((p) => {
+    if (p.status === 'won') r.won++;
+    if (p.status === 'lost') r.lost++;
+    if (p.status === 'push') r.push++;
+    const pr = profit(p);
+    if (pr !== null && (p.status === 'won' || p.status === 'lost')) {
+      r.units += pr;
+      r.risked += p.stake ?? 1;
+    }
+  });
+  return r;
+};
+
+const winRate = (r: Record_) => (r.won + r.lost ? r.won / (r.won + r.lost) : null);
+
+function Breakdown({ title, rows }: { title: string; rows: { label: string; r: Record_ }[] }) {
+  return (
+    <div className="bento-inset p-4">
+      <p className="eyebrow mb-2">{title}</p>
+      {rows.length ? (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-[11px] text-muted">
+              <th scope="col" className="pb-1 font-medium">&nbsp;</th>
+              <th scope="col" className="pb-1 text-right font-medium">W-L-P</th>
+              <th scope="col" className="pb-1 text-right font-medium">Win %</th>
+              <th scope="col" className="pb-1 text-right font-medium">Units</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ label, r }) => {
+              const wr = winRate(r);
+              return (
+                <tr key={label} className="border-t border-white/[0.05]">
+                  <td className="py-1.5 pr-2">{label}</td>
+                  <td className="py-1.5 text-right num">
+                    {r.won}-{r.lost}-{r.push}
+                  </td>
+                  <td className="py-1.5 text-right num">{wr === null ? '—' : fmtPct(wr)}</td>
+                  <td className={cn('py-1.5 text-right font-semibold num', r.units > 0 ? 'text-pos' : r.units < 0 ? 'text-neg' : 'text-muted')}>
+                    {r.units > 0 ? '+' : ''}
+                    {r.units.toFixed(2)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-sm text-muted">Settle a pick to see this breakdown.</p>
+      )}
+    </div>
+  );
+}
+
+function PickRow({ p }: { p: PickRecord }) {
+  const { update, remove } = usePicks();
+  const { index } = useData();
+  const { openPlayer } = useNav();
+  const [noteOpen, setNoteOpen] = useState(!!p.note);
+  const prop = index.props.get(`${p.playerId}:${p.market}`);
+  const now = bestPriceOrNull(prop, p.side);
+  const known = index.players.has(p.playerId);
+  const pr = profit(p);
+  const mk = MARKETS[p.market as StatKey];
+
+  return (
+    <li className="bento-inset p-3.5">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <button className={cn('block max-w-full truncate text-left text-sm font-semibold', known && 'hover:underline hover:decoration-white/30 hover:underline-offset-4')} onClick={() => known && openPlayer(p.playerId, p.market)} disabled={!known}>
+            {p.playerName}
+          </button>
+          <p className="text-sm">
+            <span className={p.side === 'over' ? 'font-semibold text-accent' : 'font-semibold text-teal'}>
+              {sideLetter(p.side)} {fmtNum(p.line)}
+            </span>{' '}
+            <span className="text-muted">{mk?.label ?? p.market}</span>
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted num">
+            <span>
+              {LEAGUE_META[p.sport]?.emoji} {p.team} vs {p.opponent}
+            </span>
+            {p.gameAt && <span>{new Date(p.gameAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
+            {p.odds !== null && p.book && (
+              <span>
+                {fmtOdds(p.odds)} {BOOKS[p.book]?.abbr}
+              </span>
+            )}
+            <span>Saved {new Date(p.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+            {p.demo && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-warn/10 px-1.5 text-warn" title="Saved from simulated demo data">
+                <FlaskConical size={10} /> demo price
+              </span>
+            )}
+          </p>
+          {now && (p.status === 'saved' || p.status === 'pending') && (now.line !== p.line || (p.odds !== null && now.odds !== p.odds)) && (
+            <p className="mt-1 text-[11px] text-slate-400 num">
+              Now: {sideLetter(p.side)} {fmtNum(now.line)} {fmtOdds(now.odds)} ({BOOKS[now.book].abbr})
+            </p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor={`st-${p.id}`}>
+            Status
+          </label>
+          <select
+            id={`st-${p.id}`}
+            className={cn('field w-auto py-1.5 pl-3 text-xs font-semibold', STATUS_STYLE[p.status])}
+            value={p.status}
+            onChange={(e) => update(p.id, { status: e.target.value as PickRecord['status'] })}
+          >
+            {(Object.keys(STATUS_LABEL) as PickRecord['status'][]).map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABEL[s]}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] py-1 pl-3 pr-2 text-xs">
+            <span className="text-muted">Units</span>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              inputMode="decimal"
+              placeholder="1"
+              value={p.stake ?? ''}
+              onChange={(e) => update(p.id, { stake: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })}
+              className="no-spin w-10 bg-transparent text-right font-semibold text-text outline-none num"
+              aria-label={`Units staked on ${p.playerName}`}
+            />
+          </label>
+          {pr !== null && (
+            <span className={cn('min-w-[56px] text-right text-sm font-bold num', pr > 0 ? 'text-pos' : pr < 0 ? 'text-neg' : 'text-muted')}>
+              {pr > 0 ? '+' : ''}
+              {pr.toFixed(2)}u
+            </span>
+          )}
+          <button className={cn('icon-btn h-8 w-8', noteOpen && 'text-accent')} onClick={() => setNoteOpen((o) => !o)} aria-expanded={noteOpen} aria-label={`Notes for ${p.playerName}`}>
+            <NotebookPen size={13} />
+          </button>
+          <button
+            className="icon-btn h-8 w-8 hover:text-neg"
+            onClick={() => {
+              if (window.confirm(`Delete this pick (${p.playerName} ${sideLetter(p.side)} ${fmtNum(p.line)})?`)) remove(p.id);
+            }}
+            aria-label={`Delete pick ${p.playerName}`}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+      {noteOpen && (
+        <textarea
+          className="mt-3 w-full resize-y rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm text-text outline-none placeholder:text-slate-500 focus:border-teal/50"
+          rows={2}
+          maxLength={1000}
+          placeholder="Why you like it, injury news to watch, the number you'd bet to…"
+          value={p.note}
+          onChange={(e) => update(p.id, { note: e.target.value })}
+          aria-label={`Note for ${p.playerName}`}
+        />
+      )}
+    </li>
+  );
+}
+
+export function MyPicks() {
+  const { picks, importPicks, storageOk } = usePicks();
+  const { go } = useNav();
+  const [tab, setTab] = useState<Tab>('open');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const open = picks.filter((p) => p.status === 'saved' || p.status === 'pending');
+  const settled = picks.filter((p) => !(p.status === 'saved' || p.status === 'pending'));
+  const shown = tab === 'open' ? open : tab === 'settled' ? settled : picks;
+  const all = useMemo(() => tally(settled), [settled]);
+  const wr = winRate(all);
+  const roi = all.risked ? all.units / all.risked : null;
+
+  const byLeague = useMemo(() => {
+    const m = new Map<Sport, PickRecord[]>();
+    settled.forEach((p) => m.set(p.sport, [...(m.get(p.sport) ?? []), p]));
+    return [...m.entries()].map(([s, list]) => ({ label: `${LEAGUE_META[s]?.emoji ?? ''} ${s}`, r: tally(list) })).filter((x) => x.r.won + x.r.lost + x.r.push > 0);
+  }, [settled]);
+  const byMarket = useMemo(() => {
+    const m = new Map<string, PickRecord[]>();
+    settled.forEach((p) => m.set(p.market, [...(m.get(p.market) ?? []), p]));
+    return [...m.entries()]
+      .map(([k, list]) => ({ label: `${MARKETS[k as StatKey]?.sport ?? ''} ${MARKETS[k as StatKey]?.short ?? k}`, r: tally(list) }))
+      .filter((x) => x.r.won + x.r.lost + x.r.push > 0)
+      .sort((a, b) => b.r.won + b.r.lost - (a.r.won + a.r.lost));
+  }, [settled]);
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(picks, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `proppulse-picks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importJson = async (file: File) => {
+    try {
+      const list = JSON.parse(await file.text()) as unknown;
+      if (!Array.isArray(list)) throw new Error('not a list');
+      const n = importPicks(list as PickRecord[]);
+      setMsg(n ? `Imported ${n} pick${n === 1 ? '' : 's'}.` : 'No valid picks found in that file.');
+    } catch {
+      setMsg("That file isn't a PropPulse picks export.");
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start gap-3 rounded-3xl border border-white/[0.08] bg-surface/70 px-4 py-3 text-sm text-slate-300">
+        <Lock size={16} className="mt-0.5 shrink-0 text-teal" aria-hidden />
+        <p>
+          <strong className="text-text">Private to this device.</strong> PropPulse has no accounts yet, so picks are stored only in this browser — never sent to our server or visible to
+          anyone else. You mark results yourself; nothing is auto-settled. Export a backup before clearing browser data.
+          {!storageOk && <span className="text-warn"> Browser storage is unavailable, so picks will be lost when you close this tab.</span>}
+        </p>
+      </div>
+
+      <section aria-label="Your record" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="bento !p-4">
+          <p className="eyebrow">Record</p>
+          <p className="font-display text-xl font-bold num">
+            {all.won}-{all.lost}-{all.push}
+          </p>
+          <p className="text-[11px] text-muted">Won · lost · push</p>
+        </div>
+        <div className="bento !p-4">
+          <p className="eyebrow">Hit rate</p>
+          <p className="font-display text-xl font-bold num">{wr === null ? '—' : fmtPct(wr, 1)}</p>
+          <p className="text-[11px] text-muted">Pushes excluded</p>
+        </div>
+        <div className="bento !p-4">
+          <p className="eyebrow">Units</p>
+          <p className={cn('font-display text-xl font-bold num', all.units > 0 ? 'text-pos' : all.units < 0 ? 'text-neg' : 'text-text')}>
+            {all.units > 0 ? '+' : ''}
+            {all.units.toFixed(2)}u
+          </p>
+          <p className="text-[11px] text-muted">{roi === null ? 'No settled stakes' : `ROI ${roi >= 0 ? '+' : ''}${fmtPct(roi, 1)} · 1u if blank`}</p>
+        </div>
+        <div className="bento !p-4">
+          <p className="eyebrow">Open</p>
+          <p className="font-display text-xl font-bold num">{open.length}</p>
+          <p className="text-[11px] text-muted">Saved + pending</p>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <Bento
+          className="xl:col-span-8"
+          title="Picks"
+          icon={<BookmarkCheck size={15} />}
+          subtitle="Set a pick to Pending when you place it, then Won / Lost / Push once it settles."
+          action={
+            <div className="flex gap-1.5">
+              <button className="pill pill-sm pill-idle" onClick={exportJson} disabled={!picks.length}>
+                <Download size={12} /> Export
+              </button>
+              <button className="pill pill-sm pill-idle" onClick={() => fileRef.current?.click()}>
+                <Upload size={12} /> Import
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void importJson(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          }
+        >
+          {msg && (
+            <p className="mb-3 rounded-2xl bg-white/[0.04] px-3 py-2 text-xs text-slate-300" role="status">
+              {msg}
+            </p>
+          )}
+          <PillGroup
+            ariaLabel="Show"
+            size="sm"
+            className="mb-4"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'open' as const, label: `Open · ${open.length}` },
+              { value: 'settled' as const, label: `Settled · ${settled.length}` },
+              { value: 'all' as const, label: `All · ${picks.length}` },
+            ]}
+          />
+          {shown.length ? (
+            <ul className="space-y-2.5">
+              {shown.map((p) => (
+                <PickRow key={p.id} p={p} />
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              icon={<BookmarkCheck size={22} />}
+              title={picks.length ? 'Nothing here' : 'No picks yet'}
+              action={
+                !picks.length && (
+                  <button className="pill pill-volt" onClick={() => go({ view: 'board' })}>
+                    Browse the Prop Board
+                  </button>
+                )
+              }
+            >
+              {picks.length ? 'Switch tabs to see your other picks.' : 'Tap the bookmark on any prop to save it here, or use "Track" in the Slip Builder to log every leg as pending.'}
+            </EmptyState>
+          )}
+        </Bento>
+
+        <div className="space-y-5 xl:col-span-4">
+          <Breakdown title="By league" rows={byLeague} />
+          <Breakdown title="By market" rows={byMarket} />
+        </div>
+      </div>
+    </div>
+  );
+}

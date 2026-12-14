@@ -1,18 +1,25 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, LineChart as LineIcon, Plus, Check } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, LineChart as LineIcon, Plus } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BOOKS, BOOK_ORDER } from '../../data/constants';
 import type { Player, PropLine, Side } from '../../data/types';
-import { americanToDecimal, bestPrice, fmtNum, fmtOdds } from '../../lib/analytics';
+import { americanToProb, bestPrice, devig, fmtNum, fmtOdds, fmtPct, sharpBook } from '../../lib/analytics';
 import { cn } from '../../lib/cn';
+import { sideLetter } from '../../lib/format';
+import { C } from '../../lib/theme';
 import { legId, useSlip } from '../../context/SlipContext';
 import { Bento } from '../ui/Bento';
 import { BookDot } from '../ui/BookBadge';
+import { FreshBadge } from '../ui/Freshness';
+import { InfoTip } from '../ui/InfoTip';
 
 export function OddsStrip({ player, prop, side, marketLabel }: { player: Player; prop: PropLine; side: Side; marketLabel: string }) {
   const { legs, add, remove } = useSlip();
   const best = bestPrice(prop, side);
+  const sharp = sharpBook(prop);
+  const fair = sharp && sharp.line === prop.line ? devig(sharp.over, sharp.under, side) : null;
   const move = prop.line - prop.openLine;
   const MoveIcon = move > 0 ? ArrowUpRight : move < 0 ? ArrowDownRight : ArrowRight;
+  const hasHistory = prop.movement.length > 1;
   const chart = prop.movement.map((p) => ({
     t: new Date(p.t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric' }),
     line: p.line,
@@ -23,94 +30,135 @@ export function OddsStrip({ player, prop, side, marketLabel }: { player: Player;
   const hi = Math.max(...lines);
   const pad = Math.max(0.5, (hi - lo) * 0.25);
   const id = legId(player.id, prop.market, side);
-  const sideLabel = side === 'over' ? 'O' : 'U';
+  const s = sideLetter(side);
+  const ordered = BOOK_ORDER.map((bk) => prop.books.find((x) => x.book === bk)).filter((b): b is NonNullable<typeof b> => !!b);
 
   return (
     <Bento
-      title="Line Movement & Multi-Book Odds"
-      subtitle={`${marketLabel} · ${side === 'over' ? 'Over' : 'Under'} prices · tap a book to add it to your slip`}
+      title="Odds comparison & line movement"
+      subtitle={`${marketLabel} · ${side === 'over' ? 'Over' : 'Under'} prices at every book · tap a price to add it to your slip`}
       icon={<LineIcon size={15} />}
-      action={
-        <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-sm font-semibold num">
-          <span className="text-white/50">Open {fmtNum(prop.openLine)}</span>
-          <MoveIcon size={15} className={move === 0 ? 'text-white/40' : 'text-cyan'} />
-          <span className="text-white">Now {fmtNum(prop.line)}</span>
-          {move !== 0 && (
-            <span className={cn('rounded-full px-1.5 text-xs', move > 0 ? 'bg-cyan/15 text-cyan' : 'bg-coral/15 text-coral')}>
-              {move > 0 ? '+' : ''}
-              {fmtNum(move)}
-            </span>
-          )}
-        </span>
-      }
+      info="bestPrice"
+      action={<FreshBadge at={prop.updatedAt} />}
     >
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-        <div className="bento-inset h-[150px] p-2">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
-              <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.05)" />
-              <XAxis dataKey="t" tick={{ fill: 'rgba(255,255,255,0.35)', fontSize: 10 }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={24} />
-              <YAxis domain={[lo - pad, hi + pad]} tick={{ fill: 'rgba(255,255,255,0.35)', fontSize: 10 }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => fmtNum(v)} />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const d = payload[0].payload as (typeof chart)[number];
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        {/* ------------------------------------------------------------ book table */}
+        <div className="min-w-0">
+          <div className="-mx-1 overflow-x-auto px-1">
+            <table className="w-full min-w-[440px] text-sm">
+              <caption className="sr-only">
+                {marketLabel} prices by sportsbook. Best {side} price highlighted.
+              </caption>
+              <thead>
+                <tr className="text-left text-[11px] uppercase tracking-wider text-muted">
+                  <th scope="col" className="pb-2 font-semibold">Book</th>
+                  <th scope="col" className="pb-2 font-semibold">Line</th>
+                  <th scope="col" className="pb-2 font-semibold">Over</th>
+                  <th scope="col" className="pb-2 font-semibold">Under</th>
+                  <th scope="col" className="pb-2 font-semibold">
+                    <span className="inline-flex items-center gap-1">
+                      Implied {s} <InfoTip term="impliedProb" />
+                    </span>
+                  </th>
+                  <th scope="col" className="pb-2">
+                    <span className="sr-only">Add</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {ordered.map((b) => {
+                  const isBest = b.book === best.book;
+                  const inSlip = legs.some((l) => l.id === id && l.book === b.book);
+                  const lineDiff = b.line - prop.line;
                   return (
-                    <div className="rounded-full border border-white/10 bg-[#0E121B]/95 px-3 py-1.5 text-xs shadow-bento num">
-                      <span className="text-white/50">{d.t}</span> · <span className="font-semibold text-white">{fmtNum(d.line)}</span>{' '}
-                      <span className="text-cyan">{fmtOdds(d.odds)}</span>
-                    </div>
+                    <tr key={b.book} className={cn('border-t border-white/[0.05]', isBest && 'bg-accent/[0.06]')}>
+                      <td className="py-2 pr-2">
+                        <span className="flex items-center gap-2">
+                          <BookDot book={b.book} />
+                          <span className="font-medium">{BOOKS[b.book].name}</span>
+                          {BOOKS[b.book].sharp && <span className="rounded-full bg-white/[0.06] px-1.5 text-[10px] font-semibold text-muted">sharp</span>}
+                          {isBest && <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-bold text-accent">best</span>}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-2 num">
+                        {fmtNum(b.line)}
+                        {lineDiff !== 0 && <span className="ml-1 text-[11px] text-warn">({lineDiff > 0 ? '+' : ''}{fmtNum(lineDiff)})</span>}
+                      </td>
+                      <td className={cn('py-2 pr-2 font-semibold num', side === 'over' ? 'text-text' : 'text-muted')}>{fmtOdds(b.over)}</td>
+                      <td className={cn('py-2 pr-2 font-semibold num', side === 'under' ? 'text-text' : 'text-muted')}>{fmtOdds(b.under)}</td>
+                      <td className="py-2 pr-2 text-muted num">{fmtPct(americanToProb(b[side]), 1)}</td>
+                      <td className="py-2 text-right">
+                        <button
+                          onClick={() =>
+                            inSlip
+                              ? remove(id)
+                              : add({ id, playerId: player.id, market: prop.market, side, line: b.line, odds: b[side], book: b.book }, `${player.lastName} ${s} ${fmtNum(b.line)} @ ${BOOKS[b.book].name} added`)
+                          }
+                          className={cn('icon-btn h-8 w-8', inSlip && 'border-accent/50 bg-accent/15 text-accent')}
+                          aria-pressed={inSlip}
+                          aria-label={`${inSlip ? 'Remove' : 'Add'} ${BOOKS[b.book].name} ${s} ${fmtNum(b.line)} at ${fmtOdds(b[side])} ${inSlip ? 'from' : 'to'} slip`}
+                        >
+                          {inSlip ? <Check size={13} /> : <Plus size={13} />}
+                        </button>
+                      </td>
+                    </tr>
                   );
-                }}
-              />
-              <Line type="stepAfter" dataKey="line" stroke="#00E5FF" strokeWidth={2.5} dot={{ r: 2.5, fill: '#00E5FF', strokeWidth: 0 }} activeDot={{ r: 5, fill: '#BBFF00' }} />
-            </LineChart>
-          </ResponsiveContainer>
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            {fair !== null ? (
+              <>
+                Pinnacle no-vig fair probability for the {side}: <span className="font-semibold text-text num">{fmtPct(fair, 1)}</span>. Best price {fmtOdds(best.odds)} ({BOOKS[best.book].abbr})
+                implies <span className="num">{fmtPct(americanToProb(best.odds), 1)}</span>.
+              </>
+            ) : (
+              <>No sharp book is quoting this exact line, so no fair (no-vig) probability is shown.</>
+            )}{' '}
+            Lines that differ from the consensus ({fmtNum(prop.line)}) are marked in amber.
+          </p>
         </div>
 
-        <div className="fade-x -mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 py-1 no-scrollbar lg:grid lg:grid-cols-3 lg:overflow-visible lg:[mask-image:none]">
-          {BOOK_ORDER.map((bk) => {
-            const b = prop.books.find((x) => x.book === bk);
-            if (!b) return null;
-            const isBest = b.book === best.book;
-            const inSlip = legs.some((l) => l.id === id && l.book === b.book);
-            const offLine = b.line !== prop.line;
-            return (
-              <button
-                key={bk}
-                onClick={() =>
-                  inSlip
-                    ? remove(id)
-                    : add({ id, playerId: player.id, market: prop.market, side, line: b.line, odds: b[side], book: b.book }, `${player.lastName} ${sideLabel} ${fmtNum(b.line)} @ ${BOOKS[b.book].name} added`)
-                }
-                className={cn(
-                  'group relative flex min-w-[128px] snap-start flex-col gap-1.5 rounded-3xl border p-3 text-left transition-all duration-300 hover:scale-[1.03] active:scale-95',
-                  isBest ? 'border-volt bg-volt text-obsidian shadow-volt' : 'border-white/10 bg-white/[0.04] text-white hover:bg-white/[0.08]',
-                )}
-                style={{ transitionTimingFunction: 'cubic-bezier(0.34,1.56,0.64,1)' }}
-                aria-label={`${BOOKS[b.book].name} ${sideLabel} ${b.line} at ${fmtOdds(b[side])}`}
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5">
-                    <BookDot book={b.book} className={isBest ? 'ring-2 ring-obsidian/20' : ''} />
-                    <span className={cn('text-xs font-semibold', isBest ? 'text-obsidian/80' : 'text-white/70')}>{BOOKS[b.book].name}</span>
-                  </span>
-                  <span className={cn('grid h-5 w-5 place-items-center rounded-full', inSlip ? 'bg-violet text-white' : isBest ? 'bg-obsidian/15' : 'bg-white/10 opacity-0 group-hover:opacity-100')}>
-                    {inSlip ? <Check size={11} /> : <Plus size={11} />}
-                  </span>
-                </span>
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className={cn('font-display text-xl font-bold num', !isBest && 'text-white')}>{fmtOdds(b[side])}</span>
-                  <span className={cn('text-xs font-semibold num', isBest ? 'text-obsidian/70' : offLine ? 'text-amber-200' : 'text-white/45')}>
-                    {sideLabel} {fmtNum(b.line)}
-                  </span>
-                </span>
-                <span className={cn('text-[10px] font-medium num', isBest ? 'text-obsidian/60' : 'text-white/35')}>
-                  {isBest ? 'BEST PRICE' : `${side === 'over' ? 'U' : 'O'} ${fmtOdds(b[side === 'over' ? 'under' : 'over'])}`} · {americanToDecimal(b[side]).toFixed(2)}
-                </span>
-              </button>
-            );
-          })}
+        {/* ------------------------------------------------------------ movement */}
+        <div className="min-w-0">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="eyebrow flex items-center gap-1">
+              Consensus line history <InfoTip term="lineMove" />
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold num">
+              <span className="text-muted">Open {fmtNum(prop.openLine)}</span>
+              <MoveIcon size={13} className={move === 0 ? 'text-slate-500' : move > 0 ? 'text-teal' : 'text-neg'} />
+              <span>Now {fmtNum(prop.line)}</span>
+            </span>
+          </div>
+          {hasHistory ? (
+            <div className="bento-inset h-[190px] p-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                  <CartesianGrid vertical={false} stroke={C.grid} />
+                  <XAxis dataKey="t" tick={{ fill: C.axis, fontSize: 10 }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={28} />
+                  <YAxis domain={[lo - pad, hi + pad]} tick={{ fill: C.axis, fontSize: 10 }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => fmtNum(v)} />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const d = payload[0].payload as (typeof chart)[number];
+                      return (
+                        <div className="rounded-full border border-white/10 bg-elevated/95 px-3 py-1.5 text-xs shadow-pop num">
+                          <span className="text-muted">{d.t}</span> · <span className="font-semibold text-text">{fmtNum(d.line)}</span> <span className="text-teal">{fmtOdds(d.odds)}</span>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Line type="stepAfter" dataKey="line" stroke={C.teal} strokeWidth={2.25} dot={{ r: 2.5, fill: C.teal, strokeWidth: 0 }} activeDot={{ r: 5, fill: C.accent }} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="grid h-[190px] place-items-center rounded-2xl border border-dashed border-white/10 px-6 text-center text-sm text-muted">
+              Only one snapshot has been captured for this prop, so there's no movement to show yet.
+            </div>
+          )}
         </div>
       </div>
     </Bento>
