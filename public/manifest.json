@@ -1,0 +1,25 @@
+{
+  "name": "PropPulse — Prop Research & Edge Analytics",
+  "short_name": "PropPulse",
+  "description": "Player prop hit rates, edge scores, +EV scanner, line movement and correlated parlay builder.",
+  "id": "./",
+  "start_url": "./#/lab",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#090B10",
+  "theme_color": "#090B10",
+  "categories": ["sports", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Prop Leaders", "url": "./#/leaders", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "+EV Scanner", "url": "./#/ev", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Slip Builder", "url": "./#/slip", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

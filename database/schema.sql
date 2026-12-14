@@ -1,0 +1,214 @@
+-- =============================================================================================
+-- PropPulse — MySQL 8 / MariaDB 10.3+ schema (20i StackCP compatible)
+--
+-- Import in StackCP → phpMyAdmin → Import, or:
+--   mysql -h <host> -u <user> -p <database> < database/schema.sql
+-- Then optionally load the demo dataset:
+--   php database/seed-mock.php
+--
+-- Times are stored in UTC (the API sets the session time_zone to +00:00).
+-- =============================================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ---------------------------------------------------------------------------------------------
+-- players: every player seen by the sync (league-wide, so defense rankings can be computed);
+-- is_tracked = 1 marks the ones shown in the app.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS players (
+  id                VARCHAR(64)   NOT NULL,                     -- slug, e.g. "chase" or "sdio-nfl-22564"
+  sport             ENUM('NFL','NBA') NOT NULL,
+  first_name        VARCHAR(48)   NOT NULL,
+  last_name         VARCHAR(48)   NOT NULL,
+  full_name         VARCHAR(96)   NOT NULL,
+  team              VARCHAR(4)    NOT NULL,
+  team_name         VARCHAR(64)   NOT NULL DEFAULT '',
+  position          VARCHAR(4)    NOT NULL,
+  jersey            SMALLINT UNSIGNED NULL,
+  height            VARCHAR(8)    NULL,                         -- 6'4"
+  weight            SMALLINT UNSIGNED NULL,                     -- lbs
+  status            ENUM('Active','Questionable','Doubtful','Out') NOT NULL DEFAULT 'Active',
+  team_color        CHAR(7)       NOT NULL DEFAULT '#334155',
+  team_color_alt    CHAR(7)       NOT NULL DEFAULT '#94A3B8',
+  markets           VARCHAR(255)  NOT NULL DEFAULT '',          -- CSV of stat keys offered, e.g. "rec_yds,receptions,tds"
+  is_tracked        TINYINT(1)    NOT NULL DEFAULT 0,
+  sort_order        SMALLINT      NOT NULL DEFAULT 100,
+  sdio_player_id    INT UNSIGNED  NULL,                         -- SportsDataIO PlayerID
+  odds_api_name     VARCHAR(96)   NULL,                         -- name as quoted in The Odds API outcome.description
+  next_opponent     VARCHAR(4)    NULL,
+  next_home         TINYINT(1)    NULL,
+  next_game_at      DATETIME      NULL,                         -- UTC
+  created_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_players_sdio (sport, sdio_player_id),
+  KEY ix_players_tracked (is_tracked, sport),
+  KEY ix_players_team (sport, team),
+  KEY ix_players_odds_name (sport, odds_api_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- player_splits: the "With / Without" toggle pills shown above the chart.
+-- A teammate split with teammate_player_id is recomputed by the sync from box scores
+-- (absent = no log / zero minutes that date). "wo-keydef" is always added by the API.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS player_splits (
+  id                  INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  player_id           VARCHAR(64)  NOT NULL,
+  split_id            VARCHAR(64)  NOT NULL,                    -- e.g. "wo-chase"
+  label               VARCHAR(96)  NOT NULL,                    -- e.g. "W/O Ja'Marr Chase"
+  kind                ENUM('teammate','defender') NOT NULL DEFAULT 'teammate',
+  teammate_player_id  VARCHAR(64)  NULL,
+  sort_order          SMALLINT     NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_split (player_id, split_id),
+  CONSTRAINT fk_split_player FOREIGN KEY (player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- player_game_logs: one row per player per game (box score).
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS player_game_logs (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  player_id        VARCHAR(64)   NOT NULL,
+  sport            ENUM('NFL','NBA') NOT NULL,
+  season           SMALLINT UNSIGNED NOT NULL,
+  week             TINYINT UNSIGNED NULL,                      -- NFL only
+  game_date        DATE          NOT NULL,
+  team             VARCHAR(4)    NOT NULL,
+  opponent         VARCHAR(4)    NOT NULL,
+  position         VARCHAR(4)    NOT NULL,                     -- position played (drives defense-vs-position)
+  is_home          TINYINT(1)    NOT NULL DEFAULT 0,
+  result           VARCHAR(16)   NOT NULL DEFAULT '',          -- "W 27-20"
+  minutes          DECIMAL(4,1)  NULL,                         -- NBA
+  snaps            SMALLINT UNSIGNED NULL,                     -- NFL offensive snaps
+  snap_pct         TINYINT UNSIGNED NULL,
+  pass_yds         SMALLINT      NULL,
+  pass_tds         TINYINT UNSIGNED NULL,
+  rush_yds         SMALLINT      NULL,
+  rec_yds          SMALLINT      NULL,
+  receptions       TINYINT UNSIGNED NULL,
+  tds              TINYINT UNSIGNED NULL,                      -- rushing + receiving TDs (anytime TD)
+  pts              TINYINT UNSIGNED NULL,
+  reb              TINYINT UNSIGNED NULL,
+  ast              TINYINT UNSIGNED NULL,
+  threes           TINYINT UNSIGNED NULL,
+  opp_key_def_out  TINYINT(1)    NOT NULL DEFAULT 0,           -- opponent's top defender inactive (manual / injury feed)
+  absences         VARCHAR(255)  NOT NULL DEFAULT '',          -- CSV of active split ids, e.g. "wo-chase,wo-keydef"
+  source           ENUM('mock','sportsdataio','manual') NOT NULL DEFAULT 'sportsdataio',
+  created_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_log_player_date (player_id, game_date),
+  KEY ix_log_player_recent (player_id, game_date),
+  KEY ix_log_defense (sport, season, opponent, position, game_date),
+  KEY ix_log_team_date (sport, team, game_date),
+  CONSTRAINT fk_log_player FOREIGN KEY (player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- team_defense_rankings: long format, one row per team × position × stat × season.
+-- rank_value 1 = allows the fewest (toughest), N = allows the most (softest).
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS team_defense_rankings (
+  id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  sport             ENUM('NFL','NBA') NOT NULL,
+  season            SMALLINT UNSIGNED NOT NULL,
+  team              VARCHAR(4)    NOT NULL,
+  position          VARCHAR(4)    NOT NULL,
+  stat              VARCHAR(16)   NOT NULL,
+  allowed_per_game  DECIMAL(7,2)  NULL,
+  games             SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  rank_value        TINYINT UNSIGNED NOT NULL,
+  updated_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_def (sport, season, team, position, stat),
+  KEY ix_def_lookup (sport, team, position)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- prop_odds_snapshots: every price captured from every book on every sync run.
+-- The API serves the latest row per player × market × book.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS prop_odds_snapshots (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  player_id       VARCHAR(64)   NOT NULL,
+  market          VARCHAR(16)   NOT NULL,
+  book            VARCHAR(16)   NOT NULL,                      -- fanduel, draftkings, betmgm, fanatics, bet365, pinnacle
+  event_id        VARCHAR(64)   NOT NULL,
+  commence_time   DATETIME      NOT NULL,                      -- UTC
+  line            DECIMAL(6,1)  NOT NULL,
+  over_odds       SMALLINT      NOT NULL,                      -- American
+  under_odds      SMALLINT      NOT NULL,
+  captured_at     DATETIME      NOT NULL,                      -- UTC
+  source          VARCHAR(16)   NOT NULL DEFAULT 'oddsapi',    -- oddsapi | propline | mock
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_snapshot (player_id, market, book, event_id, captured_at),
+  KEY ix_snap_latest (player_id, market, book, captured_at),
+  KEY ix_snap_event (event_id),
+  KEY ix_snap_commence (commence_time),
+  CONSTRAINT fk_snap_player FOREIGN KEY (player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- line_movements: consensus line per player × market × event over time (first row = open).
+-- Written once per sync run, only when the consensus line or sharp price changed.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS line_movements (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  player_id       VARCHAR(64)   NOT NULL,
+  market          VARCHAR(16)   NOT NULL,
+  event_id        VARCHAR(64)   NOT NULL,
+  captured_at     DATETIME      NOT NULL,                      -- UTC
+  line            DECIMAL(6,1)  NOT NULL,
+  over_odds       SMALLINT      NOT NULL,
+  under_odds      SMALLINT      NOT NULL,
+  book_count      TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_move (player_id, market, event_id, captured_at),
+  KEY ix_move_series (player_id, market, event_id, captured_at),
+  CONSTRAINT fk_move_player FOREIGN KEY (player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- correlated_pairs: curated same-game stacks (co-hit rates are computed live from the logs).
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS correlated_pairs (
+  id            VARCHAR(64)   NOT NULL,
+  label         VARCHAR(96)   NOT NULL,
+  note          VARCHAR(255)  NOT NULL DEFAULT '',
+  a_player_id   VARCHAR(64)   NOT NULL,
+  a_market      VARCHAR(16)   NOT NULL,
+  a_side        ENUM('over','under') NOT NULL DEFAULT 'over',
+  b_player_id   VARCHAR(64)   NOT NULL,
+  b_market      VARCHAR(16)   NOT NULL,
+  b_side        ENUM('over','under') NOT NULL DEFAULT 'over',
+  is_active     TINYINT(1)    NOT NULL DEFAULT 1,
+  sort_order    SMALLINT      NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY ix_pair_a (a_player_id),
+  KEY ix_pair_b (b_player_id),
+  CONSTRAINT fk_pair_a FOREIGN KEY (a_player_id) REFERENCES players (id) ON DELETE CASCADE,
+  CONSTRAINT fk_pair_b FOREIGN KEY (b_player_id) REFERENCES players (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- sync_runs: audit log for the cron job (also used to show "last updated").
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  started_at    DATETIME      NOT NULL,
+  finished_at   DATETIME      NULL,
+  sport         VARCHAR(8)    NOT NULL,
+  provider      VARCHAR(24)   NOT NULL,                        -- oddsapi | sportsdataio | propline | defense
+  status        ENUM('running','ok','partial','error','skipped') NOT NULL DEFAULT 'running',
+  requests      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  rows_written  INT UNSIGNED  NOT NULL DEFAULT 0,
+  quota_remaining INT NULL,                                    -- The Odds API x-requests-remaining
+  message       TEXT          NULL,
+  PRIMARY KEY (id),
+  KEY ix_sync_recent (provider, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;

@@ -1,0 +1,34 @@
+# PropPulse API — only the public endpoints are reachable over HTTP.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Internal folders and the cron/seed tooling are never served
+  RewriteRule ^(lib|data|database)(/|$) - [F,L]
+</IfModule>
+
+# Secrets / config are never served directly (they are require()'d by the endpoints)
+<FilesMatch "^(config|config\.local)\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<FilesMatch "\.(json|sql|md|log)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+</IfModule>

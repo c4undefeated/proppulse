@@ -1,0 +1,137 @@
+// Shared domain model for PropPulse. The PHP API (/api/*.php) returns exactly these shapes,
+// whether it is serving mock data (USE_MOCK_DATA = true) or rows from MySQL.
+
+export type Sport = 'NFL' | 'NBA';
+
+export type NflStat = 'pass_yds' | 'pass_tds' | 'rush_yds' | 'rec_yds' | 'receptions' | 'tds';
+export type NbaStat = 'pts' | 'reb' | 'ast' | 'threes' | 'pra';
+export type StatKey = NflStat | NbaStat;
+
+export type Side = 'over' | 'under';
+
+export type BookKey = 'fanduel' | 'draftkings' | 'betmgm' | 'fanatics' | 'bet365' | 'pinnacle';
+
+export interface MarketDef {
+  key: StatKey;
+  sport: Sport;
+  label: string; // "Receiving Yards"
+  short: string; // "Rec Yds"
+  step: number; // slider / stepper increment
+}
+
+export interface SplitDef {
+  id: string; // "wo-chase", "wo-keydef"
+  label: string; // "W/O Ja'Marr Chase"
+  kind: 'teammate' | 'defender';
+  /** Player id of the absent teammate when that teammate is tracked in the dataset. */
+  teammateId?: string | null;
+}
+
+export interface NextGame {
+  opponent: string; // team abbreviation
+  home: boolean;
+  startsAt: string; // ISO-8601 with offset
+  label: string; // "THU 7:00 PM"
+}
+
+export interface Player {
+  id: string;
+  sport: Sport;
+  name: string;
+  firstName: string;
+  lastName: string;
+  team: string;
+  teamName: string;
+  position: string;
+  jersey: number;
+  height: string; // 6'4"
+  weight: number; // lbs
+  status: 'Active' | 'Questionable' | 'Doubtful' | 'Out';
+  teamColor: string;
+  teamColorAlt: string;
+  markets: StatKey[];
+  splits: SplitDef[];
+  nextGame: NextGame;
+}
+
+export interface GameLog {
+  id: string;
+  playerId: string;
+  date: string; // YYYY-MM-DD
+  season: number;
+  opponent: string;
+  home: boolean;
+  result: string; // "W 27-20"
+  minutes: number | null; // NBA
+  snaps: number | null; // NFL
+  snapPct: number | null; // NFL
+  stats: Partial<Record<StatKey, number>>;
+  /** Split ids active in this game, e.g. ["wo-chase", "wo-keydef"]. */
+  absences: string[];
+}
+
+export interface BookOdds {
+  book: BookKey;
+  line: number;
+  over: number; // American odds
+  under: number;
+}
+
+export interface LinePoint {
+  t: string; // ISO timestamp
+  line: number;
+  over: number;
+  under: number;
+}
+
+export interface PropLine {
+  id: string;
+  playerId: string;
+  market: StatKey;
+  line: number; // current consensus line
+  openLine: number;
+  books: BookOdds[];
+  movement: LinePoint[];
+  updatedAt: string;
+}
+
+export interface DefenseRanking {
+  sport: Sport;
+  team: string;
+  position: string;
+  /** 1 = stingiest defense vs. this position/stat, N (32 NFL / 30 NBA) = softest. */
+  ranks: Partial<Record<StatKey, number>>;
+}
+
+export interface CorrelationLeg {
+  playerId: string;
+  market: StatKey;
+  side: Side;
+}
+
+export interface CorrelationPair {
+  id: string;
+  label: string; // "QB Passing Yds + WR1 Receiving Yds"
+  note: string;
+  legs: [CorrelationLeg, CorrelationLeg];
+}
+
+export interface Dataset {
+  generatedAt: string;
+  source: 'mock' | 'mysql';
+  players: Player[];
+  logs: GameLog[];
+  props: PropLine[];
+  defense: DefenseRanking[];
+  correlations: CorrelationPair[];
+}
+
+export interface SlipLeg {
+  id: string; // `${playerId}:${market}:${side}`
+  playerId: string;
+  market: StatKey;
+  side: Side;
+  line: number;
+  odds: number;
+  book: BookKey;
+}
