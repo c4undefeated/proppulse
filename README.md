@@ -85,7 +85,7 @@ Every push to `main` deploys to **https://proppulse.nexacloudweb.com**. You can 
 1. Runs `npm ci` and `npm run build` (typecheck + Vite), then lints every PHP file.
 2. Assembles `deploy_bundle/`: the contents of `dist/` at the root, plus `api/`, `database/` and the root `.htaccess`. That `.htaccess` gives React an SPA fallback, passes `/api/*.php` straight to PHP, and blocks `database/` and dotfiles.
 3. Generates `deploy_bundle/api/config.php` from the `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` and `MIGRATE_TOKEN` secrets, with `USE_MOCK_DATA = true` (see `scripts/write-deploy-config.mjs`). Values are escaped, so secrets with quotes or `$` are safe.
-4. Uploads the bundle to `public_html/` over FTPS (`SamKirkland/FTP-Deploy-Action`, using `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`). Only changed files are sent.
+4. Uploads the bundle to `public_html/` over explicit FTPS with `lftp` (`scripts/ftps-deploy.sh`, using `FTP_SERVER`, `FTP_USERNAME` and `FTP_PASSWORD`). It retries and reconnects on dropped data connections and falls back to TLS 1.2 if needed. Upload is one-way: files that exist only on the server, like `api/config.local.php`, are never deleted. Old hashed files in `assets/` from earlier builds also stay until you remove them.
 5. Calls `api/migrate.php?token=…`. This runs `database/schema.sql` non-destructively: it creates missing tables, adds missing columns and keys, and widens ENUMs, but never drops anything. Running it again is a no-op.
 6. Smoke-tests the site, the API and search, and checks that `api/config.php`, `database/schema.sql`, the mock JSON and the FTP state file are **not** downloadable.
 

@@ -1,4 +1,4 @@
-# Build PropPulse, upload it to 20i (StackCP) over FTPS, then create/upgrade the MySQL tables.
+# Build PropPulse, upload it to 20i (StackCP) over FTPS with lftp, then create/upgrade the MySQL tables.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD   20i StackCP → FTP Details
@@ -97,18 +97,20 @@ jobs:
           echo "Bundle contents:"
           (cd deploy_bundle && find . -type f | grep -v '/assets/' | sort)
 
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      # lftp instead of SamKirkland/FTP-Deploy-Action: on 20i that action's client aborted the
+      # whole deploy on the first FTPS data-socket reset ("Client is closed because read
+      # ECONNRESET (data socket)"). lftp reconnects and retries per file and falls back to
+      # TLS 1.2 if needed. Same secrets, explicit FTPS, certificate check off ("security: loose").
+      # Upload-only: nothing that exists only on the server (e.g. api/config.local.php) is deleted.
       - name: Upload to 20i over FTPS
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps
-          security: loose
-          local-dir: ./deploy_bundle/
-          server-dir: ./public_html/
-          # The action only deletes files it uploaded itself, so a hand-made
-          # public_html/api/config.local.php on the server is left alone.
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: scripts/ftps-deploy.sh ./deploy_bundle ./public_html
 
       - name: Create / upgrade MySQL tables
         env:
@@ -131,7 +133,7 @@ jobs:
           curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/" | tee /dev/stderr | grep -q '"ok":true'
           curl --fail --silent --show-error --max-time 30 "$SITE_URL/api/search-players.php?q=judge&limit=1" | grep -q '"ok":true'
           # Secrets and tooling must not be downloadable
-          for path in api/config.php api/config.local.php database/schema.sql api/data/mock-data.json .ftp-deploy-sync-state.json; do
+          for path in api/config.php api/config.local.php database/schema.sql api/data/mock-data.json; do
             code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 "$SITE_URL/$path")
             if [ "$code" = "200" ]; then
               echo "::error::$SITE_URL/$path is publicly readable (HTTP $code)"
