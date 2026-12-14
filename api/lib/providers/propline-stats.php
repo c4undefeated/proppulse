@@ -72,25 +72,40 @@ final class PropLineGameLogs
     /** Dry-run sample for the report: raw stat names seen and the first mapped row. */
     public array $sample = [];
 
-    /** @param array<string, string> $ids cache of PropPulse player id → PropLine player_id (ambiguous names) */
-    public function __construct(private PDO $db, private HttpClient $http, private SyncLogger $log, private array &$ids)
+    public function __construct(private PDO $db, private HttpClient $http, private SyncLogger $log)
     {
     }
 
-    /** @return array{players:int, games:int, failed:int} */
-    public function run(string $sport, bool $dryRun): array
+    /**
+     * Refresh the game logs of up to $max tracked players whose logs are older than
+     * PROPLINE_STATS_HOURS: players with a game in the next 36 hours first, then never-fetched,
+     * then the stalest. One request per player (two for an ambiguous name without a PropLine id).
+     *
+     * @return array{players:int, games:int, failed:int, due:int}
+     */
+    public function run(string $sport, bool $dryRun, int $max): array
     {
         $key = PropLineProvider::SPORTS[$sport] ?? null;
+        $done = ['players' => 0, 'games' => 0, 'failed' => 0, 'due' => 0];
         if ($key === null) {
-            return ['players' => 0, 'games' => 0, 'failed' => 0];
+            return $done;
         }
+        $hours = (int) PROPLINE_STATS_HOURS;
+        $stale = "p.sport = ? AND p.is_tracked = 1 AND (p.logs_synced_at IS NULL OR p.logs_synced_at < UTC_TIMESTAMP() - INTERVAL $hours HOUR)";
+        $count = $this->db->prepare("SELECT COUNT(*) FROM players p WHERE $stale");
+        $count->execute([$sport]);
+        $done['due'] = (int) $count->fetchColumn();
         $players = $this->db->prepare(
-            'SELECT p.id, p.full_name, p.team, p.position,
-                    (SELECT COUNT(*) FROM player_game_logs l WHERE l.player_id = p.id AND l.source = \'propline\') AS n
-               FROM players p WHERE p.sport = ? AND p.is_tracked = 1 ORDER BY p.full_name'
+            "SELECT p.id, p.full_name, p.team, p.position, p.propline_id,
+                    (SELECT COUNT(*) FROM player_game_logs l WHERE l.player_id = p.id AND l.source = 'propline') AS n
+               FROM players p
+              WHERE $stale
+              ORDER BY (p.next_game_at BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 36 HOUR) DESC,
+                       p.logs_synced_at IS NULL DESC, p.logs_synced_at, p.sort_order, p.full_name
+              LIMIT " . max(1, $max)
         );
         $players->execute([$sport]);
-        $done = ['players' => 0, 'games' => 0, 'failed' => 0];
+        $mark = $this->db->prepare('UPDATE players SET logs_synced_at = UTC_TIMESTAMP(), propline_id = COALESCE(propline_id, ?) WHERE id = ?');
         foreach ($players->fetchAll() as $p) {
             if ($this->quotaRemaining !== null && $this->quotaRemaining <= (int) PROPLINE_DAILY_RESERVE) {
                 $this->log->warn("  game logs: stopped ({$this->quotaRemaining} requests left today)");
@@ -112,26 +127,50 @@ final class PropLineGameLogs
                     foreach ($rows as $r) {
                         $this->upsert((string) $p['id'], $sport, $r);
                     }
+                    $plId = is_string($json['player_id'] ?? null) && $json['player_id'] !== '' ? $json['player_id'] : null;
+                    if ($p['team'] === '' && ($rows[0]['team'] ?? '') !== '' && isset(PP_TEAMS[$sport][$rows[0]['team']])) {
+                        // Team unknown from the odds feed: take it from his latest game.
+                        $this->db->prepare("UPDATE players SET team = ?, team_name = ? WHERE id = ? AND team = ''")
+                            ->execute([$rows[0]['team'], PP_TEAMS[$sport][$rows[0]['team']], $p['id']]);
+                    }
+                    $mark->execute([$this->plIdFree($sport, $plId, (string) $p['id']), $p['id']]);
                 }
                 $done['players']++;
                 $done['games'] += count($rows);
             } catch (Throwable $e) {
                 $done['failed']++;
                 $this->log->warn("  game logs: {$p['full_name']} failed: " . $e->getMessage());
+                // A player PropLine does not know (4xx) is not retried every run.
+                if (!$dryRun && preg_match('/^HTTP 4\d\d/', $e->getMessage())) {
+                    $mark->execute([null, $p['id']]);
+                }
             }
         }
         return $done;
+    }
+
+    /** A PropLine id may only be stored on one player per league. */
+    private function plIdFree(string $sport, ?string $plId, string $playerId): ?string
+    {
+        if ($plId === null) {
+            return null;
+        }
+        $q = $this->db->prepare('SELECT id FROM players WHERE sport = ? AND propline_id = ? AND id <> ?');
+        $q->execute([$sport, $plId, $playerId]);
+        return $q->fetchColumn() === false ? $plId : null;
     }
 
     private function games(string $key, string $sport, array $p, int $limit): array
     {
         $base = rtrim((string) PROPLINE_BASE, '/') . "/v1/sports/$key/players/";
         $q = '/games?' . http_build_query(['limit' => $limit]);
-        $who = $this->ids[$p['id']] ?? (string) $p['full_name'];
+        if (!empty($p['propline_id'])) {
+            return $this->get($base . rawurlencode((string) $p['propline_id']) . $q);
+        }
         try {
-            return $this->get($base . rawurlencode($who) . $q);
+            return $this->get($base . rawurlencode((string) $p['full_name']) . $q);
         } catch (RuntimeException $e) {
-            if (isset($this->ids[$p['id']]) || !str_starts_with($e->getMessage(), 'HTTP 409')) {
+            if (!str_starts_with($e->getMessage(), 'HTTP 409')) {
                 throw $e;
             }
         }
@@ -148,7 +187,6 @@ final class PropLineGameLogs
         if ($match === null) {
             throw new RuntimeException("PropLine has several players named {$p['full_name']} and none on {$p['team']}");
         }
-        $this->ids[$p['id']] = $match;
         return $this->get($base . rawurlencode($match) . $q);
     }
 

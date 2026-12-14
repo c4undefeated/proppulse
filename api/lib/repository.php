@@ -305,26 +305,21 @@ final class MysqlRepository implements Repository
         $params = [(int) PROPS_STALE_HOURS];
         $filter = self::where(['p.sport' => $sport, 's.market' => $market, 's.player_id' => $playerId], $params);
         // For each player/market: the soonest event that hasn't gone stale, then the latest
-        // snapshot per book within that event (never mixes two different games).
+        // snapshot per book within that event (never mixes two different games). Window functions
+        // keep this one pass on both MySQL 8 and MariaDB (a nested GROUP BY join was re-evaluated
+        // per player on MariaDB).
         $sql = "
-            SELECT s.player_id, s.market, s.book, s.event_id, s.line, s.over_odds, s.under_odds, s.captured_at
-            FROM prop_odds_snapshots s
-            JOIN (
-                SELECT x.player_id, x.market, x.book, x.event_id, MAX(x.captured_at) AS captured_at
-                FROM prop_odds_snapshots x
-                JOIN (
-                    SELECT player_id, market, MIN(commence_time) AS commence_time
-                    FROM prop_odds_snapshots
-                    WHERE commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR
-                    GROUP BY player_id, market
-                ) ev ON ev.player_id = x.player_id AND ev.market = x.market AND ev.commence_time = x.commence_time
-                GROUP BY x.player_id, x.market, x.book, x.event_id
-            ) latest
-              ON latest.player_id = s.player_id AND latest.market = s.market AND latest.book = s.book
-             AND latest.event_id = s.event_id AND latest.captured_at = s.captured_at
-            JOIN players p ON p.id = s.player_id AND p.is_tracked = 1
-            WHERE 1 = 1 $filter
-            ORDER BY s.player_id, s.market, s.book";
+            SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at
+            FROM (
+                SELECT s.player_id, s.market, s.book, s.event_id, s.line, s.over_odds, s.under_odds, s.captured_at, s.commence_time,
+                       MIN(s.commence_time) OVER (PARTITION BY s.player_id, s.market) AS first_commence,
+                       ROW_NUMBER() OVER (PARTITION BY s.player_id, s.market, s.book, s.event_id ORDER BY s.captured_at DESC) AS rn
+                FROM prop_odds_snapshots s
+                JOIN players p ON p.id = s.player_id AND p.is_tracked = 1
+                WHERE s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR $filter
+            ) t
+            WHERE rn = 1 AND commence_time = first_commence
+            ORDER BY player_id, market, book";
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
 
@@ -343,21 +338,30 @@ final class MysqlRepository implements Repository
             ];
         }
 
-        $moveStmt = $this->db->prepare(
-            'SELECT captured_at, line, over_odds, under_odds FROM line_movements
-             WHERE player_id = ? AND market = ? AND event_id = ? ORDER BY captured_at'
-        );
+        // Line history for every listed prop in one query (the events are few; filter in PHP).
+        $moves = [];
+        $events = array_values(array_unique(array_column($grouped, 'eventId')));
+        foreach (array_chunk($events, 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $moveStmt = $this->db->prepare(
+                "SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds FROM line_movements
+                 WHERE event_id IN ($in) ORDER BY captured_at"
+            );
+            $moveStmt->execute($chunk);
+            foreach ($moveStmt->fetchAll() as $m) {
+                $moves[$m['player_id'] . ':' . $m['market'] . ':' . $m['event_id']][] = $m;
+            }
+        }
 
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
-            $moveStmt->execute([$g['playerId'], $g['market'], $g['eventId']]);
             $movement = array_map(fn ($m) => [
                 't' => self::isoUtc($m['captured_at']),
                 'line' => (float) $m['line'],
                 'over' => (int) $m['over_odds'],
                 'under' => (int) $m['under_odds'],
-            ], $moveStmt->fetchAll());
+            ], $moves[$key . ':' . $g['eventId']] ?? []);
             $out[] = [
                 'id' => $key,
                 'playerId' => $g['playerId'],
