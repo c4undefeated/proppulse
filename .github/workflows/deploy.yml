@@ -95,7 +95,7 @@ jobs:
           DB_PASS: ${{ secrets.DB_PASS }}
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
-          USE_MOCK_DATA: 'true'
+          USE_MOCK_DATA: 'false'   # live: PropLine data from MySQL (go-live check passed 2026-12-14)
         run: |
           node scripts/write-deploy-config.mjs deploy_bundle/api/config.php
           php -l deploy_bundle/api/config.php
