@@ -16,6 +16,9 @@
  *                         Runs --roster first. A league with no upcoming events is re-polled at most every
  *                         PROPLINE_IDLE_MINUTES (unless --sport names it); polling stops when PropLine reports
  *                         PROPLINE_DAILY_RESERVE or fewer requests left today.
+ *                         Also refreshes the tracked players' game logs from PropLine (free box scores, one
+ *                         request per player) when they are older than PROPLINE_STATS_HOURS.
+ *   --gamelogs            PropLine game logs only, refreshed now regardless of PROPLINE_STATS_HOURS
  *   --roster              add / flag the tracked players from database/tracked-players.json
  *   (no task flags = run every task that has credentials configured)
  *   --weeks=N             NFL: re-pull the last N completed weeks (default 1)
@@ -41,7 +44,7 @@ if (!pp_is_cli()) {
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');
     $opts = ['sport' => $_GET['sport'] ?? 'all'];
-    foreach (['odds', 'stats', 'defense', 'propline', 'roster', 'dry-run', 'quiet'] as $flag) {
+    foreach (['odds', 'stats', 'defense', 'propline', 'gamelogs', 'roster', 'dry-run', 'quiet'] as $flag) {
         if (isset($_GET[$flag])) {
             $opts[$flag] = false;
         }
@@ -50,7 +53,7 @@ if (!pp_is_cli()) {
         $opts['weeks'] = $_GET['weeks'];
     }
 } else {
-    $opts = getopt('', ['sport::', 'odds', 'stats', 'defense', 'propline', 'roster', 'dry-run', 'quiet', 'weeks::', 'help']) ?: [];
+    $opts = getopt('', ['sport::', 'odds', 'stats', 'defense', 'propline', 'gamelogs', 'roster', 'dry-run', 'quiet', 'weeks::', 'help']) ?: [];
     if (isset($opts['help'])) {
         echo preg_replace('/^ \* ?/m', '', explode('*/', explode('/**', (string) file_get_contents(__FILE__), 2)[1], 2)[0]);
         exit(0);
@@ -64,7 +67,7 @@ if (array_diff($sports, PP_SPORTS)) {
     fwrite(STDERR, 'Invalid --sport. Use all, ' . implode(', ', PP_SPORTS) . ".\n");
     exit(2);
 }
-$explicit = array_intersect(['odds', 'stats', 'defense', 'propline', 'roster'], array_keys($opts));
+$explicit = array_intersect(['odds', 'stats', 'defense', 'propline', 'gamelogs', 'roster'], array_keys($opts));
 $want = fn (string $task) => !$explicit || in_array($task, $explicit, true);
 $dryRun = isset($opts['dry-run']);
 $weeks = max(1, min(4, (int) ($opts['weeks'] ?? 1)));
@@ -94,7 +97,7 @@ $log->info('PropPulse sync · ' . (realpath(__FILE__) ?: __FILE__) . ' · PHP ' 
 
 // ------------------------------------------------------------ tracked roster (once per run)
 // PropLine prices are matched to tracked players by name, so make sure the roster exists first.
-if ($want('roster') || $want('propline')) {
+if ($want('roster') || $want('propline') || $want('gamelogs')) {
     try {
         (new RosterSync($db, $log))->run($dryRun);
     } catch (Throwable $e) {
@@ -207,6 +210,56 @@ foreach ($sports as $sport) {
             }
             $dryRun || @file_put_contents($plStateFile, json_encode($plState));
         }
+    }
+
+    // ------------------------------------------------------------ PropLine game logs (real box scores)
+    $logsForced = in_array('gamelogs', $explicit, true);
+    if ($want('propline') || $logsForced) {
+        $provider ??= new PropLineProvider($http, $log);
+        $reason = $provider->notReadyReason();
+        $last = (int) ($plState['logsAt'][$sport] ?? 0);
+        $remaining = $plState['remaining'] ?? null;
+        $remainingDay = $plState['remainingDay'] ?? null;
+        if ($reason !== null) {
+            $log->info("  game logs: skipped ($reason)");
+        } elseif ($remaining !== null && $remainingDay === gmdate('Y-m-d') && $remaining <= (int) PROPLINE_DAILY_RESERVE) {
+            $log->warn("  game logs: skipped (only $remaining PropLine requests left today)");
+        } elseif (!$logsForced && !$dryRun && time() - $last < (int) PROPLINE_STATS_HOURS * 3600) {
+            $log->info('  game logs: up to date (refreshed ' . gmdate('H:i', $last) . ' UTC; every ' . PROPLINE_STATS_HOURS . ' h)');
+        } else {
+            $run = new SyncRun($db, $sport, 'propline-logs', $dryRun);
+            $before = $http->requests;
+            $ids = $plState['ids'] ?? [];
+            try {
+                $gl = new PropLineGameLogs($db, $http, $log, $ids);
+                $res = $gl->run($sport, $dryRun);
+                $log->info("  game logs: {$res['games']} final games for {$res['players']} tracked players"
+                    . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($dryRun ? ' (dry run: nothing written)' : ''));
+                if ($dryRun && $gl->sample) {
+                    $log->info('    sample ' . $gl->sample['player'] . ' · stat types: ' . implode(', ', $gl->sample['stat_types']));
+                    $log->info('    first row: ' . json_encode(array_filter((array) $gl->sample['first_row'], fn ($v) => $v !== null && $v !== '')));
+                }
+                $status = $res['failed'] && !$res['players'] ? 'error' : 'ok';
+                $run->finish($status, $http->requests - $before, $res['games'], $res['failed'] ? "{$res['failed']} player(s) failed" : null, $gl->quotaRemaining);
+                if (!$dryRun && $res['players']) {
+                    $plState['logsAt'][$sport] = time();
+                }
+                if ($res['failed'] && !$res['players']) {
+                    $exit = 1;
+                }
+            } catch (Throwable $e) {
+                $log->warn('  game logs failed: ' . $e->getMessage());
+                $run->finish('error', $http->requests - $before, 0, $e->getMessage());
+                $exit = 1;
+            }
+            $plState['ids'] = $ids;
+            if (isset($gl) && $gl->quotaRemaining !== null) {
+                $plState['remaining'] = $gl->quotaRemaining;
+                $plState['remainingDay'] = gmdate('Y-m-d');
+            }
+            $dryRun || @file_put_contents($plStateFile, json_encode($plState));
+        }
+        unset($gl);
     }
 }
 

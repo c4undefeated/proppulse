@@ -1,0 +1,7 @@
+{
+  "player_id": "nfl:4362628",
+  "games": [
+    {"event_id": "81001", "commence_time": "2026-12-08T01:20:00Z", "status": "final", "home_team": "Cincinnati Bengals", "away_team": "Pittsburgh Steelers", "home_score": 24, "away_score": 24, "team_abbr": "CIN", "opponent_abbr": "PIT", "is_home": true, "season": "2026", "season_type": "regular",
+     "stats": {"receiving_yards": 112, "receptions": 8, "receiving_tds": 1, "rushing_yards": 6, "rushing_tds": 1}}
+  ]
+}

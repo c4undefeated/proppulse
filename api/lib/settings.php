@@ -79,6 +79,7 @@ $__defaults = [
     'PROPLINE_API_KEY' => '',
     'PROPLINE_BASE' => 'https://api.prop-line.com',
     'PROPLINE_IDLE_MINUTES' => 120,   // a league with no upcoming events is re-polled at most this often
+    'PROPLINE_STATS_HOURS' => 12,     // refresh each league's tracked-player game logs at most this often
     'PROPLINE_DAILY_RESERVE' => 50,   // stop polling when PropLine reports this few requests left today
 
     // ---------------------------------------------------------------- analytics

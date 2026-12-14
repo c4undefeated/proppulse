@@ -52,5 +52,20 @@ try {
     $check('unexpected shape throws', str_contains($e->getMessage(), 'unexpected'));
 }
 
+// ---------------------------------------------------------------- game logs (/players/{name}/games)
+$g = fn (string $f) => json_decode((string) file_get_contents(__DIR__ . "/fixtures/propline/$f"), true, 512, JSON_THROW_ON_ERROR);
+$nba = PropLineGameLogs::parse('NBA', $g('games-nba.json'), 'SF');
+$check('logs: only final non-preseason games', count($nba) === 2);
+$check('logs: NBA stats mapped', ($nba[0]['pts'] ?? null) === 27 && $nba[0]['reb'] === 8 && $nba[0]['ast'] === 9 && $nba[0]['threes'] === 2 && $nba[0]['minutes'] === 35.4);
+$check('logs: date in US Eastern, season start year, home win', $nba[0]['game_date'] === '2026-12-12' && $nba[0]['season'] === 2026 && $nba[0]['is_home'] === 1 && $nba[0]['result'] === 'W 118-112' && $nba[0]['opponent'] === 'PHX');
+$check('logs: missing stat is NULL, not 0', $nba[1]['ast'] === null && $nba[1]['threes'] === null && $nba[1]['result'] === 'L 109-121');
+$nhl = PropLineGameLogs::parse('NHL', $g('games-nhl.json'), 'C');
+$check('logs: NHL assists = points - goals; goals column left for EPL', $nhl[0]['points'] === 3 && $nhl[0]['nhl_ast'] === 2 && $nhl[0]['sog'] === 5 && $nhl[0]['goals'] === null);
+$nfl = PropLineGameLogs::parse('NFL', $g('games-nfl.json'), 'WR');
+$check('logs: NFL TDs = rushing + receiving; tie result', $nfl[0]['tds'] === 2 && $nfl[0]['rec_yds'] === 112 && $nfl[0]['result'] === 'T 24-24' && $nfl[0]['game_date'] === '2026-12-07');
+$threw = false;
+try { PropLineGameLogs::parse('NBA', ['data' => []], 'SF'); } catch (RuntimeException $e) { $threw = true; }
+$check('logs: unknown response shape throws', $threw);
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);
