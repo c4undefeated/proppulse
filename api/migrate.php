@@ -8,7 +8,7 @@
  *
  * 200 → {"status":"ok","message":"Database schema synced successfully","created":[…],"changes":[…]}
  * 403 → {"status":"error","message":"Unauthorized"}     (bad / missing token, or MIGRATE_TOKEN unset)
- * 500 → {"status":"error","message":"<PDO / schema error>"}
+ * 500 → {"status":"error","message":"<PDO / schema error>","stage":"connect|lock|schema","hint":"<what to fix>"}
  */
 declare(strict_types=1);
 
@@ -52,22 +52,67 @@ if ($schemaFile === null) {
 }
 
 @set_time_limit(120);
+
+/** Plain-English next step for the database errors people actually hit on shared hosting. */
+$hintFor = static function (Throwable $e, string $stage): string {
+    $msg = $e->getMessage();
+    $code = $e instanceof PDOException && isset($e->errorInfo[1]) ? (int) $e->errorInfo[1] : 0;
+    if ($code === 0 && preg_match('/\[(\d{4})\]/', $msg, $m)) {
+        $code = (int) $m[1];
+    }
+    if (stripos($msg, 'could not find driver') !== false) {
+        return 'PHP has no pdo_mysql extension. In StackCP → PHP Version/Extensions, enable pdo_mysql.';
+    }
+    switch ($code) {
+        case 2002: // socket / connection refused / unknown host
+        case 2005:
+        case 2006:
+            return 'Cannot reach the MySQL server at DB_HOST. Set the DB_HOST secret to the exact host shown in '
+                . 'StackCP → Manage Hosting → MySQL Databases (it looks like sdb-NN.hosting.stackcp.net or '
+                . 'mdb-NN.cwp.stackcp.net), not "localhost" or the website domain.';
+        case 1045:
+            return 'MySQL rejected DB_USER / DB_PASS. Re-copy the user name and password from StackCP → MySQL '
+                . 'Databases into the DB_USER and DB_PASS secrets. Reset the password there if unsure.';
+        case 1044:
+            return 'DB_USER cannot open DB_NAME: either the database name is misspelled (copy the exact name from '
+                . 'StackCP → MySQL Databases; 20i names look like "proppulse-1a2b3c") or the user is not added to '
+                . 'that database (add it there with all privileges).';
+        case 1049:
+            return 'Database DB_NAME does not exist. Copy the exact database name from StackCP → MySQL Databases '
+                . '(20i names look like "proppulse-1a2b3c") into the DB_NAME secret.';
+        case 1142:
+        case 1227:
+            return 'The DB_USER lacks a privilege the schema needs (CREATE/ALTER/INDEX/REFERENCES). Grant it all '
+                . 'privileges on DB_NAME in StackCP → MySQL Databases.';
+    }
+    return $stage === 'connect'
+        ? 'Check the DB_HOST, DB_NAME, DB_USER and DB_PASS secrets against StackCP → MySQL Databases.'
+        : 'The database connection works; applying database/schema.sql failed. The message above names the statement.';
+};
+
 $pdo = null;
 $lockHeld = false;
+$stage = 'connect';
 try {
+    if (!extension_loaded('pdo_mysql')) {
+        throw new RuntimeException('could not find driver (pdo_mysql is not loaded)');
+    }
     $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', DB_HOST, (int) DB_PORT, DB_NAME);
     $pdo = new PDO($dsn, DB_USER, DB_PASS, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_TIMEOUT => 15,
     ]);
 
     // One migration at a time (e.g. two deploys racing).
+    $stage = 'lock';
     $lockHeld = (int) $pdo->query("SELECT GET_LOCK('proppulse_migrate', 30)")->fetchColumn() === 1;
     if (!$lockHeld) {
         throw new RuntimeException('Another migration is running; try again shortly');
     }
 
+    $stage = 'schema';
     $report = pp_schema_sync($pdo, (string) file_get_contents($schemaFile));
     $status = 200;
     $body = [
@@ -79,7 +124,13 @@ try {
     ];
 } catch (Throwable $e) {
     $status = 500;
-    $body = ['status' => 'error', 'message' => $e->getMessage()];
+    $body = [
+        'status' => 'error',
+        'message' => $e->getMessage(),
+        'stage' => $stage,
+        'hint' => $hintFor($e, $stage),
+        'php' => PHP_VERSION,
+    ];
 } finally {
     if ($lockHeld && $pdo !== null) {
         try {
