@@ -186,12 +186,31 @@ final class PropLineProvider implements OddsProvider
                             'line' => $pair['line'],
                             'over' => $pair['over'],
                             'under' => $pair['under'],
+                            'plId' => $pair['plId'],      // PropLine's stable player id, e.g. "nba:1641709" (may be null)
+                            'plTeam' => self::eventTeam($sport, $pair['plTeam'], $ev),  // full team name when known
                         ];
                     }
                 }
             }
         }
         return $quotes;
+    }
+
+    /**
+     * PropLine sometimes names a player's team by city only ("Colorado" for the Colorado Avalanche,
+     * seen on NHL props). Resolve it against the two teams of the event.
+     */
+    private static function eventTeam(string $sport, ?string $team, array $ev): ?string
+    {
+        if ($team === null || pp_team_abbr($sport, $team) !== null) {
+            return $team;
+        }
+        foreach ([$ev['home_team'] ?? null, $ev['away_team'] ?? null] as $full) {
+            if (is_string($full) && (strcasecmp($full, $team) === 0 || stripos($full, $team . ' ') === 0)) {
+                return $full;
+            }
+        }
+        return $team;
     }
 
     public function upcomingEvents(): array
@@ -244,13 +263,14 @@ final class PropLineProvider implements OddsProvider
      * One main over/under pair per player for one book + market.
      *
      * @param array<int, mixed> $outcomes
-     * @return array<string, array{line:float, over:int, under:int}>
+     * @return array<string, array{line:float, over:int, under:int, plId:?string, plTeam:?string}>
      */
     private static function pairs(string $market, array $outcomes): array
     {
         $yesNo = in_array($market, self::YES_NO_MARKETS, true);
         /** @var array<string, array<string, array{over?:int, under?:int}>> $byPlayer player → point → sides */
         $byPlayer = [];
+        $meta = [];
         foreach ($outcomes as $o) {
             if (!is_array($o) || !empty($o['suspended_at']) || !is_numeric($o['price'] ?? null)) {
                 continue;
@@ -288,6 +308,12 @@ final class PropLineProvider implements OddsProvider
                 continue;
             }
             $byPlayer[$player][$pointKey][$side] = $price;
+            if (is_string($o['player_id'] ?? null) && $o['player_id'] !== '') {
+                $meta[$player]['plId'] ??= $o['player_id'];
+            }
+            if (is_string($o['player_team'] ?? null) && $o['player_team'] !== '') {
+                $meta[$player]['plTeam'] ??= $o['player_team'];
+            }
         }
 
         $out = [];
@@ -310,7 +336,7 @@ final class PropLineProvider implements OddsProvider
             }
             if ($best !== null) {
                 unset($best['gap']);
-                $out[$player] = $best;
+                $out[$player] = $best + ['plId' => $meta[$player]['plId'] ?? null, 'plTeam' => $meta[$player]['plTeam'] ?? null];
             }
         }
         return $out;

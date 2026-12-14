@@ -79,7 +79,11 @@ $__defaults = [
     'PROPLINE_API_KEY' => '',
     'PROPLINE_BASE' => 'https://api.prop-line.com',
     'PROPLINE_IDLE_MINUTES' => 120,   // a league with no upcoming events is re-polled at most this often
-    'PROPLINE_STATS_HOURS' => 12,     // refresh each league's tracked-player game logs at most this often
+    'PROPLINE_STATS_HOURS' => 12,     // refresh each player's game logs at most this often
+    'PROPLINE_LOGS_PER_RUN' => 40,    // game-log requests per league per sync run (first backfill spreads over runs)
+    'PROPLINE_AUTO_TRACK' => true,    // add every player PropLine prices (not only database/tracked-players.json)
+    'PROPLINE_AUTO_DAYS' => 3,        // an auto-added player stays listed this many days after his last priced game
+    'PROPLINE_LINEUP_HOURS' => 6,     // refresh positions from PropLine lineups (NBA, NFL, NHL) at most this often
     'PROPLINE_DAILY_RESERVE' => 50,   // stop polling when PropLine reports this few requests left today
 
     // ---------------------------------------------------------------- analytics

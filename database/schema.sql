@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS players (
   sort_order        SMALLINT      NOT NULL DEFAULT 100,
   sdio_player_id    INT UNSIGNED  NULL,                         -- SportsDataIO PlayerID
   odds_api_name     VARCHAR(96)   NULL,                         -- name as quoted in The Odds API outcome.description
+  propline_id       VARCHAR(32)   NULL,                         -- PropLine's stable player id, e.g. "nba:1641709"
+  auto_tracked      TINYINT(1)    NOT NULL DEFAULT 0,           -- 1 = added automatically because PropLine priced him
+  logs_synced_at    DATETIME      NULL,                         -- UTC, last PropLine game-log refresh
   next_opponent     VARCHAR(4)    NULL,
   next_home         TINYINT(1)    NULL,
   next_game_at      DATETIME      NULL,                         -- UTC
@@ -55,6 +58,7 @@ CREATE TABLE IF NOT EXISTS players (
   updated_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_players_sdio (sport, sdio_player_id),
+  UNIQUE KEY uq_players_propline (sport, propline_id),
   KEY ix_players_tracked (is_tracked, sport),
   KEY ix_players_team (sport, team),
   KEY ix_players_odds_name (sport, odds_api_name),

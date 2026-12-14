@@ -77,7 +77,17 @@ The PropLine check workflow (`.github/workflows/propline-check.yml`, report post
 
 ### Tracked players
 
-Prices are only stored for tracked players. `database/tracked-players.json` lists the 27 players PropPulse tracks (identity only: name, league, team, position, colours, markets). `sync-props.php --roster`, which also runs automatically before `--propline`, adds any that are missing from `players` with `is_tracked = 1`. A player already stored under another id (for example by the SportsDataIO sync) keeps that id and is only flagged as tracked. Nobody is ever untracked, and no stats or bios are written. To track more players, add them to the JSON file.
+Prices are only stored for tracked players. `database/tracked-players.json` lists 27 hand-picked players with full profiles (identity only: name, league, team, position, colours, markets). `sync-props.php --roster`, which also runs automatically before `--propline`, adds any that are missing from `players` with `is_tracked = 1`. A player already stored under another id (for example by the SportsDataIO sync) keeps that id and is only flagged as tracked. Nobody on this hand-picked list is ever untracked, and no stats or bios are written.
+
+**Every other priced player is added automatically** (`PROPLINE_AUTO_TRACK`, `api/lib/providers/propline-players.php`):
+
+* **Identity:** each PropLine outcome carries `player_id` (e.g. `nba:1641709`) and `player_team`. Quotes are matched by PropLine id first, then by name, but only when the team agrees, so two players who share a name are never merged.
+* **What's stored for a new player:** `auto_tracked = 1`, `propline_id`, the team (a city-only `player_team`, as seen on NHL props, is resolved against the event's two teams), colours copied from a hand-picked player on the same team, and the markets he's priced on.
+* **Positions:**
+  * NBA, NFL and NHL: from `GET /v1/sports/{sport}/lineups`, one request per league every `PROPLINE_LINEUP_HOURS` (6). Lineups only list today's and tomorrow's games.
+  * MLB: a player priced on pitcher markets is stored as `SP`.
+  * Anything else stays empty, and the matchup factor is then neutral.
+* **Leaving the list:** an auto-added player with no priced game in `PROPLINE_AUTO_DAYS` (3) is unlisted (`is_tracked = 0`). His rows stay, and he returns when he's priced again.
 
 Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka Dončić", "Amon-Ra St. Brown" = "Amon Ra St Brown"). If a book spells a player differently, set `players.odds_api_name` to the spelling PropLine uses.
 
@@ -106,8 +116,11 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
 
 `--propline` also refreshes the tracked players' game logs from PropLine's free player game log, `GET /v1/sports/{sport_key}/players/{name}/games` (`api/lib/providers/propline-stats.php`).
 
-* **Cost:** one request per tracked player, at most every `PROPLINE_STATS_HOURS` (12) per league. That's about 54 requests a day for 27 players.
-* **Backfill:** the first import pulls the last 50 games per player; later runs pull 10.
+* **Cost:** one request per listed player, each refreshed at most every `PROPLINE_STATS_HOURS` (12), tracked per player in `players.logs_synced_at`.
+* **Batching:** at most `PROPLINE_LOGS_PER_RUN` (40) players per league per cron run (10 when the sync is triggered over HTTP). Players with a game in the next 36 hours go first, then those never fetched, then the stalest.
+* **Daily volume:** with about 900 priced players this is roughly 1,800 requests a day, plus about 400 for odds. That needs PropLine's Hobby plan (5,000 a day). On the free plan (1,000 a day), set `PROPLINE_AUTO_TRACK = false`.
+* **Backfill:** the first import pulls the last 50 games per player and spreads over the first few hours of cron runs. Later runs pull 10.
+* **Unknown team:** a player whose team is unknown takes it from his latest game.
 * **Which games:** only `final` games are stored, and preseason and All-Star games are skipped.
 * **Missing stats:** a stat the box score doesn't carry is stored as NULL, never 0.
 * **Shared names:** a name shared by two players (PropLine answers 409) is resolved with `/players?search=` to the player on the tracked team, and the id is cached.
@@ -123,7 +136,7 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
   | UFC | `significant_strikes`, `takedowns` |
 
 * **Coverage:** PropLine's box-score archive starts in April 2026. NBA, NHL and NFL logs start at their 2026-27 openers.
-* **Forcing a refresh:** `--gamelogs` refreshes now, and adding `--dry-run` prints the stat names PropLine actually returned plus the first mapped row.
+* **Running it alone:** `--gamelogs` runs only positions and game logs. With `--dry-run` it fetches 3 players, writes nothing, and prints the stat names PropLine actually returned plus the first mapped row.
 
 If The Odds API is also configured, run only one of the two odds tasks (`--odds` or `--propline`): their event ids differ, so running both would split line history for the same game.
 

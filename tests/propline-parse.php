@@ -52,6 +52,23 @@ try {
     $check('unexpected shape throws', str_contains($e->getMessage(), 'unexpected'));
 }
 
+// ---------------------------------------------------------------- player id + team (auto-tracking)
+$ev = [[
+    'id' => '9001', 'commence_time' => '2026-12-15T00:00:00Z', 'home_team' => 'Colorado Avalanche', 'away_team' => 'Utah Mammoth',
+    'bookmakers' => [['key' => 'fanduel', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
+        ['name' => 'Over', 'description' => 'Cale Makar', 'price' => -120, 'point' => 2.5, 'player_id' => 'nhl:8480069', 'player_team' => 'Colorado'],
+        ['name' => 'Under', 'description' => 'Cale Makar', 'price' => -110, 'point' => 2.5, 'player_id' => 'nhl:8480069', 'player_team' => 'Colorado'],
+        ['name' => 'Over', 'description' => 'Clayton Keller', 'price' => 100, 'point' => 3.5, 'player_id' => null, 'player_team' => null],
+        ['name' => 'Under', 'description' => 'Clayton Keller', 'price' => -130, 'point' => 3.5],
+    ]]]]],
+]];
+$q2 = PropLineProvider::parse('NHL', $ev);
+$makar = array_values(array_filter($q2, fn ($r) => $r['player'] === 'Cale Makar'))[0] ?? [];
+$keller = array_values(array_filter($q2, fn ($r) => $r['player'] === 'Clayton Keller'))[0] ?? [];
+$check('player id carried from the outcome', ($makar['plId'] ?? null) === 'nhl:8480069');
+$check('city-only team resolved against the event', ($makar['plTeam'] ?? null) === 'Colorado Avalanche' && pp_team_abbr('NHL', $makar['plTeam']) === 'COL');
+$check('missing id / team stay null', array_key_exists('plId', $keller) && $keller['plId'] === null && $keller['plTeam'] === null);
+
 // ---------------------------------------------------------------- game logs (/players/{name}/games)
 $g = fn (string $f) => json_decode((string) file_get_contents(__DIR__ . "/fixtures/propline/$f"), true, 512, JSON_THROW_ON_ERROR);
 $nba = PropLineGameLogs::parse('NBA', $g('games-nba.json'), 'SF');

@@ -12,6 +12,7 @@ require_once __DIR__ . '/teams.php';
 require_once __DIR__ . '/providers/provider.php';
 require_once __DIR__ . '/providers/propline.php';
 require_once __DIR__ . '/providers/propline-stats.php';
+require_once __DIR__ . '/providers/propline-players.php';
 
 final class SyncLogger
 {
@@ -169,7 +170,8 @@ final class OddsWriter
         $series = [];
         $unmatched = [];
         foreach ($rows as $r) {
-            $pid = $this->nameIndex[pp_normalize_name($r['player'])] ?? null;
+            // Rows resolved by PropLinePlayers carry playerId (null = deliberately not matched).
+            $pid = array_key_exists('playerId', $r) ? $r['playerId'] : ($this->nameIndex[pp_normalize_name($r['player'])] ?? null);
             if ($pid === null) {
                 $unmatched[$r['player']] = true;
                 continue;
@@ -571,6 +573,13 @@ final class ProviderOddsSync
             fn (array $q) => in_array($q['market'], $valid, true) && isset(OddsApiSync::BOOKS[$q['book']])
         ));
         $writer = new OddsWriter($this->db, $sport, $this->log);
+        $players = $this->provider->key() === 'propline' ? new PropLinePlayers($this->db, $this->log) : null;
+        if ($dryRun && $players !== null && PROPLINE_AUTO_TRACK) {
+            $known = $players->resolve($sport, $rows, false)['rows'];
+            $new = array_unique(array_column(array_filter($known, fn ($r) => $r['playerId'] === null), 'player'));
+            $this->log->info('  dry run: ' . count($new) . ' players PropLine prices would be added automatically'
+                . ($new ? ' (e.g. ' . implode(', ', array_slice($new, 0, 5)) . ')' : ''));
+        }
         if ($dryRun) {
             $players = array_unique(array_column($rows, 'player'));
             $roster = RosterSync::names($sport);
@@ -578,7 +587,7 @@ final class ProviderOddsSync
             $missing = array_diff($roster, array_map(fn ($n) => $roster[pp_normalize_name($n)] ?? '', $matched));
             $this->log->info('  dry run: ' . count($rows) . ' quotes for ' . count($players) . ' players · '
                 . count($matched) . ' tracked players priced' . ($matched ? ' (' . implode(', ', $matched) . ')' : '')
-                . ' · ' . (count($players) - count($matched)) . ' untracked players would be skipped');
+                . ' · ' . (count($players) - count($matched)) . ' others' . (PROPLINE_AUTO_TRACK ? ' (added automatically on a real run)' : ' would be skipped'));
             if ($missing) {
                 $this->log->info('  tracked players with no price in this feed: ' . implode(', ', $missing));
             }
@@ -587,7 +596,17 @@ final class ProviderOddsSync
             }
             return 0;
         }
+        if ($players !== null) {
+            $res = $players->resolve($sport, $rows, true);
+            $rows = $res['rows'];
+            if ($res['added']) {
+                $this->log->info("  added {$res['added']} players PropLine prices");
+            }
+        }
         $written = $writer->write($rows, $this->provider->key(), gmdate('Y-m-d H:i:s'));
+        if ($players !== null && ($gone = $players->expire($sport))) {
+            $this->log->info("  unlisted $gone auto-added players with no priced game in " . PROPLINE_AUTO_DAYS . ' days');
+        }
         $events = $this->provider->upcomingEvents();
         if ($events) {
             $this->log->info('  next games updated for ' . pp_update_next_games($this->db, $sport, $events) . ' tracked players');

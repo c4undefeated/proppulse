@@ -47,7 +47,8 @@ if ($missingTables) {
 $staleHours = (int) PROPS_STALE_HOURS;
 $leagues = [];
 foreach (PP_SPORTS as $sport) {
-    $tracked = $all('SELECT id, full_name FROM players WHERE sport = ? AND is_tracked = 1 ORDER BY sort_order, last_name', [$sport]);
+    $tracked = $all('SELECT id, full_name, auto_tracked FROM players WHERE sport = ? AND is_tracked = 1 ORDER BY sort_order, last_name', [$sport]);
+    $curated = array_values(array_filter($tracked, fn ($r) => (int) $r['auto_tracked'] === 0));
     $priced = $all(
         "SELECT DISTINCT s.player_id FROM prop_odds_snapshots s JOIN players p ON p.id = s.player_id
          WHERE p.sport = ? AND p.is_tracked = 1 AND s.source <> 'mock' AND s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR",
@@ -57,8 +58,11 @@ foreach (PP_SPORTS as $sport) {
     $leagues[$sport] = [
         'tracked' => count($tracked),
         'priced' => count($pricedIds),
-        'pricedPlayers' => array_values(array_map(fn ($r) => $r['full_name'], array_filter($tracked, fn ($r) => in_array($r['id'], $pricedIds, true)))),
-        'unpricedPlayers' => array_values(array_map(fn ($r) => $r['full_name'], array_filter($tracked, fn ($r) => !in_array($r['id'], $pricedIds, true)))),
+        'autoAdded' => count($tracked) - count($curated),
+        // Names only for the hand-picked roster; auto-added players are counted above.
+        'pricedPlayers' => array_values(array_map(fn ($r) => $r['full_name'], array_filter($curated, fn ($r) => in_array($r['id'], $pricedIds, true)))),
+        'unpricedPlayers' => array_values(array_map(fn ($r) => $r['full_name'], array_filter($curated, fn ($r) => !in_array($r['id'], $pricedIds, true)))),
+        'playersWithLogs' => (int) $one("SELECT COUNT(DISTINCT l.player_id) FROM player_game_logs l JOIN players p ON p.id = l.player_id WHERE p.sport = ? AND p.is_tracked = 1 AND l.source <> 'mock'", [$sport]),
         'liveProps' => (int) $one(
             "SELECT COUNT(DISTINCT s.player_id, s.market) FROM prop_odds_snapshots s JOIN players p ON p.id = s.player_id
              WHERE p.sport = ? AND p.is_tracked = 1 AND s.source <> 'mock' AND s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR",
