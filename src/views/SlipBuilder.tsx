@@ -29,6 +29,7 @@ import { DemoTag, FreshBadge } from '../components/ui/Freshness';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PlayerAvatar } from '../components/ui/PlayerAvatar';
 import { LiveLegStatus } from '../components/LiveLegStatus';
+import { InjuryWarning } from '../components/InjuryTag';
 import { useLive } from '../context/LiveContext';
 import { BookDot } from '../components/ui/BookBadge';
 
@@ -381,6 +382,7 @@ export function SlipBuilder() {
                           : `${leg.book ? BOOKS[leg.book].name : 'The book'} no longer lists this prop in the current data.`}
                       </p>
                     )}
+                    <InjuryWarning player={player} className="mt-2" />
                     <LiveLegStatus leg={leg} startsAt={leg.startsAt ?? (player.nextGame.startsAt || null)} className="mt-3" />
                   </li>
                 );

@@ -182,5 +182,37 @@ $check('scores: a postponed game is closed', $fg['closed'] === ['53212']);
 $check('scores: games we are not waiting on are ignored', count($fg['final']) === 1);
 $check('scores: object envelope accepted', isset(PropLineGameLogs::finishedGames('NFL', ['data' => [['id' => '53210', 'status' => 'final']]], $waiting)['final']['53210']));
 
+// ---------------------------------------------------------------- injury report
+$inj = PropLineInjuries::parse('NBA', ['sport' => 'basketball_nba', 'count' => 5, 'players' => [
+    ['player_name' => 'Nikola Jokic', 'player_id' => 'nba:203999', 'team_abbr' => 'DEN', 'status' => 'Day-To-Day', 'status_code' => 'day_to_day',
+     'injury_type' => 'Ankle', 'body_part' => 'Ankle', 'side' => 'Left', 'expected_return' => '2026-12-18', 'status_since' => '2026-12-12T15:00:00Z', 'status_source' => 'espn',
+     'official_status' => 'Doubtful', 'official_reason' => 'Left ankle sprain'],
+    ['player_name' => 'Jamal Murray', 'player_id' => null, 'espn_athlete_id' => '3936299', 'team_abbr' => 'DEN', 'status' => 'Out', 'status_code' => 'out', 'injury_type' => 'Hamstring'],
+    ['player_name' => 'Aaron Gordon', 'player_id' => null, 'team' => 'Denver Nuggets', 'status' => 'Questionable', 'status_code' => 'questionable'],
+    ['player_name' => 'Michael Porter Jr.', 'team_abbr' => 'BKN', 'status' => 'Probable', 'status_code' => 'probable', 'body_part' => 'Back'],
+    ['player_name' => 'Russell Westbrook', 'team_abbr' => 'DEN', 'status' => 'Questionable', 'status_code' => 'questionable', 'official_status' => 'Available'],
+    ['player_name' => '', 'status' => 'Out'],
+]]);
+$check('injuries: NBA official designation wins over ESPN', $inj[0]['status'] === 'Doubtful' && $inj[0]['label'] === 'Doubtful');
+$check('injuries: note de-duplicated, return date and since kept', $inj[0]['note'] === 'Ankle · Left' && $inj[0]['returns'] === '2026-12-18' && $inj[0]['since'] === '2026-12-12 15:00:00');
+$check('injuries: out / questionable / probable mapped', $inj[1]['status'] === 'Out' && $inj[2]['status'] === 'Questionable' && $inj[3]['status'] === 'Active' && $inj[3]['label'] === 'Probable');
+$check('injuries: officially Available and nameless rows left out', count($inj) === 4);
+$check('injuries: team from the full name', $inj[2]['team'] === 'DEN');
+$ids = PropLineInjuries::match($inj, [
+    ['id' => 'jokic', 'full_name' => 'Nikola Jokić', 'team' => 'DEN', 'propline_id' => 'nba:203999'],
+    ['id' => 'pl-nba-espn-3936299', 'full_name' => 'Jamal Murray', 'team' => 'DEN', 'propline_id' => null],
+    ['id' => 'gordon', 'full_name' => 'Aaron Gordon', 'team' => 'DEN', 'propline_id' => null],
+    ['id' => 'mpj', 'full_name' => 'Michael Porter Jr', 'team' => 'BKN', 'propline_id' => null],
+]);
+$check('injuries: joined by PropLine id, ESPN id, name + team', $ids === [0 => 'jokic', 1 => 'pl-nba-espn-3936299', 2 => 'gordon', 3 => 'mpj']);
+$check('injuries: a name two of our players share is not guessed', PropLineInjuries::match([['name' => 'Josh Allen', 'plId' => null, 'espnId' => null, 'team' => '']],
+    [['id' => 'a', 'full_name' => 'Josh Allen', 'team' => 'BUF', 'propline_id' => null], ['id' => 'b', 'full_name' => 'Josh Allen', 'team' => 'JAX', 'propline_id' => null]]) === []);
+try {
+    PropLineInjuries::parse('NFL', ['detail' => 'nope']);
+    $check('injuries: unexpected shape throws', false);
+} catch (RuntimeException $e) {
+    $check('injuries: unexpected shape throws', true);
+}
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

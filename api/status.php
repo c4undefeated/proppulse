@@ -79,6 +79,12 @@ pp_run(function (): array {
         'Real box scores for tracked players (NFL, NBA, MLB, NHL, EPL, UFC)',
         $propLineReady ? 'integrated' : 'not-configured'
     );
+    $providers[] = $provider(
+        'propline-injuries',
+        'PropLine injury report',
+        'Player status: Out / Doubtful / Questionable (NFL, NBA, MLB, NHL, EPL)',
+        $propLineReady ? 'integrated' : 'not-configured'
+    );
     $providers[] = $provider('oddsapi', 'The Odds API', 'Odds & line movement (NFL, NBA, MLB, NHL, EPL)', ODDS_API_KEY !== '' ? 'integrated' : 'not-configured');
     $providers[] = $provider(
         'sportsdataio',

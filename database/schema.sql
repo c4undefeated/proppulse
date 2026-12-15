@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS players (
   height            VARCHAR(8)    NULL,                         -- 6'4"
   weight            SMALLINT UNSIGNED NULL,                     -- lbs
   status            ENUM('Active','Questionable','Doubtful','Out') NOT NULL DEFAULT 'Active',
+  injury_label      VARCHAR(40)   NULL,                         -- injury report wording, e.g. "Questionable", "15-Day-IL", "Doubtful (25%)"
+  injury_note       VARCHAR(160)  NULL,                         -- e.g. "Ankle", "Hamstring · left"
+  injury_return     DATE          NULL,                         -- expected return, when the report gives one
+  injury_since      DATETIME      NULL,                         -- UTC, since when the current status holds
+  injury_source     VARCHAR(16)   NULL,                         -- espn | nba_official | fpl | fotmob | conference_report
   team_color        CHAR(7)       NOT NULL DEFAULT '#334155',
   team_color_alt    CHAR(7)       NOT NULL DEFAULT '#94A3B8',
   markets           VARCHAR(255)  NOT NULL DEFAULT '',          -- CSV of stat keys offered, e.g. "rec_yds,receptions,tds"

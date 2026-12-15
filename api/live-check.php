@@ -83,7 +83,7 @@ $runs = $all(
     "SELECT sport, status, requests, rows_written, quota_remaining, message, started_at FROM sync_runs
      WHERE provider = 'propline' ORDER BY id DESC LIMIT 12"
 );
-$requestsToday = (int) $one("SELECT COALESCE(SUM(requests), 0) FROM sync_runs WHERE provider IN ('propline', 'propline-logs') AND started_at >= UTC_DATE()");
+$requestsToday = (int) $one("SELECT COALESCE(SUM(requests), 0) FROM sync_runs WHERE provider IN ('propline', 'propline-logs', 'propline-injuries') AND started_at >= UTC_DATE()");
 $logRuns = $all(
     "SELECT sport, status, requests, rows_written, message, started_at FROM sync_runs
      WHERE provider = 'propline-logs' ORDER BY id DESC LIMIT 6"

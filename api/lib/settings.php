@@ -79,6 +79,7 @@ $__defaults = [
     'PROPLINE_API_KEY' => '',
     'PROPLINE_BASE' => 'https://api.prop-line.com',
     'PROPLINE_IDLE_MINUTES' => 120,   // a league with no upcoming events is re-polled at most this often
+    'PROPLINE_INJURY_MINUTES' => 30, // read each league's injury report at most this often (3 h while it has no games listed)
     'PROPLINE_STATS_HOURS' => 12,     // refresh each player's game logs at most this often
     'PROPLINE_LOGS_PER_RUN' => 40,    // game-log requests per league per sync run (first backfill spreads over runs)
     'PROPLINE_AUTO_TRACK' => true,    // add every player PropLine prices (not only database/tracked-players.json)
