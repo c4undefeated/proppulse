@@ -15,14 +15,59 @@ pp_auto_migrate();
 
 const PP_SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'EPL', 'UFC'];
 const PP_MARKETS = [
-    'NFL' => ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds'],
+    'NFL' => ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'rush_rec_yds', 'pass_rush_yds'],
     'NBA' => ['pts', 'reb', 'ast', 'threes', 'pra'],
     'MLB' => ['total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed'],
     'NHL' => ['sog', 'points', 'nhl_ast'],
     'EPL' => ['sot', 'shots', 'goals'],
     'UFC' => ['sig_strikes', 'takedowns'],
 ];
-/** Box-score columns of player_game_logs (every market except the derived NBA "pra"). */
+/**
+ * Combined markets: not stored as columns, summed from their parts in every game log.
+ * A part the box score lacks counts as 0 (a receiver with no carries has 0 rushing yards);
+ * a game with none of the parts has no value.
+ */
+const PP_COMBOS = [
+    'pra' => ['pts', 'reb', 'ast'],
+    'rush_rec_yds' => ['rush_yds', 'rec_yds'],
+    'pass_rush_yds' => ['pass_yds', 'rush_yds'],
+];
+
+/** Adds the combined stats of a sport to a game log's stats map. */
+function pp_add_combo_stats(string $sport, array $stats): array
+{
+    foreach (PP_COMBOS as $combo => $parts) {
+        if (isset($stats[$combo]) || !in_array($combo, PP_MARKETS[$sport] ?? [], true)) {
+            continue;
+        }
+        $have = array_filter($parts, fn ($p) => isset($stats[$p]));
+        if ($have) {
+            $stats[$combo] = array_sum(array_map(fn ($p) => $stats[$p] ?? 0, $parts));
+        }
+    }
+    return $stats;
+}
+
+/**
+ * Combined markets a player gets in the Lab even before a book prices them, from the markets
+ * books already post for him: Rush + Rec Yds for a non-QB with rushing or receiving yards,
+ * Pass + Rush Yds for a player with passing yards.
+ */
+function pp_add_combo_markets(string $sport, string $position, array $markets): array
+{
+    if ($sport !== 'NFL') {
+        return $markets;
+    }
+    if ($position !== 'QB' && (in_array('rush_yds', $markets, true) || in_array('rec_yds', $markets, true))) {
+        $markets[] = 'rush_rec_yds';
+    }
+    if (in_array('pass_yds', $markets, true)) {
+        $markets[] = 'pass_rush_yds';
+    }
+    return array_values(array_unique($markets));
+}
+
+/** Box-score columns of player_game_logs (every market except the combined ones in PP_COMBOS). */
 const PP_STAT_COLUMNS = [
     'pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds',
     'pts', 'reb', 'ast', 'threes',

@@ -47,6 +47,8 @@ final class PropLineProvider implements OddsProvider
             'player_reception_yds' => 'rec_yds',
             'player_receptions' => 'receptions',
             'player_anytime_td' => 'tds',
+            'player_rush_reception_yds' => 'rush_rec_yds',   // combo, documented in llms-full.txt
+            'player_pass_rush_yds' => 'pass_rush_yds',       // combo, documented in llms-full.txt
         ],
         'NBA' => [
             'player_points' => 'pts',

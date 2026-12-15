@@ -998,8 +998,8 @@ final class Derivations
         $stats = PP_MARKETS[$sport];
         $exprs = [];
         foreach ($stats as $st) {
-            $exprs[] = $st === 'pra'
-                ? 'SUM(COALESCE(pts,0) + COALESCE(reb,0) + COALESCE(ast,0)) AS pra'
+            $exprs[] = isset(PP_COMBOS[$st])
+                ? 'SUM(' . implode(' + ', array_map(fn ($c) => "COALESCE($c,0)", PP_COMBOS[$st])) . ") AS $st"
                 : "SUM(COALESCE($st,0)) AS $st";
         }
         $sql = 'SELECT opponent, position, game_date, ' . implode(', ', $exprs) . '

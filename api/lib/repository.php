@@ -296,7 +296,7 @@ final class MysqlRepository implements Repository
                 'status' => $r['status'],
                 'teamColor' => $r['team_color'],
                 'teamColorAlt' => $r['team_color_alt'],
-                'markets' => array_values(array_filter(explode(',', (string) $r['markets']))),
+                'markets' => pp_add_combo_markets($r['sport'], (string) $r['position'], array_values(array_filter(explode(',', (string) $r['markets'])))),
                 'splits' => $own,
                 'nextGame' => $next,
             ];
@@ -420,9 +420,7 @@ final class MysqlRepository implements Repository
                     $stats[$c] = (float) $r[$c] == (int) $r[$c] ? (int) $r[$c] : (float) $r[$c];
                 }
             }
-            if ($r['sport'] === 'NBA') {
-                $stats['pra'] = ($stats['pts'] ?? 0) + ($stats['reb'] ?? 0) + ($stats['ast'] ?? 0);
-            }
+            $stats = pp_add_combo_stats($r['sport'], $stats);
             return [
                 'id' => $r['player_id'] . '-' . $r['game_date'],
                 'playerId' => $r['player_id'],
