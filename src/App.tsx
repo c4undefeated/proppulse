@@ -1,5 +1,6 @@
 import { Database } from 'lucide-react';
 import { DataProvider, useData } from './context/DataContext';
+import { LiveProvider } from './context/LiveContext';
 import { NavProvider, useNav } from './context/NavContext';
 import { PicksProvider } from './context/PicksContext';
 import { SearchProvider } from './context/SearchContext';
@@ -108,9 +109,11 @@ export default function App() {
       <NavProvider>
         <SlipProvider>
           <PicksProvider>
-            <SearchProvider>
-              <Shell />
-            </SearchProvider>
+            <LiveProvider>
+              <SearchProvider>
+                <Shell />
+              </SearchProvider>
+            </LiveProvider>
           </PicksProvider>
         </SlipProvider>
       </NavProvider>

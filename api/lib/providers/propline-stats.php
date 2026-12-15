@@ -243,21 +243,35 @@ final class PropLineGameLogs
                 [$us, $them] = $home ? [(int) $g['home_score'], (int) $g['away_score']] : [(int) $g['away_score'], (int) $g['home_score']];
                 $row['result'] = ($us > $them ? 'W' : ($us < $them ? 'L' : ($sport === 'EPL' ? 'D' : 'T'))) . " $us-$them";
             }
-            foreach (self::STATS[$sport] as $col => $names) {
-                $vals = array_values(array_filter(array_map(fn ($n) => $stats[$n] ?? null, $names), 'is_numeric'));
-                if ($vals) {
-                    $row[$col] = $col === 'minutes' ? round((float) array_sum($vals), 1) : (int) round(array_sum($vals));
-                }
-            }
-            if ($sport === 'NHL' && $row['points'] !== null && $row['goals'] !== null) {
-                $row['nhl_ast'] = max(0, $row['points'] - $row['goals']); // points = goals + assists
-            }
-            if ($sport === 'NHL') {
-                $row['goals'] = null; // the goals column is the EPL market
-            }
+            $row = array_merge($row, self::mapStats($sport, $stats));
             $rows[] = $row;
         }
         return $rows;
+    }
+
+    /**
+     * PropLine stat_type → PropPulse columns for one player in one game (missing stays missing).
+     * Shared by the game-log import and live leg tracking (api/live-stats.php).
+     *
+     * @param array<string, mixed> $stats stat_type => value
+     * @return array<string, int|float>
+     */
+    public static function mapStats(string $sport, array $stats): array
+    {
+        $out = [];
+        foreach (self::STATS[$sport] ?? [] as $col => $names) {
+            $vals = array_values(array_filter(array_map(fn ($n) => $stats[$n] ?? null, $names), 'is_numeric'));
+            if ($vals) {
+                $out[$col] = $col === 'minutes' ? round((float) array_sum($vals), 1) : (int) round(array_sum($vals));
+            }
+        }
+        if ($sport === 'NHL') {
+            if (isset($out['points'], $out['goals'])) {
+                $out['nhl_ast'] = max(0, $out['points'] - $out['goals']); // points = goals + assists
+            }
+            unset($out['goals']); // the goals column is the EPL market
+        }
+        return $out;
     }
 
     private static function abbr(string $sport, mixed $v): string

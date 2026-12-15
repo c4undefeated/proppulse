@@ -322,6 +322,15 @@ export interface CorrelationStats {
 
 const legLine = (idx: DataIndex, playerId: string, market: StatKey): number | null => idx.props.get(`${playerId}:${market}`)?.line ?? null;
 
+/** Same date and teammates (same team and opponent) or opponents (each faced the other's team). */
+export const sameGame = (lA: GameLog, lB: GameLog, teamA: string, teamB: string): boolean => {
+  if (lA.date !== lB.date) return false;
+  const tA = lA.team || teamA;
+  const tB = lB.team || teamB;
+  if (!tA || !tB) return true;
+  return (tA === tB && lA.opponent === lB.opponent) || (lA.opponent === tB && lB.opponent === tA);
+};
+
 export const correlationStats = (
   idx: DataIndex,
   pair: CorrelationPair,
@@ -335,13 +344,17 @@ export const correlationStats = (
   if (la === null || lb === null) return { pair, shared: 0, coHits: 0, coHitRate: 0, rateA: 0, rateB: 0, lift: 1 };
   const logsA = new Map((idx.logsByPlayer.get(a.playerId) ?? []).map((l) => [l.date, l]));
   const logsB = idx.logsByPlayer.get(b.playerId) ?? [];
+  const teamA = idx.players.get(a.playerId)?.team ?? '';
+  const teamB = idx.players.get(b.playerId)?.team ?? '';
   let shared = 0;
   let coHits = 0;
   let hitsA = 0;
   let hitsB = 0;
   logsB.forEach((lB) => {
     const lA = logsA.get(lB.date);
-    const va = lA?.stats[a.market];
+    // Only games the two played in together (teammates or opponents), not two games on one date.
+    if (!lA || !sameGame(lA, lB, teamA, teamB)) return;
+    const va = lA.stats[a.market];
     const vb = lB.stats[b.market];
     if (va === undefined || vb === undefined) return;
     shared++;

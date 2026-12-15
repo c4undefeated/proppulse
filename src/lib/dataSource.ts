@@ -10,7 +10,7 @@ import { withCombos } from '../data/combos';
 export type LoadedFrom = 'bundled-mock' | 'api-mock' | 'api-mysql';
 
 const MODE = import.meta.env.VITE_DATA_SOURCE ?? 'auto';
-const API_BASE = (import.meta.env.VITE_API_BASE ?? './api').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_BASE ?? './api').replace(/\/$/, '');
 
 interface PropsResponse {
   ok: boolean;
@@ -40,7 +40,7 @@ export interface LoadResult {
 // timing out here means falling back to the demo dataset.
 const DATA_TIMEOUT_MS = 20_000;
 
-const fetchJson = async <T,>(url: string, timeoutMs = DATA_TIMEOUT_MS): Promise<T> => {
+export const fetchJson = async <T,>(url: string, timeoutMs = DATA_TIMEOUT_MS): Promise<T> => {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {

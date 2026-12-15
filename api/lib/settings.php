@@ -85,6 +85,11 @@ $__defaults = [
     'PROPLINE_AUTO_DAYS' => 3,        // an auto-added player stays listed this many days after his last priced game
     'PROPLINE_LINEUP_HOURS' => 6,     // refresh positions from PropLine lineups (NBA, NFL, NHL) at most this often
     'PROPLINE_DAILY_RESERVE' => 50,   // stop polling when PropLine reports this few requests left today
+    // Live leg tracking (api/live-stats.php → PropLine /events/{id}/stats), see lib/live.php.
+    'LIVE_STATS_SECONDS' => 60,       // re-read a game in progress at most this often (a final one never)
+    'LIVE_STATS_LEAD_MINUTES' => 10,  // start reading this long before the scheduled start
+    'LIVE_STATS_HOURS' => 12,         // stop reading this long after the start
+    'LIVE_STATS_RESERVE' => 300,      // keep this many daily requests (on top of the sync's reserve) away from live tracking
 
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,

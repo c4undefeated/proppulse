@@ -5,9 +5,9 @@ import type { PickRecord } from '../data/types';
  * My Picks storage.
  *
  * PropPulse has no user accounts, so picks live only in this browser's localStorage: they are
- * never sent to the server and nobody else can see them. Results are entered by the user —
- * the app never auto-settles a pick (it has no verified results feed, and demo data must not
- * decide whether a real bet won).
+ * never sent to the server and nobody else can see them. A live-data pick with a known game
+ * settles itself from PropLine's box score once its result is certain (see LiveContext); demo
+ * data never decides whether a real bet won, and the user can always change a status.
  */
 const STORAGE_KEY = 'proppulse.picks.v1';
 
