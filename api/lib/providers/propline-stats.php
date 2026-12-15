@@ -33,6 +33,9 @@ final class PropLineGameLogs
             'reb' => ['rebounds'],
             'ast' => ['assists'],
             'threes' => ['threes'],
+            'stl' => ['steals'],
+            'blk' => ['blocks'],
+            'tov' => ['turnovers'],
             'minutes' => ['minutes'],
         ],
         'MLB' => [
@@ -62,7 +65,7 @@ final class PropLineGameLogs
 
     /** Columns written for every row (stat columns not used by a sport stay NULL). */
     private const COLUMNS = ['season', 'week', 'game_date', 'team', 'opponent', 'position', 'is_home', 'result', 'minutes',
-        'pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'pts', 'reb', 'ast', 'threes',
+        'pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'pts', 'reb', 'ast', 'threes', 'stl', 'blk', 'tov',
         'total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed', 'sog', 'points', 'nhl_ast',
         'sot', 'shots', 'goals', 'sig_strikes', 'takedowns'];
 
@@ -97,7 +100,8 @@ final class PropLineGameLogs
         $done['due'] = (int) $count->fetchColumn();
         $players = $this->db->prepare(
             "SELECT p.id, p.full_name, p.team, p.position, p.propline_id,
-                    (SELECT COUNT(*) FROM player_game_logs l WHERE l.player_id = p.id AND l.source = 'propline') AS n
+                    (SELECT COUNT(*) FROM player_game_logs l WHERE l.player_id = p.id AND l.source = 'propline'
+                        AND (l.sport <> 'NBA' OR l.tov IS NOT NULL)) AS n
                FROM players p
               WHERE $stale
               ORDER BY (p.next_game_at BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 36 HOUR) DESC,
@@ -111,7 +115,8 @@ final class PropLineGameLogs
                 $this->log->warn("  game logs: stopped ({$this->quotaRemaining} requests left today)");
                 break;
             }
-            // First import backfills 50 games; later runs only need the latest few.
+            // First import backfills 50 games; later runs only need the latest few. (NBA logs saved before
+            // steals/blocks/turnovers were kept don't count, so those players backfill once more.)
             $limit = (int) $p['n'] < 10 ? 50 : 10;
             try {
                 $json = $this->games($key, $sport, $p, $limit);

@@ -112,6 +112,9 @@ CREATE TABLE IF NOT EXISTS player_game_logs (
   reb              TINYINT UNSIGNED NULL,
   ast              TINYINT UNSIGNED NULL,
   threes           TINYINT UNSIGNED NULL,
+  stl              TINYINT UNSIGNED NULL,                      -- NBA steals
+  blk              TINYINT UNSIGNED NULL,                      -- NBA blocks
+  tov              TINYINT UNSIGNED NULL,                      -- NBA turnovers
   -- MLB (hitters: total_bases/hits/rbis; starting pitchers: strikeouts/outs/hits_allowed)
   total_bases      TINYINT UNSIGNED NULL,
   hits             TINYINT UNSIGNED NULL,

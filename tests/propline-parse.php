@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../api/lib/bootstrap.php';
 require __DIR__ . '/../api/lib/sync.php';
+require_once __DIR__ . '/../api/lib/providers/propline-stats.php';
 
 $fails = 0;
 $check = function (string $label, bool $ok) use (&$fails): void {
@@ -92,6 +93,35 @@ $epl = ['Manchester United FC' => 'MUN', 'Man Utd' => 'MUN', 'Man City' => 'MCI'
 $check('teams: EPL book spellings map', array_map(fn ($n) => pp_team_abbr('EPL', $n), array_keys($epl)) === array_values($epl));
 $check('teams: ambiguous / unknown names stay unmapped', pp_team_abbr('EPL', 'Manchester') === null && pp_team_abbr('EPL', 'Real Madrid') === null && pp_team_abbr('NFL', 'New York') === null);
 $check('teams: D/ST defenses by nickname', pp_dst_team('LA Chargers D/ST') === 'LAC' && pp_dst_team('LA Rams D/ST') === 'LAR' && pp_dst_team('SF 49ers D/ST') === 'SF' && pp_dst_team('Justin Jefferson') === null);
+
+// ---------------------------------------------------------------- combined / Yes-No NBA markets
+$nba = PropLineProvider::parse('NBA', [[
+    'id' => '9101', 'commence_time' => '2026-12-16T00:30:00Z', 'home_team' => 'Denver Nuggets', 'away_team' => 'Boston Celtics',
+    'bookmakers' => [['key' => 'draftkings', 'markets' => [
+        ['key' => 'player_points_rebounds', 'outcomes' => [
+            ['name' => 'Over', 'description' => 'Nikola Jokic', 'price' => -115, 'point' => 41.5],
+            ['name' => 'Under', 'description' => 'Nikola Jokic', 'price' => -105, 'point' => 41.5]]],
+        ['key' => 'player_blocks_steals', 'outcomes' => [
+            ['name' => 'Over', 'description' => 'Nikola Jokic', 'price' => 120, 'point' => 2.5],
+            ['name' => 'Under', 'description' => 'Nikola Jokic', 'price' => -150, 'point' => 2.5]]],
+        ['key' => 'player_double_double', 'outcomes' => [
+            ['name' => 'Yes', 'description' => 'Nikola Jokic', 'price' => -900],
+            ['name' => 'No', 'description' => 'Nikola Jokic', 'price' => 550]]],
+    ]]],
+]]);
+$check('NBA combos: Pts+Reb and Stl+Blk priced', count($find($nba, 'Nikola Jokic', 'pts_reb', 'draftkings')) === 1
+    && ($find($nba, 'Nikola Jokic', 'stocks', 'draftkings')[0]['line'] ?? null) === 2.5);
+$dd = $find($nba, 'Nikola Jokic', 'dbl_dbl', 'draftkings');
+$check('NBA double-double is Yes/No at 0.5', count($dd) === 1 && $dd[0]['line'] === 0.5 && $dd[0]['over'] === -900 && $dd[0]['under'] === 550);
+$box = PropLineGameLogs::parse('NBA', ['games' => [['status' => 'final', 'season_type' => 'regular', 'commence_time' => '2026-12-10T01:00:00Z',
+    'season' => '2026-27', 'team_abbr' => 'DEN', 'opponent_abbr' => 'BOS', 'is_home' => true, 'home_score' => 110, 'away_score' => 100,
+    'stats' => ['points' => 24, 'rebounds' => 11, 'assists' => 10, 'threes' => 1, 'steals' => 3, 'blocks' => 0, 'turnovers' => 5]]]], 'C');
+$check('NBA game log keeps steals / blocks / turnovers', [$box[0]['stl'], $box[0]['blk'], $box[0]['tov']] === [3, 0, 5]);
+$st = pp_add_combo_stats('NBA', ['pts' => 24, 'reb' => 11, 'ast' => 10, 'stl' => 3, 'blk' => 0]);
+$check('NBA combined stats + triple-double from the box score', $st['pts_ast'] === 34 && $st['reb_ast'] === 21 && $st['stocks'] === 3
+    && $st['dbl_dbl'] === 1 && $st['trp_dbl'] === 1);
+$st = pp_add_combo_stats('NFL', ['rec_yds' => 52]);
+$check('NFL Rush+Rec with no carries = receiving yards', $st['rush_rec_yds'] === 52);
 
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

@@ -1,4 +1,5 @@
 import { Shield } from 'lucide-react';
+import { DERIVED_FLAGS } from '../../data/combos';
 import { MARKETS, SPORT_POSITIONS, SPORT_STATS, TEAM_COUNT, ordinal } from '../../data/constants';
 import type { Player, StatKey } from '../../data/types';
 import type { DataIndex } from '../../lib/analytics';
@@ -34,7 +35,7 @@ const PITCHER_STATS: StatKey[] = ['strikeouts', 'outs', 'hits_allowed'];
 
 /** Columns and rows that make sense for this player (pitchers vs. hitters, one weight class in UFC). */
 const matrixShape = (player: Player): { stats: StatKey[]; positions: string[] } => {
-  const all = SPORT_STATS[player.sport];
+  const all = SPORT_STATS[player.sport].filter((s) => !DERIVED_FLAGS.includes(s));
   if (player.sport === 'MLB') {
     return player.position === 'SP'
       ? { stats: PITCHER_STATS, positions: ['SP'] }

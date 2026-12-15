@@ -7,6 +7,16 @@
  * correlations (QB yards ↔ WR yards) are real properties of the logs rather than hard-coded.
  */
 import { BOOK_ORDER, KEY_SPLIT_LABEL, MARKETS, SPORT_POSITIONS, SPORT_STATS, SPORT_TEAMS, TEAM_COUNT, UFC_FIGHTERS } from './constants';
+
+/** Demo-only per-game means for the NBA box-score stats that have no demo line. */
+const NBA_EXTRAS: Record<string, { stl: number; blk: number; tov: number }> = {
+  jokic: { stl: 1.6, blk: 0.8, tov: 3.1 },
+  murray: { stl: 1.0, blk: 0.4, tov: 2.2 },
+  sga: { stl: 1.7, blk: 0.9, tov: 2.4 },
+  luka: { stl: 1.5, blk: 0.5, tov: 3.8 },
+  lebron: { stl: 1.1, blk: 0.6, tov: 3.4 },
+  edwards: { stl: 1.3, blk: 0.6, tov: 3.0 },
+};
 import type {
   BookOdds,
   CorrelationPair,
@@ -1064,6 +1074,14 @@ export function buildMockDataset(): Dataset {
           });
         if (pc.markets.some((mk) => mk.key === 'pra')) {
           stats.pra = (stats.pts ?? 0) + (stats.reb ?? 0) + (stats.ast ?? 0);
+        }
+        if (pc.sport === 'NBA') {
+          // Box-score extras with no demo line (own seed, so the priced stats above don't change).
+          const xr = rngFor(`extras:${pc.id}:${g.idx}`);
+          const x = NBA_EXTRAS[pc.id] ?? { stl: 1, blk: 0.5, tov: 2.5 };
+          (['stl', 'blk', 'tov'] as const).forEach((k) => {
+            stats[k] = Math.max(0, Math.round(x[k] + Math.sqrt(x[k] + 0.3) * gaussian(xr)));
+          });
         }
 
         // Keep box scores internally consistent.

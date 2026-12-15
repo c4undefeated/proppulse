@@ -16,7 +16,7 @@ pp_auto_migrate();
 const PP_SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'EPL', 'UFC'];
 const PP_MARKETS = [
     'NFL' => ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'rush_rec_yds', 'pass_rush_yds'],
-    'NBA' => ['pts', 'reb', 'ast', 'threes', 'pra'],
+    'NBA' => ['pts', 'reb', 'ast', 'threes', 'pra', 'pts_reb', 'pts_ast', 'reb_ast', 'stl', 'blk', 'stocks', 'tov', 'dbl_dbl', 'trp_dbl'],
     'MLB' => ['total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed'],
     'NHL' => ['sog', 'points', 'nhl_ast'],
     'EPL' => ['sot', 'shots', 'goals'],
@@ -29,6 +29,10 @@ const PP_MARKETS = [
  */
 const PP_COMBOS = [
     'pra' => ['pts', 'reb', 'ast'],
+    'pts_reb' => ['pts', 'reb'],
+    'pts_ast' => ['pts', 'ast'],
+    'reb_ast' => ['reb', 'ast'],
+    'stocks' => ['stl', 'blk'],
     'rush_rec_yds' => ['rush_yds', 'rec_yds'],
     'pass_rush_yds' => ['pass_yds', 'rush_yds'],
 ];
@@ -45,16 +49,29 @@ function pp_add_combo_stats(string $sport, array $stats): array
             $stats[$combo] = array_sum(array_map(fn ($p) => $stats[$p] ?? 0, $parts));
         }
     }
+    // Double-double / triple-double: 10+ in two / three of points, rebounds, assists, steals, blocks.
+    if ($sport === 'NBA' && isset($stats['pts'], $stats['reb'], $stats['ast'])) {
+        $tens = count(array_filter(['pts', 'reb', 'ast', 'stl', 'blk'], fn ($k) => ($stats[$k] ?? 0) >= 10));
+        $stats['dbl_dbl'] ??= $tens >= 2 ? 1 : 0;
+        $stats['trp_dbl'] ??= $tens >= 3 ? 1 : 0;
+    }
     return $stats;
 }
 
+/** Yes/No markets worked out from a box score rather than summed: no defense rankings. */
+const PP_DERIVED_FLAGS = ['dbl_dbl', 'trp_dbl'];
+
 /**
- * Combined markets a player gets in the Lab even before a book prices them, from the markets
- * books already post for him: Rush + Rec Yds for a non-QB with rushing or receiving yards,
- * Pass + Rush Yds for a player with passing yards.
+ * Markets a player gets in the Lab even before a book prices them. NBA: every combined, defensive
+ * and double-double market. NFL, from the markets books already post for him: Rush + Rec Yds for
+ * a non-QB with rushing or receiving yards, Pass + Rush Yds for a player with passing yards.
  */
 function pp_add_combo_markets(string $sport, string $position, array $markets): array
 {
+    if ($sport === 'NBA') {
+        // Every NBA box score carries these, so every player gets them.
+        return array_values(array_unique(array_merge($markets, ['pra', 'pts_reb', 'pts_ast', 'reb_ast', 'stl', 'blk', 'stocks', 'tov', 'dbl_dbl', 'trp_dbl'])));
+    }
     if ($sport !== 'NFL') {
         return $markets;
     }
@@ -70,7 +87,7 @@ function pp_add_combo_markets(string $sport, string $position, array $markets): 
 /** Box-score columns of player_game_logs (every market except the combined ones in PP_COMBOS). */
 const PP_STAT_COLUMNS = [
     'pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds',
-    'pts', 'reb', 'ast', 'threes',
+    'pts', 'reb', 'ast', 'threes', 'stl', 'blk', 'tov',
     'total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed',
     'sog', 'points', 'nhl_ast',
     'sot', 'shots', 'goals',
