@@ -90,7 +90,10 @@ final class PropLinePlayers
                 $p = $this->insert($sport, $s, $team);
                 $added++;
             } elseif ($p !== null && $add && (int) $p['auto_tracked'] === 1) {
-                $markets = implode(',', array_keys($s['markets']));
+                // Keep the markets already listed: early in the week books may post only one market
+                // (anytime TD) for a game, and that must not take the player's other tabs away.
+                $have = array_filter(explode(',', (string) ($p['markets'] ?? '')));
+                $markets = implode(',', array_values(array_intersect(PP_MARKETS[$sport], array_merge($have, array_keys($s['markets'])))));
                 $relist->execute([$markets, $team, $team, $team, $team !== '' ? (PP_TEAMS[$sport][$team] ?? $s['team']) : '', $p['id']]);
             }
             if ($p !== null && ($add || (int) $p['is_tracked'] === 1)) {
