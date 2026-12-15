@@ -407,7 +407,13 @@ export function LandingPage() {
               outcome. Previews marked "Sample data" are built from simulated data. Use PropPulse only where sports betting is legal for you.
             </span>
           </p>
-          <p className="mt-3">21+ · Gambling problem? Call 1-800-GAMBLER · Bet responsibly · © {new Date().getFullYear()} PropPulse</p>
+          <p className="mt-3">
+            21+ · Gambling problem? Call 1-800-GAMBLER · Bet responsibly · © {new Date().getFullYear()} PropPulse ·{' '}
+            {/* The installed app has no address bar: this is how the owner reaches /admin from it. */}
+            <a className="underline decoration-white/15 underline-offset-2 hover:text-slate-300" href="./#/admin">
+              Owner sign-in
+            </a>
+          </p>
         </footer>
       </main>
 
