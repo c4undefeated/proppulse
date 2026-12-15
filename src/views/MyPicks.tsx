@@ -1,4 +1,4 @@
-import { BookmarkCheck, Download, FlaskConical, Lock, NotebookPen, Trash2, Upload } from 'lucide-react';
+import { BookmarkCheck, Download, FlaskConical, Lock, MoreHorizontal, NotebookPen, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { BOOKS, LEAGUE_META, MARKETS } from '../data/constants';
 import type { PickRecord, Sport, StatKey } from '../data/types';
@@ -103,104 +103,114 @@ function PickRow({ p }: { p: PickRecord }) {
   const { update, remove } = usePicks();
   const { index } = useData();
   const { openPlayer } = useNav();
+  const [open, setOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(!!p.note);
   const prop = index.props.get(`${p.playerId}:${p.market}`);
   const now = bestPriceOrNull(prop, p.side);
   const known = index.players.has(p.playerId);
   const pr = profit(p);
   const mk = MARKETS[p.market as StatKey];
+  const isOpen = p.status === 'saved' || p.status === 'pending';
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   return (
     <li className="bento-inset p-3.5">
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <button className={cn('block max-w-full truncate text-left text-sm font-semibold', known && 'hover:underline hover:decoration-white/30 hover:underline-offset-4')} onClick={() => known && openPlayer(p.playerId, p.market)} disabled={!known}>
+          <button
+            className={cn('block max-w-full text-left text-sm font-semibold leading-snug', known && 'hover:underline hover:decoration-white/30 hover:underline-offset-4')}
+            onClick={() => known && openPlayer(p.playerId, p.market)}
+            disabled={!known}
+          >
             {p.playerName}
           </button>
-          <p className="text-sm">
+          <p className="truncate text-xs text-muted">
             <span className={p.side === 'over' ? 'font-semibold text-accent' : 'font-semibold text-teal'}>
               {sideLetter(p.side)} {fmtNum(p.line)}
             </span>{' '}
-            <span className="text-muted">{mk?.label ?? p.market}</span>
+            {mk?.short ?? p.market} · {LEAGUE_META[p.sport]?.emoji} {p.team} vs {p.opponent}
+            {p.demo && <span className="text-warn"> · demo</span>}
           </p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted num">
-            <span>
-              {LEAGUE_META[p.sport]?.emoji} {p.team} vs {p.opponent}
-            </span>
-            {p.gameAt && <span>{new Date(p.gameAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
+        </div>
+        {!isOpen && (
+          <span className={cn('shrink-0 pt-0.5 text-sm font-bold num', pr === null ? STATUS_STYLE[p.status] : pr > 0 ? 'text-pos' : pr < 0 ? 'text-neg' : 'text-muted')}>
+            {pr === null ? STATUS_LABEL[p.status] : `${pr > 0 ? '+' : ''}${pr.toFixed(2)}u`}
+          </span>
+        )}
+        <button className={cn('icon-btn h-8 w-8 shrink-0', open && 'text-accent')} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`Edit pick ${p.playerName}`}>
+          <MoreHorizontal size={15} />
+        </button>
+      </div>
+
+      <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
+      {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
+
+      {open && (
+        <div className="mt-3 border-t border-white/[0.06] pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor={`st-${p.id}`}>
+              Status
+            </label>
+            <select
+              id={`st-${p.id}`}
+              className={cn('field w-auto py-1.5 pl-3 text-xs font-semibold', STATUS_STYLE[p.status])}
+              value={p.status}
+              onChange={(e) => update(p.id, { status: e.target.value as PickRecord['status'], autoSettled: false })}
+            >
+              {(Object.keys(STATUS_LABEL) as PickRecord['status'][]).map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] py-1 pl-3 pr-2 text-xs">
+              <span className="text-muted">Units</span>
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                inputMode="decimal"
+                placeholder="1"
+                value={p.stake ?? ''}
+                onChange={(e) => update(p.id, { stake: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })}
+                className="no-spin w-10 bg-transparent text-right font-semibold text-text outline-none num"
+                aria-label={`Units staked on ${p.playerName}`}
+              />
+            </label>
+            <button className={cn('icon-btn h-8 w-8', noteOpen && 'text-accent')} onClick={() => setNoteOpen((o) => !o)} aria-expanded={noteOpen} aria-label={`Notes for ${p.playerName}`}>
+              <NotebookPen size={13} />
+            </button>
+            <button
+              className="icon-btn h-8 w-8 hover:text-neg"
+              onClick={() => {
+                if (window.confirm(`Delete this pick (${p.playerName} ${sideLetter(p.side)} ${fmtNum(p.line)})?`)) remove(p.id);
+              }}
+              aria-label={`Delete pick ${p.playerName}`}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+          <p className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-muted num">
+            <span>{mk?.label ?? p.market}</span>
             {p.odds !== null && p.book && (
               <span>
                 {fmtOdds(p.odds)} {BOOKS[p.book]?.abbr}
               </span>
             )}
-            <span>Saved {new Date(p.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+            <span>Saved {day(p.createdAt)}</span>
+            {isOpen && now && (now.line !== p.line || (p.odds !== null && now.odds !== p.odds)) && (
+              <span className="text-slate-400">
+                Now: {sideLetter(p.side)} {fmtNum(now.line)} {fmtOdds(now.odds)} ({BOOKS[now.book].abbr})
+              </span>
+            )}
             {p.demo && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-warn/10 px-1.5 text-warn" title="Saved from simulated demo data">
+              <span className="inline-flex items-center gap-0.5 text-warn" title="Saved from simulated demo data">
                 <FlaskConical size={10} /> demo price
               </span>
             )}
           </p>
-          {(p.status === 'saved' || p.status === 'pending') && <LiveLegStatus leg={p} className="mt-2" />}
-          {p.autoSettled && p.status !== 'saved' && p.status !== 'pending' && (
-            <p className="mt-1 text-[11px] text-muted">Settled from the final box score · change the status if your book graded it differently</p>
-          )}
-          {now && (p.status === 'saved' || p.status === 'pending') && (now.line !== p.line || (p.odds !== null && now.odds !== p.odds)) && (
-            <p className="mt-1 text-[11px] text-slate-400 num">
-              Now: {sideLetter(p.side)} {fmtNum(now.line)} {fmtOdds(now.odds)} ({BOOKS[now.book].abbr})
-            </p>
-          )}
         </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <label className="sr-only" htmlFor={`st-${p.id}`}>
-            Status
-          </label>
-          <select
-            id={`st-${p.id}`}
-            className={cn('field w-auto py-1.5 pl-3 text-xs font-semibold', STATUS_STYLE[p.status])}
-            value={p.status}
-            onChange={(e) => update(p.id, { status: e.target.value as PickRecord['status'] })}
-          >
-            {(Object.keys(STATUS_LABEL) as PickRecord['status'][]).map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] py-1 pl-3 pr-2 text-xs">
-            <span className="text-muted">Units</span>
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              inputMode="decimal"
-              placeholder="1"
-              value={p.stake ?? ''}
-              onChange={(e) => update(p.id, { stake: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })}
-              className="no-spin w-10 bg-transparent text-right font-semibold text-text outline-none num"
-              aria-label={`Units staked on ${p.playerName}`}
-            />
-          </label>
-          {pr !== null && (
-            <span className={cn('min-w-[56px] text-right text-sm font-bold num', pr > 0 ? 'text-pos' : pr < 0 ? 'text-neg' : 'text-muted')}>
-              {pr > 0 ? '+' : ''}
-              {pr.toFixed(2)}u
-            </span>
-          )}
-          <button className={cn('icon-btn h-8 w-8', noteOpen && 'text-accent')} onClick={() => setNoteOpen((o) => !o)} aria-expanded={noteOpen} aria-label={`Notes for ${p.playerName}`}>
-            <NotebookPen size={13} />
-          </button>
-          <button
-            className="icon-btn h-8 w-8 hover:text-neg"
-            onClick={() => {
-              if (window.confirm(`Delete this pick (${p.playerName} ${sideLetter(p.side)} ${fmtNum(p.line)})?`)) remove(p.id);
-            }}
-            aria-label={`Delete pick ${p.playerName}`}
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
-      </div>
+      )}
       {noteOpen && (
         <textarea
           className="mt-3 w-full resize-y rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm text-text outline-none placeholder:text-slate-500 focus:border-teal/50"
@@ -266,17 +276,16 @@ export function MyPicks() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start gap-3 rounded-3xl border border-white/[0.08] bg-surface/70 px-4 py-3 text-sm text-slate-300">
-        <Lock size={16} className="mt-0.5 shrink-0 text-teal" aria-hidden />
-        <p>
-          <strong className="text-text">Private to this device.</strong> PropPulse has no accounts yet, so picks are stored only in this browser — never sent to our server or visible to
-          anyone else. Picks settle themselves from the live box score once their result is certain (live data only, never demo); you can still change any status. Export a backup before clearing browser data.
+    <div className="flex flex-col gap-5">
+      <p className="order-3 flex items-start gap-2 px-1 text-xs text-muted">
+        <Lock size={13} className="mt-0.5 shrink-0 text-teal" aria-hidden />
+        <span>
+          Picks are saved only on this device (no account, nothing sent to our server). Export a backup before clearing browser data.
           {!storageOk && <span className="text-warn"> Browser storage is unavailable, so picks will be lost when you close this tab.</span>}
-        </p>
-      </div>
+        </span>
+      </p>
 
-      <section aria-label="Your record" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Your record" className="order-2 grid grid-cols-2 gap-3 lg:order-none lg:grid-cols-4">
         <div className="bento !p-4">
           <p className="eyebrow">Record</p>
           <p className="font-display text-xl font-bold num">
@@ -304,12 +313,12 @@ export function MyPicks() {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="order-1 grid grid-cols-1 gap-5 lg:order-none xl:grid-cols-12">
         <Bento
           className="xl:col-span-8"
           title="Picks"
           icon={<BookmarkCheck size={15} />}
-          subtitle="Set a pick to Pending when you place it, then Won / Lost / Push once it settles."
+          subtitle="Each meter fills with the stat during the game: green when it hits, red when it misses. Tap ⋯ to edit."
           action={
             <div className="flex gap-1.5">
               <button className="pill pill-sm pill-idle" onClick={exportJson} disabled={!picks.length}>

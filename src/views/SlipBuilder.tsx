@@ -381,7 +381,7 @@ export function SlipBuilder() {
                           : `${leg.book ? BOOKS[leg.book].name : 'The book'} no longer lists this prop in the current data.`}
                       </p>
                     )}
-                    <LiveLegStatus leg={leg} className="mt-3" />
+                    <LiveLegStatus leg={leg} startsAt={leg.startsAt ?? (player.nextGame.startsAt || null)} className="mt-3" />
                   </li>
                 );
               })}
