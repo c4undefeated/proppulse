@@ -29,6 +29,7 @@ pp_run(function (): array {
             'status.php' => 'data mode, newest odds snapshot, provider integration status',
             'live-stats.php' => '?events=SPORT:eventId,… (live / final box scores for slip and pick legs)',
             'get-games.php' => '?sport=all|NFL|… (games tab: schedule, scores, moneyline / spread / total per book)',
+            'coverage.php' => 'public: upcoming prop / game counts per league (landing page)',
             'me.php' => 'who is signed in (subscriber / owner), membership status, checkout link',
             'whop-login.php' => 'start Sign in with Whop (OAuth 2.1 + PKCE); whop-callback.php finishes it',
             'logout.php' => 'sign out',

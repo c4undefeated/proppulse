@@ -142,6 +142,7 @@ smoke)
   check "" '<div id="root">'
   check "api/" '"ok":true'
   check "api/me.php" '"ok":true'
+  check "api/coverage.php" '"leagues"'
   # Members-only data must refuse a visitor who is not signed in
   http_get "api/search-players.php?q=judge&limit=1"
   if is_challenge; then echo "::warning::/api/search-players.php → StackCDN bot challenge; not checked from this runner"; blocked=$((blocked+1))
