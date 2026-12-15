@@ -7,6 +7,7 @@ const BOOK_TINT: Record<BookKey, string> = {
   draftkings: '#53D337',
   betmgm: '#C5A572',
   fanatics: '#E4002B',
+  caesars: '#9FB4C7',
   bet365: '#FFDF1B',
   pinnacle: '#F2F2F2',
 };

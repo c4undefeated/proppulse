@@ -62,7 +62,7 @@ $__defaults = [
     'ODDS_API_KEY' => '',
     'ODDS_API_BASE' => 'https://api.the-odds-api.com/v4',
     // Bookmaker keys as named by The Odds API; Pinnacle lives in the EU region.
-    'ODDS_API_BOOKMAKERS' => 'fanduel,draftkings,betmgm,fanatics,bet365,pinnacle',
+    'ODDS_API_BOOKMAKERS' => 'fanduel,draftkings,betmgm,fanatics,williamhill_us,bet365,pinnacle',
     'ODDS_API_LOOKAHEAD_HOURS' => 96,  // only price events starting within this window
     'ODDS_API_MAX_EVENTS' => 20,       // per sport per run — protects your monthly credit quota
 

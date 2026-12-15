@@ -6,7 +6,7 @@
  * identical numbers. Stats are simulated with a shared team-game "script" factor so same-game
  * correlations (QB yards ↔ WR yards) are real properties of the logs rather than hard-coded.
  */
-import { BOOK_ORDER, KEY_SPLIT_LABEL, MARKETS, SPORT_POSITIONS, SPORT_STATS, SPORT_TEAMS, TEAM_COUNT, UFC_FIGHTERS } from './constants';
+import { KEY_SPLIT_LABEL, MARKETS, SPORT_POSITIONS, SPORT_STATS, SPORT_TEAMS, TEAM_COUNT, UFC_FIGHTERS } from './constants';
 
 /** Demo-only per-game means for the NBA box-score stats that have no demo line. */
 const NBA_EXTRAS: Record<string, { stl: number; blk: number; tov: number }> = {
@@ -18,6 +18,7 @@ const NBA_EXTRAS: Record<string, { stl: number; blk: number; tov: number }> = {
   edwards: { stl: 1.3, blk: 0.6, tov: 3.0 },
 };
 import type {
+  BookKey,
   BookOdds,
   CorrelationPair,
   Dataset,
@@ -31,6 +32,9 @@ import type {
   Sport,
   StatKey,
 } from './types';
+
+/** The demo dataset keeps its original six books, so its simulated numbers stay the same as books are added to the live feed. */
+const DEMO_BOOKS: BookKey[] = ['fanduel', 'draftkings', 'betmgm', 'fanatics', 'bet365', 'pinnacle'];
 
 // ---------------------------------------------------------------------------------------------
 // RNG helpers
@@ -1158,7 +1162,7 @@ export function buildMockDataset(): Dataset {
         const fixedLine = FIXED_LINE.includes(mk.key);
         const lineStep = def.step >= 1 ? 1 : 0.5;
 
-        const books: BookOdds[] = BOOK_ORDER.map((book) => {
+        const books: BookOdds[] = DEMO_BOOKS.map((book) => {
           if (book === 'pinnacle') {
             return { book, line: mk.line, over: probToAmerican(sharpOver + 0.011), under: probToAmerican(1 - sharpOver + 0.011) };
           }
