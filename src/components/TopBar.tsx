@@ -1,10 +1,11 @@
-import { Layers, Search, ShieldCheck, UserRound } from 'lucide-react';
+import { Layers, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useNav } from '../context/NavContext';
 import { useSearch } from '../context/SearchContext';
 import { useSlip } from '../context/SlipContext';
+import { signOut } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { DataStatusChip } from './DataStatus';
 import { NAV_ITEMS } from './Navigation';
@@ -29,7 +30,7 @@ export function TopBar() {
           </button>
           <Wordmark className="hidden pl-1 xl:inline" />
           <span className="hidden h-5 w-px bg-white/10 xl:block" />
-          <h1 className="truncate font-display text-[15px] font-semibold text-text sm:text-base">{current.label}</h1>
+          <h1 className="truncate font-display text-[15px] font-semibold text-text max-[419px]:sr-only sm:text-base">{current.label}</h1>
         </div>
 
         {/* Global search: click, ⌘K / Ctrl+K, "/" — or just start typing into the pill */}
@@ -77,6 +78,20 @@ export function TopBar() {
               title={me.isAdmin ? 'Owner / Admin' : 'Account'}
             >
               {me.isAdmin ? <ShieldCheck size={17} /> : <UserRound size={17} />}
+            </button>
+          )}
+          {me?.authenticated && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Sign out of PropPulse?')) void signOut();
+              }}
+              className="icon-btn h-9 w-9"
+              aria-label="Sign out"
+              title="Sign out"
+              data-signout
+            >
+              <LogOut size={16} />
             </button>
           )}
         </div>
