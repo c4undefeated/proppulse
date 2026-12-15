@@ -257,7 +257,10 @@ final class MysqlRepository implements Repository
         $tz = new DateTimeZone('America/New_York');
         return array_map(function (array $r) use ($splits, $tz) {
             $next = ['opponent' => 'TBD', 'home' => true, 'startsAt' => '', 'label' => 'TBD'];
-            if ($r['next_game_at'] && $r['next_opponent']) {
+            // A game that started more than PROPS_STALE_HOURS ago has been played: show TBD until the
+            // sync lists the following one, rather than a past date as the "next game".
+            $upcoming = $r['next_game_at'] && strtotime($r['next_game_at'] . ' UTC') >= time() - (int) PROPS_STALE_HOURS * 3600;
+            if ($upcoming && $r['next_opponent']) {
                 $at = (new DateTimeImmutable($r['next_game_at'], new DateTimeZone('UTC')))->setTimezone($tz);
                 $next = [
                     'opponent' => $r['next_opponent'],

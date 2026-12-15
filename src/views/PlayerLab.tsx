@@ -17,6 +17,7 @@ import { MatchupMatrix } from '../components/lab/MatchupMatrix';
 import { EdgeBreakdownCard } from '../components/lab/EdgeBreakdown';
 import { OddsStrip } from '../components/lab/OddsStrip';
 import { CorrelatedStacks } from '../components/lab/CorrelatedStacks';
+import { CustomLegButton } from '../components/lab/CustomLegButton';
 import { SaveButton, SlipButton } from '../components/props/PropBits';
 
 const DEFAULT_PLAYER = 'higgins';
@@ -229,6 +230,8 @@ export function PlayerLab() {
               step={def.step}
               marketShort={def.short}
             />
+
+            <CustomLegButton player={player} market={market} threshold={threshold} side={side} prop={prop} logs={allLogs} />
 
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <StatTile

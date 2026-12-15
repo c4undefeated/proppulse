@@ -15,6 +15,8 @@ interface SlipState {
   has: (id: string) => boolean;
   add: (legs: SlipLeg | SlipLeg[], toast?: string) => void;
   remove: (id: string) => void;
+  /** Change a leg in place without a toast (e.g. typing a custom leg's odds). */
+  update: (id: string, patch: Partial<Omit<SlipLeg, 'id'>>) => void;
   toggle: (leg: SlipLeg) => void;
   clear: () => void;
   toast: Toast | null;
@@ -76,6 +78,10 @@ export function SlipProvider({ children }: { children: ReactNode }) {
   );
 
   const remove = useCallback((id: string) => setLegs((prev) => prev.filter((l) => l.id !== id)), []);
+  const update = useCallback(
+    (id: string, patch: Partial<Omit<SlipLeg, 'id'>>) => setLegs((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l))),
+    [],
+  );
   const has = useCallback((id: string) => legs.some((l) => l.id === id), [legs]);
   const toggle = useCallback(
     (leg: SlipLeg) => {
@@ -89,8 +95,8 @@ export function SlipProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(() => setLegs([]), []);
 
   const value = useMemo(
-    () => ({ legs, stake, setStake, has, add, remove, toggle, clear, toast }),
-    [legs, stake, has, add, remove, toggle, clear, toast],
+    () => ({ legs, stake, setStake, has, add, remove, update, toggle, clear, toast }),
+    [legs, stake, has, add, remove, update, toggle, clear, toast],
   );
   return <SlipCtx.Provider value={value}>{children}</SlipCtx.Provider>;
 }
