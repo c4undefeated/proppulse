@@ -166,5 +166,21 @@ $check('same game: opponents', pp_same_game($g('JAX', 'PIT'), $g('PIT', 'JAX')))
 $check('same game: two games on one date are not', !pp_same_game($g('JAX', 'HOU'), $g('PIT', 'CLE')));
 $check('same game: other dates are not', !pp_same_game($g('JAX', 'HOU'), $g('JAX', 'HOU', '2026-11-30')));
 
+// ---------------------------------------------------------------- post-game catch-up (/scores)
+$waiting = ['53210' => [strtotime('2026-12-15T01:15:00Z'), 'Jacksonville Jaguars', 'Pittsburgh Steelers'],
+    '53211' => [strtotime('2026-12-14T18:00:00Z'), 'Houston Texans', 'Tennessee Titans'],
+    '53212' => [strtotime('2026-12-14T18:00:00Z'), 'Chicago Bears', 'Detroit Lions']];
+$fg = PropLineGameLogs::finishedGames('NFL', [
+    ['id' => '53210', 'home_team' => 'Jacksonville Jaguars', 'away_team' => 'Pittsburgh Steelers', 'home_score' => 20, 'away_score' => 17, 'completed' => true, 'commence_time' => '2026-12-15T01:15:00Z'],
+    ['id' => '53211', 'status' => 'in_progress', 'home_team' => 'Houston Texans', 'away_team' => 'Tennessee Titans', 'completed' => false],
+    ['id' => '53212', 'status' => 'postponed', 'home_team' => 'Chicago Bears', 'away_team' => 'Detroit Lions'],
+    ['id' => '99999', 'status' => 'final', 'home_team' => 'Dallas Cowboys', 'away_team' => 'New York Giants'],
+], $waiting);
+$check('scores: a final game gives both teams', ($fg['final']['53210'] ?? null) === ['JAX', 'PIT']);
+$check('scores: a game still on is not final', !isset($fg['final']['53211']) && !in_array('53211', $fg['closed'], true));
+$check('scores: a postponed game is closed', $fg['closed'] === ['53212']);
+$check('scores: games we are not waiting on are ignored', count($fg['final']) === 1);
+$check('scores: object envelope accepted', isset(PropLineGameLogs::finishedGames('NFL', ['data' => [['id' => '53210', 'status' => 'final']]], $waiting)['final']['53210']));
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

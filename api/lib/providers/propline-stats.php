@@ -16,6 +16,11 @@
  */
 declare(strict_types=1);
 
+/** A shared name we cannot resolve to one PropLine player (no team to tell them apart). */
+final class AmbiguousPlayer extends RuntimeException
+{
+}
+
 final class PropLineGameLogs
 {
     /** PropPulse log column → PropLine stat_type(s), per sport. Several names are summed. */
@@ -86,17 +91,27 @@ final class PropLineGameLogs
      *
      * @return array{players:int, games:int, failed:int, due:int}
      */
-    public function run(string $sport, bool $dryRun, int $max): array
+    public function run(string $sport, bool $dryRun, int $max, array $postGame = []): array
     {
         $key = PropLineProvider::SPORTS[$sport] ?? null;
-        $done = ['players' => 0, 'games' => 0, 'failed' => 0, 'due' => 0];
+        $done = ['players' => 0, 'games' => 0, 'failed' => 0, 'due' => 0, 'skipped' => 0];
         if ($key === null) {
             return $done;
         }
         $hours = (int) PROPLINE_STATS_HOURS;
-        $stale = "p.sport = ? AND p.is_tracked = 1 AND (p.logs_synced_at IS NULL OR p.logs_synced_at < UTC_TIMESTAMP() - INTERVAL $hours HOUR)";
+        // Players whose team just finished a game (team => UTC time we saw it final) and whose logs
+        // were last read before that: their new box score goes in now, not at the next 12 h refresh.
+        $just = [];
+        $justArgs = [];
+        foreach ($postGame as $team => $finalAt) {
+            $just[] = '(p.team = ? AND (p.logs_synced_at IS NULL OR p.logs_synced_at < ?))';
+            array_push($justArgs, (string) $team, (string) $finalAt);
+        }
+        $justSql = $just ? '(' . implode(' OR ', $just) . ')' : 'FALSE';
+        $stale = "p.sport = ? AND p.is_tracked = 1 AND (p.logs_synced_at IS NULL OR p.logs_synced_at < UTC_TIMESTAMP() - INTERVAL $hours HOUR OR $justSql)";
+        $args = array_merge([$sport], $justArgs);
         $count = $this->db->prepare("SELECT COUNT(*) FROM players p WHERE $stale");
-        $count->execute([$sport]);
+        $count->execute($args);
         $done['due'] = (int) $count->fetchColumn();
         $players = $this->db->prepare(
             "SELECT p.id, p.full_name, p.team, p.position, p.propline_id,
@@ -104,11 +119,12 @@ final class PropLineGameLogs
                         AND (l.sport <> 'NBA' OR l.tov IS NOT NULL)) AS n
                FROM players p
               WHERE $stale
-              ORDER BY (p.next_game_at BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 36 HOUR) DESC,
+              ORDER BY " . ($just ? "$justSql DESC, " : '') . "
+                       (p.next_game_at BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 36 HOUR) DESC,
                        p.logs_synced_at IS NULL DESC, p.logs_synced_at, p.sort_order, p.full_name
               LIMIT " . max(1, $max)
         );
-        $players->execute([$sport]);
+        $players->execute(array_merge($args, $justArgs)); // the ORDER BY repeats the post-game terms
         $mark = $this->db->prepare('UPDATE players SET logs_synced_at = UTC_TIMESTAMP(), propline_id = COALESCE(propline_id, ?) WHERE id = ?');
         foreach ($players->fetchAll() as $p) {
             if ($this->quotaRemaining !== null && $this->quotaRemaining <= (int) PROPLINE_DAILY_RESERVE) {
@@ -142,6 +158,12 @@ final class PropLineGameLogs
                 }
                 $done['players']++;
                 $done['games'] += count($rows);
+            } catch (AmbiguousPlayer $e) {
+                // Two PropLine players share the name and we cannot tell which is ours: try again at
+                // the next refresh instead of failing every run.
+                $done['skipped']++;
+                $this->log->info("  game logs: {$p['full_name']} skipped: " . $e->getMessage());
+                $dryRun || $mark->execute([null, $p['id']]);
             } catch (Throwable $e) {
                 $done['failed']++;
                 $this->log->warn("  game logs: {$p['full_name']} failed: " . $e->getMessage());
@@ -152,6 +174,39 @@ final class PropLineGameLogs
             }
         }
         return $done;
+    }
+
+    /** Hours after the start a game in each league is usually over (before that, scores are not asked). */
+    public const GAME_HOURS = ['NFL' => 3.0, 'NBA' => 2.25, 'NHL' => 2.25, 'MLB' => 2.5, 'EPL' => 1.75, 'UFC' => 3.0];
+
+    /**
+     * Read PropLine /v1/sports/{key}/scores: which of the games we are waiting on are over.
+     * Public and static so it can be tested against fixtures.
+     *
+     * @param array<string, array{0:int,1:string,2:string}> $waiting event id => [start, home, away]
+     * @return array{final: array<string, array{0:string,1:string}>, closed: array<int, string>}
+     *         final: event id => [home abbr, away abbr]; closed: called-off games (nothing to read)
+     */
+    public static function finishedGames(string $sport, mixed $json, array $waiting): array
+    {
+        $rows = is_array($json) ? (array_is_list($json) ? $json : (array) ($json['data'] ?? $json['scores'] ?? $json['events'] ?? [])) : [];
+        $out = ['final' => [], 'closed' => []];
+        foreach ($rows as $g) {
+            $id = is_array($g) && is_scalar($g['id'] ?? null) ? (string) $g['id'] : '';
+            if ($id === '' || !isset($waiting[$id])) {
+                continue;
+            }
+            $status = (string) ($g['status'] ?? (($g['completed'] ?? false) === true ? 'final' : ''));
+            if ($status === 'final') {
+                $out['final'][$id] = [
+                    pp_team_abbr($sport, (string) ($g['home_team'] ?? $waiting[$id][1])) ?? '',
+                    pp_team_abbr($sport, (string) ($g['away_team'] ?? $waiting[$id][2])) ?? '',
+                ];
+            } elseif (in_array($status, ['cancelled', 'postponed', 'expired', 'retired', 'walkover'], true)) {
+                $out['closed'][] = $id;
+            }
+        }
+        return $out;
     }
 
     /** A PropLine id may only be stored on one player per league. */
@@ -190,7 +245,7 @@ final class PropLineGameLogs
             }
         }
         if ($match === null) {
-            throw new RuntimeException("PropLine has several players named {$p['full_name']} and none on {$p['team']}");
+            throw new AmbiguousPlayer("PropLine has several players named {$p['full_name']} and none on " . ($p['team'] !== '' ? $p['team'] : 'a known team'));
         }
         return $this->get($base . rawurlencode($match) . $q);
     }
