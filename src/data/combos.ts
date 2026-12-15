@@ -1,3 +1,4 @@
+import { SPORT_STATS } from './constants';
 import type { Dataset, GameLog, Player, StatKey } from './types';
 
 /**
@@ -56,14 +57,37 @@ const comboStats = (sport: Player['sport'] | undefined, log: GameLog): GameLog =
   return stats === log.stats ? log : { ...log, stats };
 };
 
+/**
+ * Every market a player has data for: the listed ones, every stat he recorded in his game logs (combined and
+ * Yes/No ones are added by the rules above, not from the logs) and every market with a current
+ * price. In league order, so the tabs don't reshuffle from one sync to the next.
+ */
+const allMarkets = (p: Player, logged: Set<StatKey> | undefined, priced: Set<StatKey> | undefined): StatKey[] => {
+  const order = SPORT_STATS[p.sport];
+  const have = new Set<StatKey>(p.markets);
+  logged?.forEach((k) => !COMBOS[k] && !DERIVED_FLAGS.includes(k) && have.add(k));
+  priced?.forEach((k) => have.add(k));
+  const out = comboMarkets({ ...p, markets: [...have] });
+  return out.filter((k) => order.includes(k)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+};
+
 /** Adds combined markets to players and their values to game logs. Safe to run twice. */
 export const withCombos = (d: Dataset): Dataset => {
   const sportOf = new Map(d.players.map((p) => [p.id, p.sport]));
+  const logged = new Map<string, Set<StatKey>>();
+  d.logs.forEach((l) => {
+    const s = logged.get(l.playerId) ?? new Set<StatKey>();
+    // A stat counts once he actually recorded some (a QB's logs carry receiving yards as 0).
+    (Object.keys(l.stats) as StatKey[]).forEach((k) => (l.stats[k] ?? 0) > 0 && s.add(k));
+    logged.set(l.playerId, s);
+  });
+  const priced = new Map<string, Set<StatKey>>();
+  d.props.forEach((x) => priced.set(x.playerId, (priced.get(x.playerId) ?? new Set<StatKey>()).add(x.market)));
   return {
     ...d,
     players: d.players.map((p) => {
-      const markets = comboMarkets(p);
-      return markets.length === p.markets.length ? p : { ...p, markets };
+      const markets = allMarkets(p, logged.get(p.id), priced.get(p.id));
+      return markets.join() === p.markets.join() ? p : { ...p, markets };
     }),
     logs: d.logs.map((l) => comboStats(sportOf.get(l.playerId), l)),
   };
