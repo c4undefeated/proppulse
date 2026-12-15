@@ -171,6 +171,31 @@ foreach ($sports as $sport) {
     $summary[] = sprintf('| %s | ok | %d | %d | %d | %d / %d |', $sport, $upcoming, count($quotes), count($players), count($found), count($found) + count($absent));
 }
 
+
+// Game-log probe (temporary): what /players/{id}/games returns for a few players. Prints dates,
+// status and a few stats only.
+$p('### Game-log probe');
+foreach (['espn:4430539' => 'Brenton Strange', 'espn:4882093' => 'Bhayshul Tuten', 'espn:4432620' => 'Parker Washington'] as $pid => $name) {
+    foreach ([$pid, $name] as $who) {
+        $url = rtrim((string) PROPLINE_BASE, '/') . '/v1/sports/americanfootball_nfl/players/' . rawurlencode($who) . '/games?limit=5';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_ENCODING => '',
+            CURLOPT_HTTPHEADER => ['Accept: application/json', 'User-Agent: PropPulse-Check/1.0', 'X-API-Key: ' . $key]]);
+        $body = curl_exec($ch);
+        $st = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        $j = json_decode((string) $body, true);
+        $p("- `$who` → HTTP $st · player_id " . json_encode($j['player_id'] ?? null) . (is_array($j) && isset($j['detail']) ? ' · ' . substr(json_encode($j['detail']), 0, 200) : ''));
+        foreach ((array) ($j['games'] ?? []) as $g) {
+            $s = (array) ($g['stats'] ?? []);
+            $p(sprintf('  - %s · %s · %s · %s vs %s · rec %s · rec_yds %s · targets %s · %d stat types',
+                $g['commence_time'] ?? '?', $g['status'] ?? '?', $g['season_type'] ?? '?', $g['team_abbr'] ?? '?', $g['opponent_abbr'] ?? '?',
+                json_encode($s['receptions'] ?? null), json_encode($s['receiving_yards'] ?? null), json_encode($s['receiving_targets'] ?? $s['targets'] ?? null), count($s)));
+        }
+    }
+}
+$p();
+
 array_splice($out, 4, 0, [
     '| League | Request | Upcoming events | Main-line quotes | Players in feed | Tracked players priced |',
     '| --- | --- | --- | --- | --- | --- |',
