@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Calculator, Layers, Link2, Plus, Trash2, X } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BOOKS, BOOK_ORDER, MARKETS } from '../data/constants';
 import type { BookKey, SlipLeg } from '../data/types';
 import { useData } from '../context/DataContext';
@@ -45,10 +45,48 @@ function Metric({ label, value, sub, tone, info }: { label: string; value: strin
   );
 }
 
+/** American odds as typed: "+150", "150" or "-110". Anything between -100 and +100 isn't a valid price. */
+const parseAmerican = (raw: string): number | null => {
+  const n = Number(raw.trim().replace(/^\+/, ''));
+  return raw.trim() !== '' && Number.isFinite(n) && Math.abs(n) >= 100 ? Math.round(n) : null;
+};
+
+/** Odds box for a custom leg: the price your book shows for that line, so the parlay can be priced. */
+function OddsInput({ value, onChange, label }: { value: number | null; onChange: (v: number | null) => void; label: string }) {
+  const [text, setText] = useState(value !== null ? fmtOdds(value) : '');
+  useEffect(() => {
+    // Follow outside changes (over/under flip clears the price) without fighting the user's typing.
+    // A half-typed price ("-1") parses to null too, so only resync when the two really disagree.
+    if (parseAmerican(text) !== value) setText(value !== null ? fmtOdds(value) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const invalid = text.trim() !== '' && parseAmerican(text) === null;
+  return (
+    <input
+      type="text"
+      inputMode="text"
+      enterKeyHint="done"
+      placeholder="e.g. -110"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseAmerican(e.target.value));
+      }}
+      className={cn(
+        'w-20 rounded-full bg-black/25 px-2 py-1 text-center text-sm font-bold text-text outline-none num placeholder:text-xs placeholder:font-normal placeholder:text-slate-500',
+        invalid && 'ring-1 ring-neg/70',
+      )}
+      aria-label={label}
+      aria-invalid={invalid}
+      title="American odds, e.g. -110 or +150"
+    />
+  );
+}
+
 export function SlipBuilder() {
   const { dataset, index, demo } = useData();
   const { openPlayer, go } = useNav();
-  const { legs, stake, setStake, remove, clear, add } = useSlip();
+  const { legs, stake, setStake, remove, clear, add, update } = useSlip();
   const { save, findOpen } = usePicks();
 
   // ------------------------------------------------------------------ per-leg model probability
@@ -61,15 +99,18 @@ export function SlipBuilder() {
         const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side);
         const sharp = prop ? sharpBook(prop) : undefined;
         const sharpFair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : null;
-        const implied = americanToProb(leg.odds);
+        const implied = leg.odds !== null ? americanToProb(leg.odds) : null;
         // Market anchor: sharp no-vig when available, otherwise this price's implied probability.
         const fair = sharpFair ?? implied;
         // Blend sample hit rate with the market anchor (sample-size weighted) to tame small-sample noise.
+        // A custom leg with no price has no anchor: its own record, kept off 0% / 100% by one
+        // imaginary hit and miss ((hits + 1) / (games + 2)), so 20/20 reads 95%, not a certainty.
         const w = hit.total / (hit.total + 20);
-        const p = hit.total ? w * hit.rate + (1 - w) * fair : fair;
+        const p: number | null =
+          fair !== null ? (hit.total ? w * hit.rate + (1 - w) * fair : fair) : hit.total ? (hit.hits + 1) / (hit.total + 2) : null;
         // A leg whose price is no longer offered (line moved / book dropped it) is flagged, not silently repriced.
-        const live = prop?.books.find((b) => b.book === leg.book);
-        const priceChanged = !live || live.line !== leg.line || live[leg.side] !== leg.odds;
+        const live = leg.book ? prop?.books.find((b) => b.book === leg.book) : undefined;
+        const priceChanged = !leg.custom && (!live || live.line !== leg.line || live[leg.side] !== leg.odds);
         return { leg, player, prop, hit, implied, sharpFair, p, priceChanged, live };
       }),
     [legs, index],
@@ -96,15 +137,22 @@ export function SlipBuilder() {
     return { pairs: out, thin: thinPairs };
   }, [legs, index]);
 
-  const decimal = legs.reduce((acc, l) => acc * americanToDecimal(l.odds), 1);
-  const independent = legModels.reduce((acc, m) => acc * m.p, 1);
+  // The parlay is priced only when every leg has odds (a custom leg may not); the hit chance
+  // needs every leg to have either game logs or a price.
+  const unpriced = legs.filter((l) => l.odds === null).length;
+  const priced = legs.length > 0 && unpriced === 0;
+  const decimal = legs.reduce((acc, l) => acc * (l.odds !== null ? americanToDecimal(l.odds) : 1), 1);
+  const unknownLegs = legModels.filter((m) => m.p === null).length;
+  const probs = legModels.map((m) => m.p ?? 0);
+  const independent = probs.reduce((acc, p) => acc * p, 1);
   const corrFactor = pairs.reduce((acc, p) => acc * p.lift, 1);
-  const minLeg = legModels.length ? Math.min(...legModels.map((m) => m.p)) : 0;
-  const adjusted = legs.length ? Math.min(minLeg, independent * corrFactor) : 0;
-  const implied = legs.length ? 1 / decimal : 0;
-  const ev = legs.length ? adjusted * decimal - 1 : 0;
-  const payout = stake * decimal;
-  const books = [...new Set(legs.map((l) => l.book))];
+  const minLeg = probs.length ? Math.min(...probs) : 0;
+  const hasChance = legs.length > 0 && unknownLegs === 0;
+  const adjusted = hasChance ? Math.min(minLeg, independent * corrFactor) : 0;
+  const implied = priced ? 1 / decimal : 0;
+  const ev = priced && hasChance ? adjusted * decimal - 1 : 0;
+  const payout = priced ? stake * decimal : 0;
+  const books = [...new Set(legs.flatMap((l) => (l.book ? [l.book] : [])))];
 
   // ------------------------------------------------------------------ suggestions
   const suggestions = useMemo(() => {
@@ -123,6 +171,12 @@ export function SlipBuilder() {
 
   const flip = (leg: SlipLeg) => {
     const side = leg.side === 'over' ? 'under' : 'over';
+    if (leg.custom) {
+      // Same threshold, other side; the odds you typed were for the old side.
+      remove(leg.id);
+      add({ ...leg, id: legId(leg.playerId, leg.market, side), side, odds: null }, `Switched to ${side === 'over' ? '≥' : '<'} ${fmtNum(leg.line)}`);
+      return;
+    }
     const best = bestPriceOrNull(index.props.get(`${leg.playerId}:${leg.market}`), side);
     if (!best) return;
     remove(leg.id);
@@ -229,8 +283,10 @@ export function SlipBuilder() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{player.name}</p>
                         <p className="truncate text-sm">
-                          <span className={leg.side === 'over' ? 'font-semibold text-accent' : 'font-semibold text-teal'}>{sideWord(leg.side)}</span> <span className="num">{fmtNum(leg.line)}</span>{' '}
-                          <span className="text-muted">{MARKETS[leg.market].label}</span>
+                          <span className={leg.side === 'over' ? 'font-semibold text-accent' : 'font-semibold text-teal'}>
+                            {leg.custom ? (leg.side === 'over' ? '≥' : '<') : sideWord(leg.side)}
+                          </span>{' '}
+                          <span className="num">{fmtNum(leg.line)}</span> <span className="text-muted">{MARKETS[leg.market].label}</span>
                         </p>
                       </div>
                       <div className="flex shrink-0 gap-1">
@@ -244,52 +300,71 @@ export function SlipBuilder() {
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] py-0.5 pl-0.5 pr-1">
-                        <BookDot book={leg.book} className="h-6 min-w-6" />
-                        <span className="sr-only">Sportsbook</span>
-                        <select
-                          value={leg.book}
-                          onChange={(e) => switchBook(leg, e.target.value as BookKey)}
-                          className="cursor-pointer bg-transparent py-1 pr-1 text-sm font-bold text-text outline-none num"
-                          aria-label={`Sportsbook for ${player.lastName}`}
-                        >
-                          {quoting.length ? (
-                            quoting.map((bk) => {
-                              const b = prop!.books.find((x) => x.book === bk)!;
-                              return (
-                                <option key={bk} value={bk} className="bg-surface">
-                                  {BOOKS[bk].abbr} {fmtOdds(b[leg.side])}
-                                  {b.line !== leg.line ? ` @ ${fmtNum(b.line)}` : ''}
-                                </option>
-                              );
-                            })
-                          ) : (
-                            <option value={leg.book}>
-                              {BOOKS[leg.book].abbr} {fmtOdds(leg.odds)}
-                            </option>
-                          )}
-                        </select>
-                      </label>
-                      <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title="Implied probability of this price">
-                        Implied {fmtPct(legImplied, 1)}
-                      </span>
-                      <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title={sharpFair !== null ? 'Pinnacle no-vig fair probability' : 'No sharp price at this line'}>
-                        Fair {sharpFair !== null ? fmtPct(sharpFair, 1) : '—'}
-                      </span>
-                      <span className="rounded-full bg-teal/10 px-2.5 py-1 text-[11px] font-semibold text-teal num" title="Model estimate: L20 hit rate blended with the market">
-                        Model {fmtPct(p, 1)}
+                      {leg.custom || !leg.book ? (
+                        <>
+                          <span className="rounded-full border border-dashed border-accent/40 px-2.5 py-1 text-[11px] font-semibold text-accent" title="Your own threshold from Player Lab — no sportsbook price">
+                            Your line
+                          </span>
+                          <label className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] py-0.5 pl-3 pr-1">
+                            <span className="text-[11px] text-muted">Odds</span>
+                            <OddsInput value={leg.odds} onChange={(odds) => update(leg.id, { odds })} label={`Odds your sportsbook shows for ${player.lastName}`} />
+                          </label>
+                        </>
+                      ) : (
+                        <label className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] py-0.5 pl-0.5 pr-1">
+                          <BookDot book={leg.book} className="h-6 min-w-6" />
+                          <span className="sr-only">Sportsbook</span>
+                          <select
+                            value={leg.book}
+                            onChange={(e) => switchBook(leg, e.target.value as BookKey)}
+                            className="cursor-pointer bg-transparent py-1 pr-1 text-sm font-bold text-text outline-none num"
+                            aria-label={`Sportsbook for ${player.lastName}`}
+                          >
+                            {quoting.length ? (
+                              quoting.map((bk) => {
+                                const b = prop!.books.find((x) => x.book === bk)!;
+                                return (
+                                  <option key={bk} value={bk} className="bg-surface">
+                                    {BOOKS[bk].abbr} {fmtOdds(b[leg.side])}
+                                    {b.line !== leg.line ? ` @ ${fmtNum(b.line)}` : ''}
+                                  </option>
+                                );
+                              })
+                            ) : (
+                              <option value={leg.book}>
+                                {BOOKS[leg.book].abbr} {leg.odds !== null ? fmtOdds(leg.odds) : ''}
+                              </option>
+                            )}
+                          </select>
+                        </label>
+                      )}
+                      {legImplied !== null && (
+                        <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title="Implied probability of this price">
+                          Implied {fmtPct(legImplied, 1)}
+                        </span>
+                      )}
+                      {!(leg.custom && sharpFair === null) && (
+                        <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num" title={sharpFair !== null ? 'Pinnacle no-vig fair probability' : 'No sharp price at this line'}>
+                          Fair {sharpFair !== null ? fmtPct(sharpFair, 1) : '—'}
+                        </span>
+                      )}
+                      <span
+                        className="rounded-full bg-teal/10 px-2.5 py-1 text-[11px] font-semibold text-teal num"
+                        title={legImplied === null && sharpFair === null ? 'Estimate from the last 20 games only: (hits + 1) / (games + 2)' : 'Model estimate: L20 hit rate blended with the market'}
+                      >
+                        {p === null ? 'No games yet' : `Model ${fmtPct(p, 1)}`}
                       </span>
                       <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] text-muted num">
                         L20 {hit.total ? `${hit.hits}/${hit.total}` : '—'}
                       </span>
-                      {prop && <FreshBadge at={prop.updatedAt} compact />}
+                      {prop && !leg.custom && <FreshBadge at={prop.updatedAt} compact />}
                     </div>
                     {priceChanged && (
                       <p className="mt-2 flex items-start gap-1.5 text-[11px] text-warn">
                         <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                        {live
+                        {live && leg.book
                           ? `${BOOKS[leg.book].name} now shows ${sideLetter(leg.side)} ${fmtNum(live.line)} ${fmtOdds(live[leg.side])} — the slip still uses the price you added.`
-                          : `${BOOKS[leg.book].name} no longer lists this prop in the current data.`}
+                          : `${leg.book ? BOOKS[leg.book].name : 'The book'} no longer lists this prop in the current data.`}
                       </p>
                     )}
                   </li>
@@ -342,8 +417,30 @@ export function SlipBuilder() {
       <div className="space-y-5 xl:col-span-5">
         <Bento title="Parlay math" subtitle="Estimates from historical data and market prices — not guarantees" icon={<Calculator size={15} />} info="parlay" className="xl:sticky xl:top-24">
           <div className="grid grid-cols-2 gap-3">
-            <Metric label="Combined odds" value={legs.length ? fmtOdds(decimalToAmerican(decimal)) : '—'} sub={legs.length ? `${decimal.toFixed(2)} decimal · ${fmtPct(implied, 1)} implied` : 'No legs yet'} />
-            <Metric label="Est. hit chance" info="modelProb" value={legs.length ? fmtPct(adjusted, 1) : '—'} sub={legs.length ? `${fmtPct(independent, 1)} if legs were independent` : undefined} tone="text-teal" />
+            <Metric
+              label="Combined odds"
+              value={priced ? fmtOdds(decimalToAmerican(decimal)) : '—'}
+              sub={
+                !legs.length
+                  ? 'No legs yet'
+                  : priced
+                    ? `${decimal.toFixed(2)} decimal · ${fmtPct(implied, 1)} implied`
+                    : `Add odds to ${unpriced} custom leg${unpriced === 1 ? '' : 's'} to price it`
+              }
+            />
+            <Metric
+              label="Est. hit chance"
+              info="modelProb"
+              value={hasChance ? fmtPct(adjusted, 1) : '—'}
+              sub={
+                !legs.length
+                  ? undefined
+                  : hasChance
+                    ? `${fmtPct(independent, 1)} if legs were independent`
+                    : `${unknownLegs} leg${unknownLegs === 1 ? ' has' : 's have'} no games or price yet`
+              }
+              tone="text-teal"
+            />
             <Metric
               label="Correlation adj."
               info="coHit"
@@ -354,8 +451,8 @@ export function SlipBuilder() {
             <Metric
               label="Est. value"
               info="ev"
-              value={legs.length ? `${ev >= 0 ? '+' : ''}${fmtPct(ev, 1)}` : '—'}
-              sub={legs.length ? `${ev >= 0 ? '+' : '−'}${money(Math.abs(ev * stake))} on ${money(stake)} (model)` : undefined}
+              value={priced && hasChance ? `${ev >= 0 ? '+' : ''}${fmtPct(ev, 1)}` : '—'}
+              sub={priced && hasChance ? `${ev >= 0 ? '+' : '−'}${money(Math.abs(ev * stake))} on ${money(stake)} (model)` : legs.length ? 'Needs a price on every leg' : undefined}
               tone={ev >= 0 ? 'text-pos' : 'text-neg'}
             />
           </div>
@@ -373,7 +470,7 @@ export function SlipBuilder() {
                 className="no-spin w-full min-w-0 bg-transparent font-display text-lg font-bold text-text outline-none num"
                 aria-label="Stake in dollars"
               />
-              <span className="shrink-0 rounded-full bg-accent px-3.5 py-2 text-sm font-bold text-ink num">Pays {money(legs.length ? payout : 0)}</span>
+              <span className="shrink-0 rounded-full bg-accent px-3.5 py-2 text-sm font-bold text-ink num">Pays {priced ? money(payout) : '—'}</span>
             </label>
             <div className="flex flex-wrap gap-2">
               {QUICK_STAKES.map((s) => (
@@ -382,12 +479,18 @@ export function SlipBuilder() {
                 </button>
               ))}
             </div>
-            {legs.length > 0 && <p className="text-xs text-muted num">Profit if every leg wins: {money(Math.max(0, payout - stake))}</p>}
+            {priced && <p className="text-xs text-muted num">Profit if every leg wins: {money(Math.max(0, payout - stake))}</p>}
             <div className="space-y-2 rounded-2xl bg-white/[0.04] px-3.5 py-3 text-[11px] leading-relaxed text-muted">
               <p>
                 <strong className="text-slate-300">How this is estimated:</strong> each leg's L20 hit rate is blended with Pinnacle's no-vig price (or the leg's own implied price when
                 Pinnacle isn't quoting), then multiplied with the measured, shrunk co-hit lift of linked pairs. Pairs with under 5 shared games get no adjustment.
               </p>
+              {legs.some((l) => l.custom) && (
+                <p>
+                  <strong className="text-slate-300">Your lines</strong> (added from a Player Lab threshold) have no sportsbook price, so their chance comes from the last 20 games alone:
+                  (hits + 1) / (games + 2), which keeps 20/20 at 95% rather than a certainty. Type the odds your book shows for that line to blend in the market and price the parlay.
+                </p>
+              )}
               <p>Sportsbooks price same-game correlation too, so a real same-game parlay usually pays less than these multiplied odds.</p>
               {books.length > 1 && (
                 <p className="text-warn">

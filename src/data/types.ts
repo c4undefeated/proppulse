@@ -143,9 +143,14 @@ export interface SlipLeg {
   playerId: string;
   market: StatKey;
   side: Side;
+  /** Over hits at value >= line, under at value < line (the Player Lab threshold rule). */
   line: number;
-  odds: number;
-  book: BookKey;
+  /** American odds. Null on a custom leg until you type the price your book shows. */
+  odds: number | null;
+  /** Null on a custom leg: it is your own threshold, not a posted sportsbook price. */
+  book: BookKey | null;
+  /** Added from a Player Lab research threshold rather than a sportsbook price. */
+  custom?: boolean;
 }
 
 // ------------------------------------------------------------------------------- data status
