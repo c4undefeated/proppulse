@@ -225,3 +225,51 @@ export interface PickRecord {
   /** True when the status was set from the final box score (the user can still change it). */
   autoSettled?: boolean;
 }
+
+// ------------------------------------------------------------------------------- games tab
+/** One book's quote for one side of a game line (api/get-games.php). */
+export interface GameLineQuote {
+  book: BookKey;
+  market: 'h2h' | 'spreads' | 'totals';
+  side: 'home' | 'away' | 'draw' | 'over' | 'under';
+  /** Spread / total; null for the moneyline. */
+  point: number | null;
+  price: number;
+  openPoint: number | null;
+  openPrice: number;
+}
+
+export interface Game {
+  sport: Sport;
+  eventId: string;
+  home: string;
+  away: string;
+  homeAbbr: string;
+  awayAbbr: string;
+  startsAt: string;
+  /** upcoming | in_progress | final | postponed | cancelled | … */
+  status: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  /** Last time the odds feed listed the game (its lines are as of then). */
+  linesAt: string | null;
+  lines: GameLineQuote[];
+  /** Each team's last 10 finals, newest first. */
+  form?: { home: TeamResult[]; away: TeamResult[] };
+  /** The two teams' last meetings, newest first. */
+  h2h?: { date: string; home: string; away: string; homeScore: number; awayScore: number }[];
+}
+
+/** One past final from a team's side. */
+export interface TeamResult {
+  date: string;
+  /** Opponent code (or name when we have no code). */
+  opp: string;
+  home: boolean;
+  /** Points / goals / runs for and against. */
+  pf: number;
+  pa: number;
+  /** The team's own closing spread and the closing total, when we stored that game's lines. */
+  spread: number | null;
+  total: number | null;
+}

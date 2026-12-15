@@ -102,7 +102,20 @@ final class PropLineProvider implements OddsProvider
     /** Single-outcome markets: one Yes price per player, line fixed at 0.5. */
     private const YES_NO_MARKETS = ['tds', 'goals', 'dbl_dbl', 'trp_dbl'];
 
+    /** Game-line markets per sport (PropLine keys; UFC fights have a moneyline only). */
+    public const GAME_MARKETS = [
+        'NFL' => ['h2h', 'spreads', 'totals'],
+        'NBA' => ['h2h', 'spreads', 'totals'],
+        'MLB' => ['h2h', 'spreads', 'totals'],
+        'NHL' => ['h2h', 'spreads', 'totals'],
+        'EPL' => ['h2h', 'spreads', 'totals'],
+        'UFC' => ['h2h'],
+    ];
+
     public ?int $quotaRemaining = null;
+
+    /** @var array{events: array<int, array<string, mixed>>, lines: array<int, array<string, mixed>>} */
+    private array $games = ['events' => [], 'lines' => []];
 
     /** @var array<int, array{home_team:string, away_team:string, commence_time:string}> */
     private array $events = [];
@@ -137,7 +150,8 @@ final class PropLineProvider implements OddsProvider
             return [];
         }
         $url = rtrim((string) PROPLINE_BASE, '/') . '/v1/sports/' . self::SPORTS[$sport] . '/odds?' . http_build_query([
-            'markets' => implode(',', array_keys(self::MARKETS[$sport])),
+            // Game lines ride along in the same request (no extra quota): moneyline, spread, total.
+            'markets' => implode(',', array_merge(array_keys(self::MARKETS[$sport]), self::GAME_MARKETS[$sport] ?? [])),
             'bookmakers' => implode(',', array_keys(self::BOOKS)),
         ]);
         $json = $this->http->getJson($url, ['X-API-Key: ' . PROPLINE_API_KEY]);
@@ -146,6 +160,7 @@ final class PropLineProvider implements OddsProvider
 
         $quotes = self::parse($sport, $json);
         $this->events = self::upcoming($json);
+        $this->games = self::gameLines($sport, $json);
         $this->log->info('  PropLine: ' . count($quotes) . " normalized $sport quotes"
             . ($this->quotaRemaining !== null ? " · {$this->quotaRemaining} requests left today" : ''));
         return $quotes;
@@ -227,6 +242,120 @@ final class PropLineProvider implements OddsProvider
     public function upcomingEvents(): array
     {
         return $this->events;
+    }
+
+    /** Game lines from the last fetchQuotes() (see gameLines()). */
+    public function games(): array
+    {
+        return $this->games;
+    }
+
+    /**
+     * Moneyline / spread / total per book for every game not yet started. Public and static for tests.
+     * A spread or total quoted at several points by one book keeps its most balanced pair (its main
+     * line); alternate line_types are skipped. Live and completed events are skipped (their last
+     * pre-game lines stay stored as the closing line).
+     *
+     * @return array{events: array<int, array{id:string, home:string, away:string, commence:string}>,
+     *               lines: array<int, array{eventId:string, book:string, market:string, side:string, point:?float, price:int}>}
+     */
+    public static function gameLines(string $sport, mixed $json): array
+    {
+        $out = ['events' => [], 'lines' => []];
+        $want = self::GAME_MARKETS[$sport] ?? [];
+        foreach (self::events($json) as $ev) {
+            if (!is_array($ev) || !isset($ev['id'], $ev['commence_time'], $ev['home_team'], $ev['away_team'])
+                || ($ev['live'] ?? false) === true || ($ev['completed'] ?? false) === true) {
+                continue;
+            }
+            $ts = strtotime((string) $ev['commence_time']);
+            if ($ts === false) {
+                continue;
+            }
+            $id = (string) $ev['id'];
+            $home = (string) $ev['home_team'];
+            $away = (string) $ev['away_team'];
+            $out['events'][] = ['id' => $id, 'home' => $home, 'away' => $away, 'commence' => gmdate('Y-m-d H:i:s', $ts)];
+            foreach ((array) ($ev['bookmakers'] ?? []) as $bm) {
+                $book = self::BOOKS[$bm['key'] ?? ''] ?? null;
+                if ($book === null || !is_array($bm['markets'] ?? null)) {
+                    continue;
+                }
+                foreach ($bm['markets'] as $mk) {
+                    $key = (string) ($mk['key'] ?? '');
+                    if (!in_array($key, $want, true) || !is_array($mk['outcomes'] ?? null) || (isset($mk['line_type']) && $mk['line_type'] !== 'main')) {
+                        continue;
+                    }
+                    // side => point => price
+                    $by = [];
+                    foreach ($mk['outcomes'] as $o) {
+                        if (!is_array($o) || !is_numeric($o['price'] ?? null)) {
+                            continue;
+                        }
+                        $name = (string) ($o['name'] ?? '');
+                        $side = $key === 'totals'
+                            ? (strcasecmp($name, 'Over') === 0 ? 'over' : (strcasecmp($name, 'Under') === 0 ? 'under' : null))
+                            : (in_array($o['side'] ?? null, ['home', 'away', 'draw'], true) ? $o['side']
+                                : (strcasecmp($name, $home) === 0 ? 'home' : (strcasecmp($name, $away) === 0 ? 'away' : (strcasecmp($name, 'Draw') === 0 ? 'draw' : null))));
+                        if ($side === null) {
+                            continue;
+                        }
+                        $point = $key === 'h2h' ? null : (is_numeric($o['point'] ?? null) ? (float) $o['point'] : null);
+                        if ($key !== 'h2h' && $point === null) {
+                            continue;
+                        }
+                        $by[$side][$point === null ? 'ml' : self::pk($point)] = (int) $o['price'];
+                    }
+                    foreach (self::mainLine($key, $by) as $side => [$point, $price]) {
+                        $out['lines'][] = ['eventId' => $id, 'book' => $book, 'market' => $key, 'side' => $side, 'point' => $point, 'price' => $price];
+                    }
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * One price per side. h2h: as quoted. Spreads: home at P pairs with away at -P; totals: over and
+     * under at the same P; of several pairs the one closest to even money is the main line.
+     *
+     * @param array<string, array<string, int>> $by side => point|"ml" => price
+     * @return array<string, array{0:?float, 1:int}>
+     */
+    private static function mainLine(string $key, array $by): array
+    {
+        if ($key === 'h2h') {
+            $out = [];
+            foreach ($by as $side => $pts) {
+                $out[$side] = [null, (int) reset($pts)];
+            }
+            return isset($out['home'], $out['away']) ? $out : [];
+        }
+        [$a, $b] = $key === 'totals' ? ['over', 'under'] : ['home', 'away'];
+        $best = null;
+        foreach ($by[$a] ?? [] as $pt => $pa) {
+            $other = self::pk($key === 'totals' ? (float) $pt : -(float) $pt);
+            $pb = $by[$b][$other] ?? null;
+            if ($pb === null) {
+                continue;
+            }
+            $gap = abs(self::implied($pa) - self::implied($pb));
+            if ($best === null || $gap < $best[0]) {
+                $best = [$gap, (float) $pt, $pa, (float) $other, $pb];
+            }
+        }
+        return $best === null ? [] : [$a => [$best[1], $best[2]], $b => [$best[3], $best[4]]];
+    }
+
+    /** Point as an array key ("-3.5", "0.0": never "-0"). */
+    private static function pk(float $p): string
+    {
+        return sprintf('%.1f', $p == 0.0 ? 0.0 : $p);
+    }
+
+    private static function implied(int $american): float
+    {
+        return $american < 0 ? -$american / (-$american + 100) : 100 / ($american + 100);
     }
 
     /** @return array<int, array{home_team:string, away_team:string, commence_time:string, id:?string}> */

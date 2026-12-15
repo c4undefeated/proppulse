@@ -176,9 +176,6 @@ final class PropLineGameLogs
         return $done;
     }
 
-    /** Hours after the start a game in each league is usually over (before that, scores are not asked). */
-    public const GAME_HOURS = ['NFL' => 3.0, 'NBA' => 2.25, 'NHL' => 2.25, 'MLB' => 2.5, 'EPL' => 1.75, 'UFC' => 3.0];
-
     /**
      * Read PropLine /v1/sports/{key}/scores: which of the games we are waiting on are over.
      * Public and static so it can be tested against fixtures.

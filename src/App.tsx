@@ -20,6 +20,7 @@ import { EdgeScanner } from './views/EdgeScanner';
 import { SlipBuilder } from './views/SlipBuilder';
 import { PlayersTeams } from './views/PlayersTeams';
 import { MyPicks } from './views/MyPicks';
+import { Games } from './views/Games';
 
 /** Views that need prop data show an honest empty state when the live database has none yet. */
 function NoLiveData() {
@@ -56,6 +57,7 @@ function ViewFor() {
   const { route } = useNav();
   const { empty } = useData();
   if (route.view === 'picks') return <MyPicks />;
+  if (route.view === 'games') return <Games />;
   if (empty) return <NoLiveData />;
   switch (route.view) {
     case 'board':

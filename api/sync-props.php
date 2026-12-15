@@ -202,6 +202,13 @@ foreach ($sports as $sport) {
             try {
                 $rows = (new ProviderOddsSync($db, $provider, $log))->run($sport, $dryRun);
                 $run->finish('ok', $http->requests - $before, $rows, null, $provider->quotaRemaining);
+                // Game lines (moneyline / spread / total) came in the same response.
+                try {
+                    $gls = (new GameLinesSync($db, $log))->store($sport, $provider->games(), $dryRun);
+                    $log->info("  game lines: {$gls['games']} upcoming games · {$gls['lines']} lines" . ($dryRun ? ' (dry run: nothing written)' : ''));
+                } catch (Throwable $e) {
+                    $log->warn('  game lines failed: ' . $e->getMessage());
+                }
                 // Remember each game, so its players' box scores can be read as soon as it is over.
                 foreach ($provider->upcomingEvents() as $ev) {
                     $ts = strtotime($ev['commence_time']);
@@ -275,19 +282,30 @@ foreach ($sports as $sport) {
                 }
             }
 
+            // Past results for the Games tab (one-time backfill a few ranges per run, then once a day).
+            if (!$dryRun && isset(GameHistory::SEASON_START[$sport])) {
+                $hist = (new GameHistory($db, $http, $log))->run($sport, (array) ($plState['history'][$sport] ?? []), $dryRun);
+                $plState['history'][$sport] = $hist['state'];
+                if ($hist['requests']) {
+                    $log->info("  results: {$hist['finals']} final games read ({$hist['requests']} request(s))"
+                        . (($hist['state']['next'] ?? '') <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
+                }
+            }
+
             $before = $http->requests;
 
             // Games that should be over by now and are not read yet: one free /scores request says
             // which are final; those teams' players get their new box score this run.
             $now = time();
             $games = array_filter($plState['games'][$sport] ?? [], fn ($g) => is_array($g) && ($g[0] ?? 0) > $now - 2 * 86400);
-            $waiting = array_filter($games, fn ($g) => !isset($g['done'])
-                && $g[0] < $now - (int) ((PropLineGameLogs::GAME_HOURS[$sport] ?? 3) * 3600) && $g[0] > $now - 30 * 3600);
+            // Games under way (scores for the Games tab) or due to end: one /scores request covers all.
+            $waiting = array_filter($games, fn ($g) => !isset($g['done']) && $g[0] < $now && $g[0] > $now - 30 * 3600);
             if ($waiting) {
                 try {
                     $key = PropLineProvider::SPORTS[$sport];
                     $json = $http->getJson(rtrim((string) PROPLINE_BASE, '/') . "/v1/sports/$key/scores?days_from=2", ['X-API-Key: ' . PROPLINE_API_KEY]);
                     $fin = PropLineGameLogs::finishedGames($sport, $json, $waiting);
+                    (new GameLinesSync($db, $log))->scores($sport, $json, $dryRun);
                     foreach ($fin['final'] as $id => $teams) {
                         foreach ($teams as $t) {
                             if ($t !== '') {

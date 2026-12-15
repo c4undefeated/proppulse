@@ -27,6 +27,7 @@ pp_run(function (): array {
             'get-leaders.php' => '?sport=&market=&side=best|over|under&sort=edge|l10|l20|streak|move&limit=',
             'status.php' => 'data mode, newest odds snapshot, provider integration status',
             'live-stats.php' => '?events=SPORT:eventId,… (live / final box scores for slip and pick legs)',
+            'get-games.php' => '?sport=all|NFL|… (games tab: schedule, scores, moneyline / spread / total per book)',
             'live-check.php' => 'operator go-live report (X-Sync-Token header required)',
             'sync-props.php' => 'CLI cron: php sync-props.php --sport=all [--odds] [--stats] [--defense] [--propline]',
         ],

@@ -115,7 +115,7 @@ final class PropLineInjuries
             $parts = [];
             foreach (['injury_type', 'body_part', 'detail', 'side'] as $f) {
                 $v = trim((string) ($p[$f] ?? ''));
-                if ($v !== '' && !in_array(strtolower($v), array_map('strtolower', $parts), true)) {
+                if ($v !== '' && strcasecmp($v, 'Other') !== 0 && !in_array(strtolower($v), array_map('strtolower', $parts), true)) {
                     $parts[] = $v;
                 }
             }

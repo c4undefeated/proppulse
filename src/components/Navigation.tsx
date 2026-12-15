@@ -1,4 +1,4 @@
-import { BookmarkCheck, FlaskConical, LayoutDashboard, Layers, Rows3, MoreHorizontal, Radar, Search, Users, X, type LucideIcon } from 'lucide-react';
+import { BookmarkCheck, CalendarDays, FlaskConical, LayoutDashboard, Layers, Rows3, MoreHorizontal, Radar, Search, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNav, type View } from '../context/NavContext';
 import { usePicks } from '../context/PicksContext';
@@ -21,6 +21,7 @@ export const NAV_ITEMS: NavItem[] = [
   { view: 'lab', label: 'Player Lab', short: 'Lab', icon: FlaskConical, blurb: 'Deep research on one player' },
   { view: 'edge', label: 'Edge Scanner', short: 'Edge', icon: Radar, blurb: '+EV prices vs. sharp fair odds, line moves' },
   { view: 'slip', label: 'Slip Builder', short: 'Slip', icon: Layers, blurb: 'Parlay math with correlation' },
+  { view: 'games', label: 'Games', short: 'Games', icon: CalendarDays, blurb: 'Schedule, scores, moneylines, spreads and totals' },
   { view: 'players', label: 'Players & Teams', short: 'Players', icon: Users, blurb: 'Browse by league and team' },
   { view: 'picks', label: 'My Picks', short: 'Picks', icon: BookmarkCheck, blurb: 'Saved picks and your record' },
 ];
