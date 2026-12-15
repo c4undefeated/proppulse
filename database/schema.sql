@@ -297,3 +297,40 @@ CREATE TABLE IF NOT EXISTS live_event_stats (
   PRIMARY KEY (sport, event_id),
   KEY ix_live_fetched (fetched_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- games + game_lines: the schedule and the moneyline / spread / total per book (Games tab).
+-- Both come from the same bulk PropLine /odds request the prop sync makes (no extra quota);
+-- status and scores from PropLine /scores while games are on. A line's first stored value is
+-- kept as its open; once a game starts, its last pre-game lines stay as the closing line.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS games (
+  sport         ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  event_id      VARCHAR(32)   NOT NULL,                      -- PropLine event id
+  home_team     VARCHAR(64)   NOT NULL,
+  away_team     VARCHAR(64)   NOT NULL,
+  home_abbr     VARCHAR(4)    NOT NULL DEFAULT '',
+  away_abbr     VARCHAR(4)    NOT NULL DEFAULT '',
+  commence_time DATETIME      NOT NULL,                      -- UTC
+  status        VARCHAR(16)   NOT NULL DEFAULT 'upcoming',   -- upcoming | in_progress | final | postponed | cancelled | …
+  home_score    SMALLINT      NULL,
+  away_score    SMALLINT      NULL,
+  lines_at      DATETIME      NULL,                          -- UTC, last time the odds feed listed it
+  scores_at     DATETIME      NULL,                          -- UTC, last score update
+  PRIMARY KEY (sport, event_id),
+  KEY ix_games_time (commence_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS game_lines (
+  sport         ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  event_id      VARCHAR(32)   NOT NULL,
+  book          VARCHAR(16)   NOT NULL,
+  market        VARCHAR(8)    NOT NULL,                      -- h2h | spreads | totals
+  side          VARCHAR(5)    NOT NULL,                      -- home | away | draw | over | under
+  point         DECIMAL(6,1)  NULL,                          -- spread / total; NULL for the moneyline
+  price         SMALLINT      NOT NULL,                      -- American odds
+  open_point    DECIMAL(6,1)  NULL,
+  open_price    SMALLINT      NOT NULL,
+  captured_at   DATETIME      NOT NULL,                      -- UTC
+  PRIMARY KEY (sport, event_id, book, market, side)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

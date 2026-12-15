@@ -14,6 +14,7 @@ require_once __DIR__ . '/providers/propline.php';
 require_once __DIR__ . '/providers/propline-stats.php';
 require_once __DIR__ . '/providers/propline-players.php';
 require_once __DIR__ . '/providers/propline-injuries.php';
+require_once __DIR__ . '/games.php';
 
 final class SyncLogger
 {
@@ -599,9 +600,12 @@ final class OddsPruner
             $del->execute([$days]);
             $cur += $n = $del->rowCount();
         } while ($n === self::BATCH && $cur < (int) PRUNE_MAX_ROWS);
+        // Games tab: schedule and lines of games more than 3 days old.
+        $gameRows = $this->db->exec('DELETE FROM game_lines WHERE (sport, event_id) IN (SELECT sport, event_id FROM games WHERE commence_time < UTC_TIMESTAMP() - INTERVAL 3 DAY)');
+        $gameRows += $this->db->exec('DELETE FROM games WHERE commence_time < UTC_TIMESTAMP() - INTERVAL 3 DAY');
         $oldest = $this->db->query('SELECT captured_at FROM prop_odds_snapshots ORDER BY id LIMIT 1')->fetchColumn();
-        $this->log->info(sprintf('Retention: pruned %d odds snapshots older than %d h, %d line moves older than %d days, %d current prices for games over %d days old · oldest snapshot kept: %s UTC',
-            $snap, SNAPSHOT_RETENTION_HOURS, $moves, MOVEMENT_RETENTION_DAYS, $cur, $days, $oldest ?: 'none'));
+        $this->log->info(sprintf('Retention: pruned %d odds snapshots older than %d h, %d line moves older than %d days, %d current prices for games over %d days old, %d game rows over 3 days old · oldest snapshot kept: %s UTC',
+            $snap, SNAPSHOT_RETENTION_HOURS, $moves, MOVEMENT_RETENTION_DAYS, $cur, $days, (int) $gameRows, $oldest ?: 'none'));
     }
 
     /**

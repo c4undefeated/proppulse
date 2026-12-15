@@ -225,3 +225,33 @@ export interface PickRecord {
   /** True when the status was set from the final box score (the user can still change it). */
   autoSettled?: boolean;
 }
+
+// ------------------------------------------------------------------------------- games tab
+/** One book's quote for one side of a game line (api/get-games.php). */
+export interface GameLineQuote {
+  book: BookKey;
+  market: 'h2h' | 'spreads' | 'totals';
+  side: 'home' | 'away' | 'draw' | 'over' | 'under';
+  /** Spread / total; null for the moneyline. */
+  point: number | null;
+  price: number;
+  openPoint: number | null;
+  openPrice: number;
+}
+
+export interface Game {
+  sport: Sport;
+  eventId: string;
+  home: string;
+  away: string;
+  homeAbbr: string;
+  awayAbbr: string;
+  startsAt: string;
+  /** upcoming | in_progress | final | postponed | cancelled | … */
+  status: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  /** Last time the odds feed listed the game (its lines are as of then). */
+  linesAt: string | null;
+  lines: GameLineQuote[];
+}

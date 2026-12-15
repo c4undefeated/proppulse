@@ -214,5 +214,37 @@ try {
     $check('injuries: unexpected shape throws', true);
 }
 
+// ---------------------------------------------------------------- game lines (Games tab)
+$ev = fn (array $o) => array_merge(['id' => '53300', 'commence_time' => '2026-12-20T18:00:00Z', 'home_team' => 'Houston Texans', 'away_team' => 'Jacksonville Jaguars', 'live' => false], $o);
+$glj = [
+    $ev(['bookmakers' => [
+        ['key' => 'draftkings', 'markets' => [
+            ['key' => 'h2h', 'outcomes' => [['name' => 'Houston Texans', 'price' => -180, 'side' => 'home'], ['name' => 'Jacksonville Jaguars', 'price' => 150, 'side' => 'away']]],
+            ['key' => 'spreads', 'outcomes' => [
+                ['name' => 'Houston Texans', 'price' => -110, 'point' => -3.5], ['name' => 'Jacksonville Jaguars', 'price' => -110, 'point' => 3.5],
+                ['name' => 'Houston Texans', 'price' => 140, 'point' => -7.5], ['name' => 'Jacksonville Jaguars', 'price' => -170, 'point' => 7.5]]],
+            ['key' => 'totals', 'outcomes' => [['name' => 'Over', 'price' => -105, 'point' => 44.5], ['name' => 'Under', 'price' => -115, 'point' => 44.5]]],
+            ['key' => 'alternate_spreads', 'outcomes' => [['name' => 'Houston Texans', 'price' => 300, 'point' => -14.5]]],
+            ['key' => 'player_receptions', 'outcomes' => [['name' => 'Over', 'description' => 'Brenton Strange', 'price' => -120, 'point' => 2.5]]],
+        ]],
+        ['key' => 'unknownbook', 'markets' => [['key' => 'h2h', 'outcomes' => [['name' => 'Houston Texans', 'price' => -500]]]]],
+        ['key' => 'fanduel', 'markets' => [['key' => 'spreads', 'outcomes' => [['name' => 'Houston Texans', 'price' => -110, 'point' => 0], ['name' => 'Jacksonville Jaguars', 'price' => -110, 'point' => 0]]]]],
+    ]]),
+    $ev(['id' => '53301', 'live' => true, 'bookmakers' => [['key' => 'draftkings', 'markets' => [['key' => 'h2h', 'outcomes' => [['name' => 'Houston Texans', 'price' => -900]]]]]]]),
+];
+$gl = PropLineProvider::gameLines('NFL', $glj);
+$find = fn ($book, $m, $side) => array_values(array_filter($gl['lines'], fn ($l) => $l['book'] === $book && $l['market'] === $m && $l['side'] === $side))[0] ?? null;
+$check('game lines: one upcoming game (live game skipped)', count($gl['events']) === 1 && $gl['events'][0]['id'] === '53300');
+$check('game lines: moneyline home / away', ($find('draftkings', 'h2h', 'home')['price'] ?? null) === -180 && ($find('draftkings', 'h2h', 'away')['price'] ?? null) === 150);
+$check('game lines: main spread is the balanced pair (-3.5 / +3.5)', ($find('draftkings', 'spreads', 'home')['point'] ?? null) === -3.5 && ($find('draftkings', 'spreads', 'away')['point'] ?? null) === 3.5);
+$check('game lines: side from the team name when not given', $find('draftkings', 'spreads', 'away') !== null);
+$check('game lines: total over / under', ($find('draftkings', 'totals', 'over')['point'] ?? null) === 44.5 && ($find('draftkings', 'totals', 'under')['price'] ?? null) === -115);
+$check('game lines: pick\'em spread (0) pairs', ($find('fanduel', 'spreads', 'home')['point'] ?? null) === 0.0);
+$check('game lines: alternate markets, props and unknown books left out', count($gl['lines']) === 8);
+$check('game lines: soccer draw side', ($tmp = PropLineProvider::gameLines('EPL', [array_merge($ev([]), ['home_team' => 'Arsenal', 'away_team' => 'Chelsea', 'bookmakers' => [['key' => 'bet365', 'markets' => [['key' => 'h2h', 'outcomes' => [
+    ['name' => 'Arsenal', 'price' => 120], ['name' => 'Chelsea', 'price' => 220], ['name' => 'Draw', 'price' => 240]]]]]]])])) && count($tmp['lines']) === 3);
+$sr = GameLinesSync::scoreRows([['id' => '53300', 'status' => 'in_progress', 'home_score' => 7, 'away_score' => 3], ['id' => '53301', 'completed' => true, 'home_score' => 20, 'away_score' => 17]]);
+$check('scores: status and scores per game', $sr['53300'] === ['in_progress', 7, 3] && $sr['53301'] === ['final', 20, 17]);
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);
