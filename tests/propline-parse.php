@@ -72,6 +72,10 @@ $check('player id carried from the outcome', ($makar['plId'] ?? null) === 'nhl:8
 $check('city-only team resolved against the event', ($makar['plTeam'] ?? null) === 'Colorado Avalanche' && pp_team_abbr('NHL', $makar['plTeam']) === 'COL');
 $check('missing id / team stay null', array_key_exists('plId', $keller) && $keller['plId'] === null && $keller['plTeam'] === null);
 
+$cz = PropLineProvider::parse('NHL', [array_merge($ev[0], ['bookmakers' => [['key' => 'caesars', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
+    ['name' => 'Over', 'description' => 'Cale Makar', 'price' => -125, 'point' => 2.5], ['name' => 'Under', 'description' => 'Cale Makar', 'price' => -105, 'point' => 2.5]]]]]]])]);
+$check('props: Caesars quote kept as caesars', count($cz) === 1 && ($cz[0]['book'] ?? null) === 'caesars' && ($cz[0]['over'] ?? null) === -125);
+
 // ---------------------------------------------------------------- game logs (/players/{name}/games)
 $g = fn (string $f) => json_decode((string) file_get_contents(__DIR__ . "/fixtures/propline/$f"), true, 512, JSON_THROW_ON_ERROR);
 $nba = PropLineGameLogs::parse('NBA', $g('games-nba.json'), 'SF');
@@ -243,6 +247,9 @@ $check('game lines: pick\'em spread (0) pairs', ($find('fanduel', 'spreads', 'ho
 $check('game lines: alternate markets, props and unknown books left out', count($gl['lines']) === 8);
 $check('game lines: soccer draw side', ($tmp = PropLineProvider::gameLines('EPL', [array_merge($ev([]), ['home_team' => 'Arsenal', 'away_team' => 'Chelsea', 'bookmakers' => [['key' => 'bet365', 'markets' => [['key' => 'h2h', 'outcomes' => [
     ['name' => 'Arsenal', 'price' => 120], ['name' => 'Chelsea', 'price' => 220], ['name' => 'Draw', 'price' => 240]]]]]]])])) && count($tmp['lines']) === 3);
+$check('game lines: Caesars stored as caesars', ($tmp = PropLineProvider::gameLines('NBA', [array_merge($ev([]), ['home_team' => 'Denver Nuggets', 'away_team' => 'Utah Jazz', 'bookmakers' => [['key' => 'caesars', 'markets' => [['key' => 'h2h', 'outcomes' => [
+    ['name' => 'Denver Nuggets', 'price' => -400], ['name' => 'Utah Jazz', 'price' => 310]]]]]]])])) && count($tmp['lines']) === 2 && $tmp['lines'][0]['book'] === 'caesars');
+$check('books: caesars is a PropLine book we request', (PropLineProvider::BOOKS['caesars'] ?? null) === 'caesars');
 $sr = GameLinesSync::scoreRows([['id' => '53300', 'status' => 'in_progress', 'home_score' => 7, 'away_score' => 3], ['id' => '53301', 'completed' => true, 'home_score' => 20, 'away_score' => 17]]);
 $check('scores: status and scores per game', $sr['53300'] === ['in_progress', 7, 3] && $sr['53301'] === ['final', 20, 17]);
 

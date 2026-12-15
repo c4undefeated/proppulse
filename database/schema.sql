@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS prop_odds_snapshots (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   player_id       VARCHAR(64)   NOT NULL,
   market          VARCHAR(16)   NOT NULL,
-  book            VARCHAR(16)   NOT NULL,                      -- fanduel, draftkings, betmgm, fanatics, bet365, pinnacle
+  book            VARCHAR(16)   NOT NULL,                      -- fanduel, draftkings, betmgm, fanatics, caesars, bet365, pinnacle
   event_id        VARCHAR(64)   NOT NULL,
   commence_time   DATETIME      NOT NULL,                      -- UTC
   line            DECIMAL(6,1)  NOT NULL,

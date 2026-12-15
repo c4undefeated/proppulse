@@ -320,7 +320,7 @@ final class OddsApiSync
     /** Bookmaker key at The Odds API → PropPulse book key */
     public const BOOKS = [
         'fanduel' => 'fanduel', 'draftkings' => 'draftkings', 'betmgm' => 'betmgm',
-        'fanatics' => 'fanatics', 'bet365' => 'bet365', 'pinnacle' => 'pinnacle',
+        'fanatics' => 'fanatics', 'williamhill_us' => 'caesars', 'bet365' => 'bet365', 'pinnacle' => 'pinnacle',
     ];
 
     public ?int $quotaRemaining = null;

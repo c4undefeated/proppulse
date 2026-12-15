@@ -93,11 +93,12 @@ export const BOOKS: Record<BookKey, { name: string; abbr: string; sharp?: boolea
   draftkings: { name: 'DraftKings', abbr: 'DK' },
   betmgm: { name: 'BetMGM', abbr: 'MGM' },
   fanatics: { name: 'Fanatics', abbr: 'FAN' },
+  caesars: { name: 'Caesars', abbr: 'CZR' },
   bet365: { name: 'bet365', abbr: '365' },
   pinnacle: { name: 'Pinnacle', abbr: 'PIN', sharp: true },
 };
 
-export const BOOK_ORDER: BookKey[] = ['fanduel', 'draftkings', 'betmgm', 'fanatics', 'bet365', 'pinnacle'];
+export const BOOK_ORDER: BookKey[] = ['fanduel', 'draftkings', 'betmgm', 'fanatics', 'caesars', 'bet365', 'pinnacle'];
 
 export const NFL_TEAMS = [
   'ARI', 'ATL', 'BAL', 'BUF', 'CAR', 'CHI', 'CIN', 'CLE', 'DAL', 'DEN', 'DET', 'GB', 'HOU', 'IND', 'JAX', 'KC',

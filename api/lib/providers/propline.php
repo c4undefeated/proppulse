@@ -95,6 +95,7 @@ final class PropLineProvider implements OddsProvider
         'draftkings' => 'draftkings',
         'betmgm' => 'betmgm',
         'fanatics' => 'fanatics',
+        'caesars' => 'caesars',
         'bet365' => 'bet365',
         'pinnacle' => 'pinnacle',
     ];

@@ -15,7 +15,7 @@ export type StatKey = NflStat | NbaStat | MlbStat | NhlStat | EplStat | UfcStat;
 
 export type Side = 'over' | 'under';
 
-export type BookKey = 'fanduel' | 'draftkings' | 'betmgm' | 'fanatics' | 'bet365' | 'pinnacle';
+export type BookKey = 'fanduel' | 'draftkings' | 'betmgm' | 'fanatics' | 'caesars' | 'bet365' | 'pinnacle';
 
 export interface MarketDef {
   key: StatKey;
