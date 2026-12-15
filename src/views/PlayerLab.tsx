@@ -18,6 +18,9 @@ import { EdgeBreakdownCard } from '../components/lab/EdgeBreakdown';
 import { OddsStrip } from '../components/lab/OddsStrip';
 import { CorrelatedStacks } from '../components/lab/CorrelatedStacks';
 import { CustomLegButton } from '../components/lab/CustomLegButton';
+
+/** − / + and the slider move the threshold by half a unit in every market. */
+const THRESHOLD_STEP = 0.5;
 import { SaveButton, SlipButton } from '../components/props/PropBits';
 
 const DEFAULT_PLAYER = 'higgins';
@@ -116,7 +119,8 @@ export function PlayerLab() {
   const trend = trendOf(base, market);
 
   const allValues = statValues(allLogs, market);
-  const sliderMax = Math.ceil(Math.max(...allValues, (prop?.line ?? 1) * 1.6, def.step) / def.step) * def.step;
+  // Top of the slider: a round number above every game, the line and whatever was typed.
+  const sliderMax = Math.ceil(Math.max(...allValues, (prop?.line ?? 1) * 1.6, threshold, def.step) / def.step) * def.step;
   const rawMax = Math.max(...allValues, threshold, 1) * 1.12;
   const yStep = 10 ** Math.floor(Math.log10(rawMax)) / 2;
   const yMax = Math.ceil(rawMax / yStep) * yStep;
@@ -225,9 +229,9 @@ export function PlayerLab() {
               onSide={setSide}
               line={prop?.line ?? threshold}
               hasLine={!!prop}
-              min={(prop?.line ?? 0) % def.step}
+              min={0}
               max={sliderMax}
-              step={def.step}
+              step={THRESHOLD_STEP}
               marketShort={def.short}
             />
 

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import type { Side } from '../../data/types';
 import { fmtNum } from '../../lib/analytics';
@@ -18,9 +19,10 @@ interface ThresholdControlProps {
 }
 
 export function ThresholdControl({ threshold, onThreshold, side, onSide, line, hasLine = true, min, max, step, marketShort }: ThresholdControlProps) {
-  // Snap onto the grid anchored at `min` (which is aligned to the line, e.g. 0.5 for a 58.5 line).
-  const set = (v: number) => onThreshold(Math.min(max, Math.max(min, +(min + Math.round((v - min) / step) * step).toFixed(2))));
-  const pct = ((threshold - min) / (max - min || 1)) * 100;
+  // − / + and the slider snap onto the `step` grid anchored at `min`; a typed value is kept as typed.
+  // No upper cap: the Lab raises `max` to fit the threshold, so + can keep going.
+  const set = (v: number) => onThreshold(Math.max(min, +(min + Math.round((v - min) / step) * step).toFixed(2)));
+  const pct = Math.min(100, Math.max(0, ((threshold - min) / (max - min || 1)) * 100));
 
   return (
     <div className="bento-inset flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:gap-4">
@@ -64,18 +66,7 @@ export function ThresholdControl({ threshold, onThreshold, side, onSide, line, h
       <div className="flex shrink-0 items-center gap-2">
         <label className="flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] py-1 pl-3 pr-1">
           <span className="text-xs font-semibold text-muted">{side === 'over' ? '≥' : '<'}</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            className="no-spin w-16 bg-transparent text-center font-display text-base font-bold text-text outline-none num"
-            value={threshold}
-            step={step}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (!Number.isNaN(v)) onThreshold(Math.min(max, Math.max(min, v)));
-            }}
-            aria-label="Threshold value"
-          />
+          <ThresholdInput value={threshold} min={min} onChange={onThreshold} />
         </label>
         {hasLine && (
           <button className="pill pill-sm pill-idle" onClick={() => onThreshold(line)} title="Reset to the current sportsbook line" disabled={threshold === line}>
@@ -84,5 +75,44 @@ export function ThresholdControl({ threshold, onThreshold, side, onSide, line, h
         )}
       </div>
     </div>
+  );
+}
+
+const parse = (text: string): number | null => {
+  const t = text.trim().replace(',', '.');
+  if (!/^-?\d*\.?\d*$/.test(t) || !/\d/.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+};
+
+/**
+ * Free-typed threshold: the text is the user's while they type ("", "12.", "0.5" are all fine);
+ * every value that parses is applied at once, and the box shows the real threshold again on blur.
+ */
+function ThresholdInput({ value, min, onChange }: { value: number; min: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  // Follow outside changes (− / +, the slider, Line reset) without clobbering what is being typed.
+  useEffect(() => {
+    if (parse(text) !== value) setText(String(value));
+  }, [value]);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      enterKeyHint="done"
+      autoComplete="off"
+      className="w-16 bg-transparent text-center font-display text-base font-bold text-text outline-none num"
+      value={text}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        const v = parse(t);
+        if (v !== null && v >= min) onChange(+v.toFixed(2));
+      }}
+      onBlur={() => setText(String(value))}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      aria-label="Threshold value"
+    />
   );
 }
