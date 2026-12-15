@@ -284,6 +284,16 @@ final class MysqlRepository implements Repository
             if (!in_array('wo-keydef', array_column($own, 'id'), true)) {
                 $own[] = ['id' => 'wo-keydef', 'label' => PP_KEY_SPLIT_LABEL[$r['sport']] ?? 'W/O Key Defender', 'kind' => 'defender', 'teammateId' => null];
             }
+            $injury = null;
+            if (!empty($r['injury_label'])) {
+                $injury = [
+                    'label' => (string) $r['injury_label'],
+                    'note' => $r['injury_note'] !== null ? (string) $r['injury_note'] : null,
+                    'returns' => $r['injury_return'] !== null ? (string) $r['injury_return'] : null,
+                    'since' => $r['injury_since'] !== null ? gmdate('c', strtotime($r['injury_since'] . ' UTC')) : null,
+                    'source' => $r['injury_source'] !== null ? (string) $r['injury_source'] : null,
+                ];
+            }
             return [
                 'id' => $r['id'],
                 'sport' => $r['sport'],
@@ -297,6 +307,7 @@ final class MysqlRepository implements Repository
                 'height' => (string) $r['height'],
                 'weight' => (int) $r['weight'],
                 'status' => $r['status'],
+                'injury' => $injury,
                 'teamColor' => $r['team_color'],
                 'teamColorAlt' => $r['team_color_alt'],
                 'markets' => pp_add_combo_markets($r['sport'], (string) $r['position'], array_values(array_filter(explode(',', (string) $r['markets'])))),

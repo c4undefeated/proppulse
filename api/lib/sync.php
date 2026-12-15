@@ -13,6 +13,7 @@ require_once __DIR__ . '/providers/provider.php';
 require_once __DIR__ . '/providers/propline.php';
 require_once __DIR__ . '/providers/propline-stats.php';
 require_once __DIR__ . '/providers/propline-players.php';
+require_once __DIR__ . '/providers/propline-injuries.php';
 
 final class SyncLogger
 {

@@ -59,11 +59,26 @@ export interface Player {
   height: string; // 6'4"
   weight: number; // lbs
   status: 'Active' | 'Questionable' | 'Doubtful' | 'Out';
+  /** The injury report entry behind `status` (live data; null / absent when he is not on it). */
+  injury?: PlayerInjury | null;
   teamColor: string;
   teamColorAlt: string;
   markets: StatKey[];
   splits: SplitDef[];
   nextGame: NextGame;
+}
+
+/** One injury report line (PropLine /injuries: ESPN, the NBA's official report, or FPL for the EPL). */
+export interface PlayerInjury {
+  /** The report's own wording: "Questionable", "15-Day-IL", "Doubtful (25%)", "Probable"… */
+  label: string;
+  /** Injury and body part, e.g. "Ankle · left". */
+  note: string | null;
+  /** Expected return date (YYYY-MM-DD) when the report gives one. */
+  returns: string | null;
+  /** Since when the current status holds (ISO). */
+  since: string | null;
+  source: string | null;
 }
 
 export interface GameLog {

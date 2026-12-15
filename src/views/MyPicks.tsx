@@ -11,6 +11,7 @@ import { sideLetter } from '../lib/format';
 import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LiveLegStatus } from '../components/LiveLegStatus';
+import { InjuryWarning } from '../components/InjuryTag';
 import { PillGroup } from '../components/ui/Pill';
 
 type Tab = 'open' | 'settled' | 'all';
@@ -142,6 +143,7 @@ function PickRow({ p }: { p: PickRecord }) {
         </button>
       </div>
 
+      {isOpen && <InjuryWarning player={index.players.get(p.playerId)} className="mt-2" />}
       <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
       {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
 

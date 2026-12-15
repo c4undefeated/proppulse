@@ -22,7 +22,8 @@
  *                         game in the next 36 h first) and positions from PropLine lineups. Once a game
  *                         should be over, one free /scores request per league says if it is final; the
  *                         players of both teams then get their new box score in that run (post-game
- *                         catch-up), not at their next 12 h refresh.
+ *                         catch-up), not at their next 12 h refresh. Also reads each league's injury
+ *                         report (players.status), at most every PROPLINE_INJURY_MINUTES.
  *   --gamelogs            PropLine game logs (and positions) only
  *   --roster              add / flag the tracked players from database/tracked-players.json
  *   (no task flags = run every task that has credentials configured)
@@ -251,6 +252,26 @@ foreach ($sports as $sport) {
                     $plState['lineupsAt'][$sport] = time();
                 } catch (Throwable $e) {
                     $log->warn('  lineups failed: ' . $e->getMessage());
+                }
+            }
+
+            // Injury report (one free request per league, every PROPLINE_INJURY_MINUTES; 3 h while
+            // the league has no games listed).
+            if (in_array($sport, PropLineInjuries::SPORTS, true)) {
+                $every = (int) PROPLINE_INJURY_MINUTES * (isset($plState['idle'][$sport]) ? 6 : 1) * 60;
+                if ($dryRun || $logsForced || time() - (int) ($plState['injuriesAt'][$sport] ?? 0) >= $every - 60) {
+                    $irun = new SyncRun($db, $sport, 'propline-injuries', $dryRun);
+                    $before = $http->requests;
+                    try {
+                        $inj = (new PropLineInjuries($db, $http, $log))->run($sport, $dryRun);
+                        $log->info("  injuries: {$inj['listed']} on the report · {$inj['matched']} of our players ({$inj['out']} out)"
+                            . ($dryRun ? ' (dry run: nothing written)' : " · {$inj['changed']} changed"));
+                        $irun->finish('ok', $http->requests - $before, $inj['matched']);
+                        $plState['injuriesAt'][$sport] = time();
+                    } catch (Throwable $e) {
+                        $log->warn('  injuries failed: ' . $e->getMessage());
+                        $irun->finish('error', $http->requests - $before, 0, $e->getMessage());
+                    }
                 }
             }
 

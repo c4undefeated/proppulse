@@ -1,22 +1,13 @@
 import { CalendarClock, Ruler, Weight } from 'lucide-react';
 import { LEAGUE_META } from '../../data/constants';
 import type { Player, PropLine } from '../../data/types';
-import { useData } from '../../context/DataContext';
-import { cn } from '../../lib/cn';
 import { gameTime, matchupLabel } from '../../lib/format';
 import { EdgeRing } from '../ui/EdgeRing';
 import { DemoTag, FreshBadge } from '../ui/Freshness';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
-
-const STATUS_STYLE: Record<Player['status'], string> = {
-  Active: 'border-pos/30 bg-pos/10 text-pos',
-  Questionable: 'border-warn/40 bg-warn/10 text-warn',
-  Doubtful: 'border-orange-400/40 bg-orange-400/10 text-orange-300',
-  Out: 'border-neg/40 bg-neg/10 text-neg',
-};
+import { injuryDetail, StatusBadge } from '../InjuryTag';
 
 export function PlayerHeader({ player, edge, prop }: { player: Player; edge: number | null; prop: PropLine | null }) {
-  const { demo } = useData();
   const g = player.nextGame;
   const league = LEAGUE_META[player.sport];
 
@@ -30,15 +21,9 @@ export function PlayerHeader({ player, edge, prop }: { player: Player; edge: num
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">{player.name}</h2>
-              <span
-                className={cn('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold', STATUS_STYLE[player.status])}
-                title={demo ? 'Simulated status (demo data) — not a real injury report' : 'Player status from the data provider'}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                {player.status}
-                {demo && <span className="font-normal opacity-70">· sim</span>}
-              </span>
+              <StatusBadge player={player} />
             </div>
+            {injuryDetail(player) && <p className="mt-1 text-xs font-medium text-slate-300">{injuryDetail(player)}</p>}
             <p className="mt-1 text-sm text-muted">
               {player.teamName} · {player.position}
               {player.jersey > 0 && ` · #${player.jersey}`}
