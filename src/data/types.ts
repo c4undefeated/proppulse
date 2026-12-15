@@ -42,6 +42,8 @@ export interface NextGame {
   opponentName?: string;
   /** Event name, e.g. "UFC 324" or "Opening Day". */
   event?: string;
+  /** Provider (PropLine) event id of this game, when known — used for live leg tracking. */
+  eventId?: string;
 }
 
 export interface Player {
@@ -69,6 +71,8 @@ export interface GameLog {
   playerId: string;
   date: string; // YYYY-MM-DD
   season: number;
+  /** The player's team in that game (live data; demo logs fall back to his current team). */
+  team?: string;
   opponent: string;
   home: boolean;
   result: string; // "W 27-20"
@@ -153,6 +157,9 @@ export interface SlipLeg {
   book: BookKey | null;
   /** Added from a Player Lab research threshold rather than a sportsbook price. */
   custom?: boolean;
+  /** The game this leg is for (provider event id + start), filled in when the leg is added. */
+  eventId?: string;
+  startsAt?: string;
 }
 
 // ------------------------------------------------------------------------------- data status
@@ -198,4 +205,8 @@ export interface PickRecord {
   note: string;
   /** Whether the price was captured from demo (simulated) data. */
   demo: boolean;
+  /** The game's provider event id, when known — lets the app settle the pick from the box score. */
+  eventId?: string | null;
+  /** True when the status was set from the final box score (the user can still change it). */
+  autoSettled?: boolean;
 }

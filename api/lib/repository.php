@@ -274,6 +274,9 @@ final class MysqlRepository implements Repository
                 if (!empty($r['next_event'])) {
                     $next['event'] = $r['next_event'];
                 }
+                if (!empty($r['next_event_id'])) {
+                    $next['eventId'] = (string) $r['next_event_id'];
+                }
             }
             // Every player gets the league's key split; a stored row (e.g. a pitcher's
             // "vs Top-10 Offense") overrides the default label.
@@ -401,7 +404,7 @@ final class MysqlRepository implements Repository
         $cols = implode(', ', array_map(fn ($c) => "l.$c", self::STAT_COLUMNS));
         $sql = "
             SELECT * FROM (
-                SELECT l.player_id, l.game_date, l.season, l.opponent, l.is_home, l.result, l.minutes, l.snaps, l.snap_pct,
+                SELECT l.player_id, l.game_date, l.season, l.team, l.opponent, l.is_home, l.result, l.minutes, l.snaps, l.snap_pct,
                        l.absences, p.sport, p.markets, $cols,
                        ROW_NUMBER() OVER (PARTITION BY l.player_id ORDER BY l.game_date DESC) AS rn
                 FROM player_game_logs l
@@ -426,6 +429,7 @@ final class MysqlRepository implements Repository
                 'playerId' => $r['player_id'],
                 'date' => $r['game_date'],
                 'season' => (int) $r['season'],
+                'team' => (string) $r['team'],
                 'opponent' => $r['opponent'],
                 'home' => (bool) $r['is_home'],
                 'result' => (string) $r['result'],

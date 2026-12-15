@@ -229,7 +229,7 @@ final class PropLineProvider implements OddsProvider
         return $this->events;
     }
 
-    /** @return array<int, array{home_team:string, away_team:string, commence_time:string}> */
+    /** @return array<int, array{home_team:string, away_team:string, commence_time:string, id:?string}> */
     public static function upcoming(mixed $json): array
     {
         $out = [];
@@ -238,7 +238,8 @@ final class PropLineProvider implements OddsProvider
                 continue;
             }
             if (is_string($ev['home_team'] ?? null) && is_string($ev['away_team'] ?? null) && is_string($ev['commence_time'] ?? null)) {
-                $out[] = ['home_team' => $ev['home_team'], 'away_team' => $ev['away_team'], 'commence_time' => $ev['commence_time']];
+                $out[] = ['home_team' => $ev['home_team'], 'away_team' => $ev['away_team'], 'commence_time' => $ev['commence_time'],
+                    'id' => isset($ev['id']) && is_scalar($ev['id']) ? (string) $ev['id'] : null];
             }
         }
         return $out;

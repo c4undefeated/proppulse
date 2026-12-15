@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS players (
   next_game_at      DATETIME      NULL,                         -- UTC
   next_opponent_name VARCHAR(64) NULL,                         -- UFC: opponent's full name
   next_event        VARCHAR(48)   NULL,                         -- e.g. "UFC 324", "Opening Day"
+  next_event_id     VARCHAR(32)   NULL,                         -- PropLine event id of the next game (live leg tracking)
   created_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -271,3 +272,23 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- ---------------------------------------------------------------------------------------------
+-- live_event_stats: PropLine's box score for one game, cached for live leg tracking
+-- (api/live-stats.php). A game in progress is re-read at most once a minute; a final one never.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS live_event_stats (
+  sport         ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  event_id      VARCHAR(32)   NOT NULL,
+  status        VARCHAR(16)   NOT NULL DEFAULT '',           -- upcoming | in_progress | final | postponed | … ('' = unknown)
+  home_team     VARCHAR(64)   NOT NULL DEFAULT '',
+  away_team     VARCHAR(64)   NOT NULL DEFAULT '',
+  home_score    SMALLINT      NULL,
+  away_score    SMALLINT      NULL,
+  players       MEDIUMTEXT    NULL,                          -- JSON {playerId: {statKey: value}} for tracked players
+  error         VARCHAR(255)  NULL,                          -- last fetch error, if any
+  quota_left    INT           NULL,                          -- PropLine's x-daily-remaining after the fetch
+  fetched_at    DATETIME      NOT NULL,                      -- UTC
+  PRIMARY KEY (sport, event_id),
+  KEY ix_live_fetched (fetched_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -123,7 +123,26 @@ function pp_edge_score(float $hitRate, ?int $rank, int $teams, string $side, flo
 }
 
 /**
- * Same-game co-hit stats for a correlation pair, joined on game date.
+ * Two players' logs are from the same game: same date, and they were teammates (same team, same
+ * opponent) or opponents (each faced the other's team). Without team codes, the date decides.
+ */
+function pp_same_game(array $lA, array $lB): bool
+{
+    if ($lA['date'] !== $lB['date']) {
+        return false;
+    }
+    $tA = (string) ($lA['team'] ?? '');
+    $tB = (string) ($lB['team'] ?? '');
+    $oA = (string) ($lA['opponent'] ?? '');
+    $oB = (string) ($lB['opponent'] ?? '');
+    if ($tA === '' || $tB === '') {
+        return true;
+    }
+    return ($tA === $tB && $oA === $oB) || ($oA === $tB && $oB === $tA);
+}
+
+/**
+ * Same-game co-hit stats for a correlation pair (games both players played in, see pp_same_game).
  * @param array<string, array> $logsByPlayer playerId → logs (most-recent first)
  * @param array<string, float> $lines "playerId:market" → line
  */
@@ -140,7 +159,7 @@ function pp_co_hit(array $pair, array $logsByPlayer, array $lines): array
     if ($la !== null && $lb !== null) {
         foreach ($logsByPlayer[$b['playerId']] ?? [] as $lB) {
             $lA = $byDate[$lB['date']] ?? null;
-            if (!$lA || !isset($lA['stats'][$a['market']], $lB['stats'][$b['market']])) {
+            if (!$lA || !pp_same_game($lA, $lB) || !isset($lA['stats'][$a['market']], $lB['stats'][$b['market']])) {
                 continue;
             }
             $shared++;

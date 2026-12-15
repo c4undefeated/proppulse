@@ -643,9 +643,12 @@ final class OddsPruner
 function pp_update_next_games(PDO $db, string $sport, array $events, ?array &$unmapped = null): int
 {
     $unmapped = [];
+    // The earliest upcoming game wins; the same game only refreshes its PropLine event id.
     $upd = $db->prepare(
-        'UPDATE players SET next_opponent = ?, next_home = ?, next_game_at = ?
-         WHERE sport = ? AND team = ? AND is_tracked = 1 AND (next_game_at IS NULL OR next_game_at < UTC_TIMESTAMP() OR next_game_at > ?)'
+        'UPDATE players SET next_opponent = ?, next_home = ?, next_game_at = ?, next_event_id = ?
+         WHERE sport = ? AND team = ? AND is_tracked = 1
+           AND (next_game_at IS NULL OR next_game_at < UTC_TIMESTAMP() OR next_game_at > ?
+                OR (next_game_at = ? AND NOT (next_event_id <=> ?)))'
     );
     $n = 0;
     usort($events, fn ($a, $b) => strcmp($a['commence_time'], $b['commence_time']));
@@ -662,9 +665,10 @@ function pp_update_next_games(PDO $db, string $sport, array $events, ?array &$un
             continue;
         }
         $at = gmdate('Y-m-d H:i:s', $ts);
-        $upd->execute([$away, 1, $at, $sport, $home, $at]);
+        $eid = isset($e['id']) && $e['id'] !== '' ? substr((string) $e['id'], 0, 32) : null;
+        $upd->execute([$away, 1, $at, $eid, $sport, $home, $at, $at, $eid]);
         $n += $upd->rowCount();
-        $upd->execute([$home, 0, $at, $sport, $away, $at]);
+        $upd->execute([$home, 0, $at, $eid, $sport, $away, $at, $at, $eid]);
         $n += $upd->rowCount();
     }
     return $n;

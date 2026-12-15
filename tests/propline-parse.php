@@ -11,6 +11,8 @@ declare(strict_types=1);
 require __DIR__ . '/../api/lib/bootstrap.php';
 require __DIR__ . '/../api/lib/sync.php';
 require_once __DIR__ . '/../api/lib/providers/propline-stats.php';
+require_once __DIR__ . '/../api/lib/live.php';
+require_once __DIR__ . '/../api/lib/analytics.php';
 
 $fails = 0;
 $check = function (string $label, bool $ok) use (&$fails): void {
@@ -122,6 +124,47 @@ $check('NBA combined stats + triple-double from the box score', $st['pts_ast'] =
     && $st['dbl_dbl'] === 1 && $st['trp_dbl'] === 1);
 $st = pp_add_combo_stats('NFL', ['rec_yds' => 52]);
 $check('NFL Rush+Rec with no carries = receiving yards', $st['rush_rec_yds'] === 52);
+
+// ---------------------------------------------------------------- live leg tracking (/events/{id}/stats)
+$live = LiveStats::parse('NFL', [
+    'id' => '53195', 'status' => 'in_progress', 'home_team' => 'Pittsburgh Steelers', 'away_team' => 'Jacksonville Jaguars',
+    'home_score' => 10, 'away_score' => 14,
+    'stats' => [
+        ['player_name' => 'Bhayshul Tuten', 'player_id' => 'nfl:4882093', 'team_abbr' => 'JAX', 'stat_type' => 'rushing_yards', 'stat_value' => 41],
+        ['player_name' => 'Bhayshul Tuten', 'player_id' => 'nfl:4882093', 'team_abbr' => 'JAX', 'stat_type' => 'receiving_yards', 'stat_value' => 12],
+        ['player_name' => 'Bhayshul Tuten', 'player_id' => 'nfl:4882093', 'team_abbr' => 'JAX', 'stat_type' => 'receptions', 'stat_value' => 2],
+        ['player_name' => 'Trevor Lawrence', 'player_id' => null, 'team_abbr' => 'JAX', 'stat_type' => 'rushing_yards', 'stat_value' => 7],
+        ['player_name' => 'Trevor Lawrence', 'player_id' => null, 'team_abbr' => 'JAX', 'stat_type' => 'passing_yards', 'stat_value' => 188],
+        ['player_name' => 'Somebody Untracked', 'player_id' => 'nfl:1', 'team_abbr' => 'PIT', 'stat_type' => 'rushing_yards', 'stat_value' => 30],
+        ['player_name' => '', 'player_id' => null, 'team_abbr' => 'PIT', 'stat_type' => 'team_total', 'stat_value' => 10],
+    ],
+], ['byPl' => ['nfl:4882093' => 'pl-tuten'], 'byName' => [pp_normalize_name('Trevor Lawrence') => 'pl-lawrence']]);
+$check('live: status, teams and score', $live['status'] === 'in_progress' && $live['homeScore'] === 10 && $live['awayTeam'] === 'Jacksonville Jaguars');
+$check('live: player joined by PropLine id, stats in our keys + combos', ($live['players']['pl-tuten']['rush_rec_yds'] ?? null) === 53
+    && $live['players']['pl-tuten']['receptions'] === 2);
+$check('live: player without an id joined by name; Pass+Rush summed', ($live['players']['pl-lawrence']['pass_rush_yds'] ?? null) === 195);
+$check('live: untracked players and team rows left out', count($live['players']) === 2);
+$fin = LiveStats::parse('NBA', ['completed' => true, 'stats' => [
+    ['player_name' => 'Nikola Jokic', 'player_id' => 'nba:203999', 'stat_type' => 'points', 'stat_value' => 31],
+    ['player_name' => 'Nikola Jokic', 'player_id' => 'nba:203999', 'stat_type' => 'rebounds', 'stat_value' => 14],
+    ['player_name' => 'Nikola Jokic', 'player_id' => 'nba:203999', 'stat_type' => 'assists', 'stat_value' => 9],
+    ['player_name' => 'Nikola Jokic', 'player_id' => 'nba:203999', 'stat_type' => 'minutes', 'stat_value' => 36.5],
+]], ['byPl' => ['nba:203999' => 'jokic'], 'byName' => []]);
+$check('live: "completed" without status reads final; dbl-dbl derived; minutes dropped', $fin['status'] === 'final'
+    && $fin['players']['jokic']['dbl_dbl'] === 1 && !isset($fin['players']['jokic']['minutes']));
+try {
+    LiveStats::parse('NFL', ['detail' => 'not found'], ['byPl' => [], 'byName' => []]);
+    $check('live: unexpected shape throws', false);
+} catch (RuntimeException $e) {
+    $check('live: unexpected shape throws', true);
+}
+
+// ---------------------------------------------------------------- same-game pairs
+$g = fn (string $team, string $opp, string $date = '2026-12-07') => ['date' => $date, 'team' => $team, 'opponent' => $opp];
+$check('same game: teammates', pp_same_game($g('JAX', 'HOU'), $g('JAX', 'HOU')));
+$check('same game: opponents', pp_same_game($g('JAX', 'PIT'), $g('PIT', 'JAX')));
+$check('same game: two games on one date are not', !pp_same_game($g('JAX', 'HOU'), $g('PIT', 'CLE')));
+$check('same game: other dates are not', !pp_same_game($g('JAX', 'HOU'), $g('JAX', 'HOU', '2026-11-30')));
 
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

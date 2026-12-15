@@ -28,6 +28,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { DemoTag, FreshBadge } from '../components/ui/Freshness';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PlayerAvatar } from '../components/ui/PlayerAvatar';
+import { LiveLegStatus } from '../components/LiveLegStatus';
+import { useLive } from '../context/LiveContext';
 import { BookDot } from '../components/ui/BookBadge';
 
 const QUICK_STAKES = [5, 10, 25, 50, 100];
@@ -87,6 +89,17 @@ export function SlipBuilder() {
   const { dataset, index, demo } = useData();
   const { openPlayer, go } = useNav();
   const { legs, stake, setStake, remove, clear, add, update } = useSlip();
+  const { legLive } = useLive();
+  // "3 hit · 4 live · 1 missed" once any leg's game has started.
+  const liveSummary = (() => {
+    const c = { won: 0, lost: 0, live: 0, void: 0 };
+    legs.forEach((l) => {
+      const v = legLive(l)?.verdict;
+      if (v && v !== 'pending') c[v]++;
+    });
+    const parts = [c.won && `${c.won} hit`, c.live && `${c.live} live`, c.lost && `${c.lost} missed`, c.void && `${c.void} void`].filter(Boolean);
+    return parts.length ? parts.join(' · ') : null;
+  })();
   const { save, findOpen } = usePicks();
 
   // ------------------------------------------------------------------ per-leg model probability
@@ -180,7 +193,7 @@ export function SlipBuilder() {
     const best = bestPriceOrNull(index.props.get(`${leg.playerId}:${leg.market}`), side);
     if (!best) return;
     remove(leg.id);
-    add({ id: legId(leg.playerId, leg.market, side), playerId: leg.playerId, market: leg.market, side, line: best.line, odds: best.odds, book: best.book }, `Switched to ${side}`);
+    add({ id: legId(leg.playerId, leg.market, side), playerId: leg.playerId, market: leg.market, side, line: best.line, odds: best.odds, book: best.book, eventId: leg.eventId, startsAt: leg.startsAt }, `Switched to ${side}`);
   };
 
   const switchBook = (leg: SlipLeg, book: BookKey) => {
@@ -213,7 +226,8 @@ export function SlipBuilder() {
         line: leg.line,
         odds: leg.odds,
         book: leg.book,
-        gameAt: player.nextGame.startsAt || null,
+        gameAt: leg.startsAt ?? (player.nextGame.startsAt || null),
+        eventId: leg.eventId ?? player.nextGame.eventId ?? null,
         demo,
         status: 'pending',
       });
@@ -227,7 +241,7 @@ export function SlipBuilder() {
       <div className="space-y-5 xl:col-span-7">
         <Bento
           title="Your slip"
-          subtitle={legs.length ? `${legs.length} leg${legs.length === 1 ? '' : 's'} · saved on this device` : 'Add legs from the Prop Board, Player Lab or Edge Scanner'}
+          subtitle={legs.length ? `${legs.length} leg${legs.length === 1 ? '' : 's'} · ${liveSummary ?? 'saved on this device'}` : 'Add legs from the Prop Board, Player Lab or Edge Scanner'}
           icon={<Layers size={15} />}
           badge={<DemoTag className="ml-1" />}
           action={
@@ -367,6 +381,7 @@ export function SlipBuilder() {
                           : `${leg.book ? BOOKS[leg.book].name : 'The book'} no longer lists this prop in the current data.`}
                       </p>
                     )}
+                    <LiveLegStatus leg={leg} className="mt-3" />
                   </li>
                 );
               })}

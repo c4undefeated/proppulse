@@ -10,6 +10,7 @@ import { cn } from '../lib/cn';
 import { sideLetter } from '../lib/format';
 import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
+import { LiveLegStatus } from '../components/LiveLegStatus';
 import { PillGroup } from '../components/ui/Pill';
 
 type Tab = 'open' | 'settled' | 'all';
@@ -139,6 +140,10 @@ function PickRow({ p }: { p: PickRecord }) {
               </span>
             )}
           </p>
+          {(p.status === 'saved' || p.status === 'pending') && <LiveLegStatus leg={p} className="mt-2" />}
+          {p.autoSettled && p.status !== 'saved' && p.status !== 'pending' && (
+            <p className="mt-1 text-[11px] text-muted">Settled from the final box score · change the status if your book graded it differently</p>
+          )}
           {now && (p.status === 'saved' || p.status === 'pending') && (now.line !== p.line || (p.odds !== null && now.odds !== p.odds)) && (
             <p className="mt-1 text-[11px] text-slate-400 num">
               Now: {sideLetter(p.side)} {fmtNum(now.line)} {fmtOdds(now.odds)} ({BOOKS[now.book].abbr})
@@ -266,7 +271,7 @@ export function MyPicks() {
         <Lock size={16} className="mt-0.5 shrink-0 text-teal" aria-hidden />
         <p>
           <strong className="text-text">Private to this device.</strong> PropPulse has no accounts yet, so picks are stored only in this browser — never sent to our server or visible to
-          anyone else. You mark results yourself; nothing is auto-settled. Export a backup before clearing browser data.
+          anyone else. Picks settle themselves from the live box score once their result is certain (live data only, never demo); you can still change any status. Export a backup before clearing browser data.
           {!storageOk && <span className="text-warn"> Browser storage is unavailable, so picks will be lost when you close this tab.</span>}
         </p>
       </div>

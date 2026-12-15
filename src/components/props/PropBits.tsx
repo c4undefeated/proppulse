@@ -155,6 +155,7 @@ export function SaveButton({
           odds,
           book,
           gameAt: player.nextGame.startsAt || null,
+          eventId: player.nextGame.eventId ?? null,
           demo,
         });
       }}
