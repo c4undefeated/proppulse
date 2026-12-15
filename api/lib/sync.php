@@ -995,7 +995,7 @@ final class Derivations
                 return 0;
             }
         }
-        $stats = PP_MARKETS[$sport];
+        $stats = array_values(array_diff(PP_MARKETS[$sport], PP_DERIVED_FLAGS));
         $exprs = [];
         foreach ($stats as $st) {
             $exprs[] = isset(PP_COMBOS[$st])

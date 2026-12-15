@@ -56,6 +56,15 @@ final class PropLineProvider implements OddsProvider
             'player_assists' => 'ast',
             'player_threes' => 'threes',
             'player_points_rebounds_assists' => 'pra',
+            'player_points_rebounds' => 'pts_reb',
+            'player_points_assists' => 'pts_ast',
+            'player_rebounds_assists' => 'reb_ast',
+            'player_steals' => 'stl',
+            'player_blocks' => 'blk',
+            'player_blocks_steals' => 'stocks',
+            'player_turnovers' => 'tov',
+            'player_double_double' => 'dbl_dbl',
+            'player_triple_double' => 'trp_dbl',
         ],
         'MLB' => [
             'batter_total_bases' => 'total_bases',
@@ -91,7 +100,7 @@ final class PropLineProvider implements OddsProvider
     ];
 
     /** Single-outcome markets: one Yes price per player, line fixed at 0.5. */
-    private const YES_NO_MARKETS = ['tds', 'goals'];
+    private const YES_NO_MARKETS = ['tds', 'goals', 'dbl_dbl', 'trp_dbl'];
 
     public ?int $quotaRemaining = null;
 

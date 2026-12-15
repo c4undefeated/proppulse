@@ -4,7 +4,9 @@
 export type Sport = 'NFL' | 'NBA' | 'MLB' | 'NHL' | 'EPL' | 'UFC';
 
 export type NflStat = 'pass_yds' | 'pass_tds' | 'rush_yds' | 'rec_yds' | 'receptions' | 'tds' | 'rush_rec_yds' | 'pass_rush_yds';
-export type NbaStat = 'pts' | 'reb' | 'ast' | 'threes' | 'pra';
+export type NbaStat =
+  | 'pts' | 'reb' | 'ast' | 'threes' | 'pra' | 'pts_reb' | 'pts_ast' | 'reb_ast'
+  | 'stl' | 'blk' | 'stocks' | 'tov' | 'dbl_dbl' | 'trp_dbl';
 export type MlbStat = 'total_bases' | 'hits' | 'rbis' | 'strikeouts' | 'outs' | 'hits_allowed';
 export type NhlStat = 'sog' | 'points' | 'nhl_ast';
 export type EplStat = 'sot' | 'shots' | 'goals';

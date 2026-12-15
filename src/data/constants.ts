@@ -20,6 +20,15 @@ export const MARKETS: Record<StatKey, MarketDef> = {
   ast: { key: 'ast', sport: 'NBA', label: 'Assists', short: 'Ast', step: 0.5 },
   threes: { key: 'threes', sport: 'NBA', label: '3-Pointers Made', short: '3PM', step: 0.5 },
   pra: { key: 'pra', sport: 'NBA', label: 'Pts + Reb + Ast', short: 'PRA', step: 0.5 },
+  pts_reb: { key: 'pts_reb', sport: 'NBA', label: 'Points + Rebounds', short: 'P+R', step: 0.5 },
+  pts_ast: { key: 'pts_ast', sport: 'NBA', label: 'Points + Assists', short: 'P+A', step: 0.5 },
+  reb_ast: { key: 'reb_ast', sport: 'NBA', label: 'Rebounds + Assists', short: 'R+A', step: 0.5 },
+  stl: { key: 'stl', sport: 'NBA', label: 'Steals', short: 'Stl', step: 0.5 },
+  blk: { key: 'blk', sport: 'NBA', label: 'Blocks', short: 'Blk', step: 0.5 },
+  stocks: { key: 'stocks', sport: 'NBA', label: 'Steals + Blocks', short: 'Stl+Blk', step: 0.5 },
+  tov: { key: 'tov', sport: 'NBA', label: 'Turnovers', short: 'TO', step: 0.5 },
+  dbl_dbl: { key: 'dbl_dbl', sport: 'NBA', label: 'Double-Double', short: 'Dbl-Dbl', step: 0.5 },
+  trp_dbl: { key: 'trp_dbl', sport: 'NBA', label: 'Triple-Double', short: 'Trp-Dbl', step: 0.5 },
   // MLB
   total_bases: { key: 'total_bases', sport: 'MLB', label: 'Total Bases', short: 'TB', step: 0.5 },
   hits: { key: 'hits', sport: 'MLB', label: 'Hits', short: 'Hits', step: 0.5 },
@@ -52,7 +61,7 @@ export const LEAGUE_META = Object.fromEntries(LEAGUES.map((l) => [l.key, l])) as
 
 export const SPORT_STATS: Record<Sport, StatKey[]> = {
   NFL: ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'rush_rec_yds', 'pass_rush_yds'],
-  NBA: ['pts', 'reb', 'ast', 'threes', 'pra'],
+  NBA: ['pts', 'reb', 'ast', 'threes', 'pra', 'pts_reb', 'pts_ast', 'reb_ast', 'stl', 'blk', 'stocks', 'tov', 'dbl_dbl', 'trp_dbl'],
   MLB: ['total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed'],
   NHL: ['sog', 'points', 'nhl_ast'],
   EPL: ['sot', 'shots', 'goals'],
