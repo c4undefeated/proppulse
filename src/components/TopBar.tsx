@@ -1,10 +1,14 @@
-import { Layers, Search } from 'lucide-react';
+import { Layers, Search, ShieldCheck, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useAuth } from '../context/AuthContext';
 import { useNav } from '../context/NavContext';
 import { useSearch } from '../context/SearchContext';
 import { useSlip } from '../context/SlipContext';
 import { cn } from '../lib/cn';
 import { DataStatusChip } from './DataStatus';
 import { NAV_ITEMS } from './Navigation';
+import { AccountModal } from './AccountModal';
 import { Kbd } from './search/CommandPalette';
 import { LogoMark, Wordmark } from './ui/Logo';
 
@@ -13,6 +17,8 @@ export function TopBar() {
   const { legs } = useSlip();
   const current = NAV_ITEMS.find((n) => n.view === route.view) ?? NAV_ITEMS[0];
   const { openSearch, shortcut } = useSearch();
+  const { me } = useAuth();
+  const [account, setAccount] = useState(false);
 
   return (
     <header className="sticky top-0 z-30 -mx-4 mb-4 px-4 pt-[max(env(safe-area-inset-top),12px)] sm:-mx-6 sm:px-6">
@@ -61,8 +67,21 @@ export function TopBar() {
             <span className="num">{legs.length}</span>
             <span className="hidden sm:inline">{legs.length === 1 ? 'leg' : 'legs'}</span>
           </button>
+          {me?.authenticated && (
+            <button
+              type="button"
+              onClick={() => setAccount(true)}
+              className={cn('icon-btn h-9 w-9', me.isAdmin && 'border-accent/40 bg-accent/[0.12] text-accent')}
+              aria-label={me.isAdmin ? 'Account (Owner / Admin)' : 'Account and subscription'}
+              aria-haspopup="dialog"
+              title={me.isAdmin ? 'Owner / Admin' : 'Account'}
+            >
+              {me.isAdmin ? <ShieldCheck size={17} /> : <UserRound size={17} />}
+            </button>
+          )}
         </div>
       </div>
+      {account && createPortal(<AccountModal onClose={() => setAccount(false)} />, document.body)}
     </header>
   );
 }

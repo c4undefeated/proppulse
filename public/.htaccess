@@ -17,6 +17,11 @@ DirectoryIndex index.html index.php
   # /api/*.php (and anything else under /api/) goes straight to PHP, never to the SPA
   RewriteRule ^api/ - [L]
 
+  # The owner portal lives at /admin (served by the SPA). A trailing slash would break the
+  # relative asset paths, so /admin/ redirects to /admin.
+  RewriteRule ^admin/$ /admin [R=301,L]
+  RewriteRule ^admin$ index.html [L]
+
   # SPA fallback for React deep links (the app uses hash routing, this just protects pasted URLs)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d

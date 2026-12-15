@@ -141,7 +141,14 @@ smoke)
   }
   check "" '<div id="root">'
   check "api/" '"ok":true'
-  check "api/search-players.php?q=judge&limit=1" '"ok":true'
+  check "api/me.php" '"ok":true'
+  # Members-only data must refuse a visitor who is not signed in
+  http_get "api/search-players.php?q=judge&limit=1"
+  if is_challenge; then echo "::warning::/api/search-players.php → StackCDN bot challenge; not checked from this runner"; blocked=$((blocked+1))
+  else
+    ran=$((ran+1))
+    if [ "$HTTP_CODE" = "401" ]; then echo "/api/search-players.php → HTTP 401 without sign-in (OK)"; else echo "::error::/api/search-players.php answered HTTP $HTTP_CODE to a visitor who is not signed in (expected 401)"; fail=1; fi
+  fi
   # Secrets and tooling must not be downloadable
   for path in api/config.php api/config.local.php database/schema.sql database/tracked-players.json api/data/mock-data.json; do
     http_get "$path"

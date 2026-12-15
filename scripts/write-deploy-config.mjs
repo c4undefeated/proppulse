@@ -31,7 +31,24 @@ if (process.env.MIGRATE_TOKEN.length < 16) {
 
 // Optional provider keys: written only when the matching secret is set (the PHP defaults
 // in api/lib/settings.php apply otherwise). Used server-side by the sync job only.
-const optional = ['PROPLINE_API_KEY'].filter((k) => process.env[k]);
+const optional = [
+  'PROPLINE_API_KEY',
+  // Whop: Sign in with Whop, membership checks and webhooks (api/lib/auth.php)
+  'WHOP_CLIENT_ID',
+  'WHOP_CLIENT_SECRET',
+  'WHOP_API_KEY',
+  'WHOP_WEBHOOK_SECRET',
+  'WHOP_CHECKOUT_URL',
+  'SESSION_SECRET',
+  // The owner account for /admin, seeded once into admin_users (the workflow bcrypt-hashes the
+  // ADMIN_PASSWORD secret into ADMIN_SEED_HASH, so the plain password never reaches the server).
+  'ADMIN_SEED_EMAIL',
+  'ADMIN_SEED_HASH',
+].filter((k) => process.env[k]);
+if (process.env.ADMIN_SEED_HASH && !/^\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}$/.test(process.env.ADMIN_SEED_HASH)) {
+  console.error('ADMIN_SEED_HASH is not a bcrypt hash.');
+  process.exit(1);
+}
 
 const php = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const useMock = !/^(0|false|no|off)$/i.test(process.env.USE_MOCK_DATA ?? 'true');
@@ -55,8 +72,14 @@ const lines = [
   `defined('SYNC_TOKEN') || define('SYNC_TOKEN', ${php(process.env.MIGRATE_TOKEN)});`,
   "defined('SYNC_ALLOW_HTTP') || define('SYNC_ALLOW_HTTP', true);",
   '',
+  '// Session cookies: when SESSION_SECRET is not set, api/lib/settings.php derives the signing key',
+  "// as hash('sha256', MIGRATE_TOKEN . ':session').",
+  '',
 ];
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, lines.join('\n'), { mode: 0o640 });
 console.log(`Wrote ${out} (USE_MOCK_DATA = ${useMock}; ${required.length + optional.length} secret-backed constants)`);
+const whop = ['WHOP_CLIENT_ID', 'WHOP_CLIENT_SECRET', 'WHOP_API_KEY', 'WHOP_WEBHOOK_SECRET', 'WHOP_CHECKOUT_URL'].filter((k) => !process.env[k]);
+if (whop.length) console.log(`::warning title=Whop not fully configured::Missing GitHub Secrets: ${whop.join(', ')}. Sign in with Whop / checkout stay off until they are added.`);
+if (!process.env.ADMIN_SEED_EMAIL || !process.env.ADMIN_SEED_HASH) console.log('::notice title=Owner account::ADMIN_EMAIL / ADMIN_PASSWORD secrets not set: an existing owner account keeps working; a new one cannot be created.');

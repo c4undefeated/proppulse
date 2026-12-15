@@ -40,11 +40,24 @@ export interface LoadResult {
 // timing out here means falling back to the demo dataset.
 const DATA_TIMEOUT_MS = 20_000;
 
+export class UnauthorizedError extends Error {
+  constructor(url: string) {
+    super(`${url} → sign-in required`);
+    this.name = 'UnauthorizedError';
+  }
+}
+
 export const fetchJson = async <T,>(url: string, timeoutMs = DATA_TIMEOUT_MS): Promise<T> => {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+    const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (res.status === 401) {
+      // Members-only data and nobody (or no active membership) signed in: never show demo data
+      // instead; the account check takes the visitor to the home page.
+      window.dispatchEvent(new Event('pp:unauthorized'));
+      throw new UnauthorizedError(url);
+    }
     if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
     const type = res.headers.get('content-type') ?? '';
     if (!type.includes('application/json')) throw new Error(`${url} → not JSON (${type || 'unknown'})`);
@@ -103,7 +116,7 @@ const loadRaw = async (): Promise<LoadResult> => {
   try {
     return await loadFromApi();
   } catch (err) {
-    if (MODE === 'api') throw err;
+    if (MODE === 'api' || err instanceof UnauthorizedError) throw err;
     // Auto mode: keep the app usable, but say loudly that this is demo data (see DataBanner).
     const fallback = await loadBundled();
     return { ...fallback, status: null, fallbackReason: err instanceof Error ? err.message : String(err) };

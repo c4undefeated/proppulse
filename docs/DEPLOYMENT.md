@@ -98,3 +98,21 @@ Any of these runs the same idempotent schema sync. It creates missing tables, co
 - A browser (not challenged as a bot): `https://proppulse.nexacloudweb.com/api/migrate.php?token=<MIGRATE_TOKEN>`
 
 All three print `"status":"ok"` on success.
+
+## Accounts: Sign in with Whop, webhooks and the owner portal
+
+The app is members-only. `/` shows the public landing page; the dashboard (`#/dashboard`) and the data
+endpoints (`get-props`, `get-player-logs`, `get-leaders`, `search-players`, `live-stats`, `get-games`)
+need an active or trialing Whop membership, the owner's `/admin` session, or `X-Sync-Token`.
+
+Add these repository secrets (Settings → Secrets and variables → Actions), then redeploy:
+
+| Secret | Where it comes from |
+| --- | --- |
+| `WHOP_CLIENT_ID`, `WHOP_CLIENT_SECRET` | Whop Developer dashboard → your app → OAuth. Add the redirect URI `https://proppulse.nexacloudweb.com/api/whop-callback.php` and the scopes `openid profile email`. |
+| `WHOP_API_KEY` | Whop Developer dashboard → company API key with `member:basic:read` and `member:email:read`. |
+| `WHOP_WEBHOOK_SECRET` | Create a webhook for `https://proppulse.nexacloudweb.com/api/whop-webhook.php` with the events `membership.activated`, `membership.updated`, `payment.succeeded`, `payment.failed`; copy its `ws_…` secret. |
+| `WHOP_CHECKOUT_URL` | The checkout link of the $19.99/month plan with the 3-day trial. Set the plan's post-checkout redirect to `https://proppulse.nexacloudweb.com/#/dashboard`. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The owner sign-in for `/admin`. The workflow bcrypt-hashes the password; only the hash reaches the server, and only to create the owner account the first time. Later changes are made in `/admin`. |
+
+Session cookies are signed with a key derived from `MIGRATE_TOKEN` (or `SESSION_SECRET`, if set).
