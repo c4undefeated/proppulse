@@ -14,7 +14,7 @@ import { loadSample, type Sample } from '../lib/landingSample';
 const PRICE = '$19.99';
 const WHOP_HUB = 'https://whop.com/hub/';
 
-const AUTH_NOTICE: Record<string, string> = {
+export const AUTH_NOTICE: Record<string, string> = {
   denied: 'Sign-in was cancelled on Whop. Nothing was changed.',
   expired: 'That sign-in link expired. Please sign in again.',
   error: "Whop didn't complete the sign-in. Please try again in a moment.",
