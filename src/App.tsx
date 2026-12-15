@@ -25,6 +25,8 @@ import { MyPicks } from './views/MyPicks';
 import { Games } from './views/Games';
 import { AdminPortal } from './views/AdminPortal';
 import { LandingPage } from './views/LandingPage';
+import { AppSignIn } from './views/AppSignIn';
+import { isStandalone } from './lib/pwa';
 import { LogoMark } from './components/ui/Logo';
 
 /** Views that need prop data show an honest empty state when the live database has none yet. */
@@ -146,6 +148,9 @@ function usePlace() {
   return admin ? 'admin' : 'app';
 }
 
+/** Home Screen / installed app (minimal-ui too: the manifest allows it as a fallback). */
+const installedApp = () => isStandalone() || !!window.matchMedia?.('(display-mode: minimal-ui)').matches;
+
 function Splash() {
   return (
     <div className="grid min-h-screen place-items-center" aria-busy="true" aria-label="Loading PropPulse">
@@ -159,7 +164,8 @@ function Gate() {
   const { me } = useAuth();
   if (place === 'admin') return <AdminPortal />;
   if (me === null) return <Splash />;
-  if (!me.active) return <LandingPage />;
+  // The installed app shows sign-in only; the browser shows the full landing page.
+  if (!me.active) return installedApp() ? <AppSignIn /> : <LandingPage />;
   // Signed in with access: "/" and "#/" open the dashboard.
   if (/^#?\/?$/.test(window.location.hash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/dashboard`);
   return <MemberApp />;

@@ -14,7 +14,7 @@ import { loadSample, type Sample } from '../lib/landingSample';
 const PRICE = '$19.99';
 const WHOP_HUB = 'https://whop.com/hub/';
 
-const AUTH_NOTICE: Record<string, string> = {
+export const AUTH_NOTICE: Record<string, string> = {
   denied: 'Sign-in was cancelled on Whop. Nothing was changed.',
   expired: 'That sign-in link expired. Please sign in again.',
   error: "Whop didn't complete the sign-in. Please try again in a moment.",
@@ -407,7 +407,13 @@ export function LandingPage() {
               outcome. Previews marked "Sample data" are built from simulated data. Use PropPulse only where sports betting is legal for you.
             </span>
           </p>
-          <p className="mt-3">21+ · Gambling problem? Call 1-800-GAMBLER · Bet responsibly · © {new Date().getFullYear()} PropPulse</p>
+          <p className="mt-3">
+            21+ · Gambling problem? Call 1-800-GAMBLER · Bet responsibly · © {new Date().getFullYear()} PropPulse ·{' '}
+            {/* The installed app has no address bar: this is how the owner reaches /admin from it. */}
+            <a className="underline decoration-white/15 underline-offset-2 hover:text-slate-300" href="./#/admin">
+              Owner sign-in
+            </a>
+          </p>
         </footer>
       </main>
 
