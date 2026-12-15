@@ -282,6 +282,16 @@ foreach ($sports as $sport) {
                 }
             }
 
+            // Past results for the Games tab (one-time backfill a few ranges per run, then once a day).
+            if (!$dryRun && isset(GameHistory::SEASON_START[$sport])) {
+                $hist = (new GameHistory($db, $http, $log))->run($sport, (array) ($plState['history'][$sport] ?? []), $dryRun);
+                $plState['history'][$sport] = $hist['state'];
+                if ($hist['requests']) {
+                    $log->info("  results: {$hist['finals']} final games read ({$hist['requests']} request(s))"
+                        . (($hist['state']['next'] ?? '') <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
+                }
+            }
+
             $before = $http->requests;
 
             // Games that should be over by now and are not read yet: one free /scores request says

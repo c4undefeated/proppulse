@@ -1,4 +1,4 @@
-import type { BookKey, Game, GameLineQuote } from '../data/types';
+import type { BookKey, Game, GameLineQuote, TeamResult } from '../data/types';
 
 /** The line shown for one side: the point most books quote, at the best price among them. */
 export interface SideLine {
@@ -69,3 +69,55 @@ export const isLive = (g: Game) => g.status === 'in_progress';
 export const isOver = (g: Game) => ['final', 'cancelled', 'postponed', 'expired', 'retired', 'walkover'].includes(g.status);
 /** Started by the clock, even if no score update has said so yet. */
 export const hasStarted = (g: Game, now = Date.now()) => isLive(g) || isOver(g) || Date.parse(g.startsAt) <= now;
+
+export type Res = 'W' | 'L' | 'D';
+export const result = (r: TeamResult): Res => (r.pf > r.pa ? 'W' : r.pf < r.pa ? 'L' : 'D');
+
+export interface FormSummary {
+  games: number;
+  w: number;
+  l: number;
+  d: number;
+  /** e.g. "W3" (empty with no games). */
+  streak: string;
+  pf: number;
+  pa: number;
+  /** Against the spread / over-under, only over games with a stored closing line. */
+  ats: { w: number; l: number; p: number };
+  ou: { o: number; u: number; p: number };
+}
+
+export function formOf(rows: TeamResult[], n = rows.length): FormSummary {
+  const xs = rows.slice(0, n);
+  const out: FormSummary = { games: xs.length, w: 0, l: 0, d: 0, streak: '', pf: 0, pa: 0, ats: { w: 0, l: 0, p: 0 }, ou: { o: 0, u: 0, p: 0 } };
+  xs.forEach((r) => {
+    const res = result(r);
+    if (res === 'W') out.w++;
+    else if (res === 'L') out.l++;
+    else out.d++;
+    out.pf += r.pf / xs.length;
+    out.pa += r.pa / xs.length;
+    if (r.spread !== null) {
+      const m = r.pf + r.spread - r.pa;
+      if (m > 0) out.ats.w++;
+      else if (m < 0) out.ats.l++;
+      else out.ats.p++;
+    }
+    if (r.total !== null) {
+      const t = r.pf + r.pa;
+      if (t > r.total) out.ou.o++;
+      else if (t < r.total) out.ou.u++;
+      else out.ou.p++;
+    }
+  });
+  if (xs.length) {
+    const first = result(xs[0]);
+    let k = 0;
+    while (k < xs.length && result(xs[k]) === first) k++;
+    out.streak = `${first}${k}`;
+  }
+  return out;
+}
+
+/** "6-4" (or "5-2-3" W-D-L when draws happen). */
+export const record = (f: { w: number; l: number; d: number }) => (f.d ? `${f.w}-${f.d}-${f.l}` : `${f.w}-${f.l}`);

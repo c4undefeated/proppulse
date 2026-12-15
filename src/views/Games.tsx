@@ -1,13 +1,13 @@
 import { ArrowRightLeft, CalendarDays, ChevronDown, Radio } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BOOKS, LEAGUES, LEAGUE_META } from '../data/constants';
-import type { Game, Player, Sport } from '../data/types';
+import type { Game, Player, Sport, TeamResult } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
 import { fmtNum, fmtOdds } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { API_BASE, fetchJson } from '../lib/dataSource';
-import { hasStarted, isLive, isOver, summarize, type SideLine } from '../lib/games';
+import { formOf, hasStarted, isLive, isOver, record, result, summarize, type SideLine } from '../lib/games';
 import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
 import { FreshBadge } from '../components/ui/Freshness';
@@ -212,11 +212,127 @@ function GameCard({ g }: { g: Game }) {
         <Move label={`${g.homeAbbr || last(g.home)} spread`} from={s.spread.home?.openPoint ?? null} to={s.spread.home?.point ?? null} spread />
         <Move label="Total" from={s.total.over?.openPoint ?? null} to={s.total.over?.point ?? null} />
         <button className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-accent hover:bg-white/[0.05]" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          Player props <ChevronDown size={13} className={cn('transition-transform', open && 'rotate-180')} />
+          {ufc ? 'Player props' : 'Form, H2H & props'} <ChevronDown size={13} className={cn('transition-transform', open && 'rotate-180')} />
         </button>
       </div>
+      {open && !ufc && <GameForm g={g} />}
       {open && <GamePlayers g={g} />}
     </li>
+  );
+}
+
+const RES_CLS = { W: 'bg-pos/20 text-pos', L: 'bg-neg/20 text-neg', D: 'bg-white/[0.08] text-slate-300' } as const;
+const shortDate = (iso: string) => {
+  const d = new Date(iso);
+  // The year only when it is not this one (meetings go back to the 2025 season).
+  return d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: '2-digit' });
+};
+
+/** One team's recent results: L5 / L10 record, streak, scoring, venue split, ATS / O-U where we have closing lines. */
+function TeamForm({ name, rows, venue, draws }: { name: string; rows: TeamResult[]; venue: 'home' | 'away'; draws: boolean }) {
+  if (!rows.length) {
+    return (
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{name}</p>
+        <p className="mt-1 text-[11px] text-muted">No results stored yet.</p>
+      </div>
+    );
+  }
+  const l5 = formOf(rows, 5);
+  const l10 = formOf(rows, 10);
+  const atVenue = formOf(rows.filter((r) => r.home === (venue === 'home')));
+  const tieLetter = draws ? 'D' : 'T';
+  const streak = l10.streak.replace(/^D/, tieLetter);
+  const stats: [string, string][] = [
+    [`Last ${l5.games}`, record(l5)],
+    [`Last ${l10.games}`, record(l10)],
+    ['Streak', streak],
+    [venue === 'home' ? 'At home' : 'On road', atVenue.games ? record(atVenue) : '—'],
+    ['Avg score', `${fmtNum(l10.pf, 1)}–${fmtNum(l10.pa, 1)}`],
+  ];
+  const atsN = l10.ats.w + l10.ats.l + l10.ats.p;
+  const ouN = l10.ou.o + l10.ou.u + l10.ou.p;
+  if (atsN) stats.push(['ATS', `${l10.ats.w}-${l10.ats.l}${l10.ats.p ? `-${l10.ats.p}` : ''}`]);
+  if (ouN) stats.push(['O/U', `${l10.ou.o}-${l10.ou.u}${l10.ou.p ? `-${l10.ou.p}` : ''}`]);
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-sm font-semibold">{name}</p>
+      <ol className="mt-1.5 flex gap-1" aria-label={`${name} last ${l5.games} results, newest first`}>
+        {rows.slice(0, 5).map((r) => {
+          const res = result(r);
+          return (
+            <li
+              key={r.date}
+              className={cn('grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold', RES_CLS[res])}
+              title={`${shortDate(r.date)} ${r.home ? 'vs' : '@'} ${r.opp}: ${r.pf}–${r.pa}`}
+            >
+              {res === 'D' ? tieLetter : res}
+            </li>
+          );
+        })}
+      </ol>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px]">
+        {stats.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-2">
+            <dt className="text-muted">{k}</dt>
+            <dd className="font-semibold num">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function GameForm({ g }: { g: Game }) {
+  const draws = g.sport === 'EPL';
+  const homeName = g.homeAbbr || last(g.home);
+  const awayName = g.awayAbbr || last(g.away);
+  const h2h = g.h2h ?? [];
+  const homeKey = g.homeAbbr || g.home;
+  // The home side's record in the meetings, whichever venue each was at.
+  let hw = 0, aw = 0, d = 0;
+  h2h.forEach((m) => {
+    const homeWasHome = m.home === homeKey;
+    const hs = homeWasHome ? m.homeScore : m.awayScore;
+    const as = homeWasHome ? m.awayScore : m.homeScore;
+    if (hs > as) hw++;
+    else if (as > hs) aw++;
+    else d++;
+  });
+  const hasLines = [...(g.form?.home ?? []), ...(g.form?.away ?? [])].some((r) => r.spread !== null || r.total !== null);
+  return (
+    <div className="mt-3 border-t border-white/[0.06] pt-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TeamForm name={awayName} rows={g.form?.away ?? []} venue="away" draws={draws} />
+        <TeamForm name={homeName} rows={g.form?.home ?? []} venue="home" draws={draws} />
+      </div>
+      <div className="mt-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Head to head</p>
+        {h2h.length ? (
+          <>
+            <p className="mt-1 text-xs font-semibold">
+              {hw === aw ? 'Level ' : `${hw > aw ? homeName : awayName} `}
+              {record({ w: Math.max(hw, aw), l: Math.min(hw, aw), d })} in the last {h2h.length}
+            </p>
+            <ul className="mt-1 space-y-0.5 text-[11px]">
+              {h2h.map((m) => (
+                <li key={m.date} className="flex gap-2">
+                  <span className="w-[4.5rem] shrink-0 text-muted">{shortDate(m.date)}</span>
+                  <span className="num">
+                    {m.away} {m.awayScore} @ {m.home} {m.homeScore}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="mt-1 text-[11px] text-muted">No meetings stored since the 2025 season began.</p>
+        )}
+      </div>
+      <p className="mt-2 text-[10px] text-muted">
+        Results go back to the 2025 season. {hasLines ? 'ATS and O/U count only games whose closing lines we stored.' : 'ATS and O/U records appear once games with stored closing lines are final.'}
+      </p>
+    </div>
   );
 }
 

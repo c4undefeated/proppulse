@@ -254,4 +254,22 @@ export interface Game {
   /** Last time the odds feed listed the game (its lines are as of then). */
   linesAt: string | null;
   lines: GameLineQuote[];
+  /** Each team's last 10 finals, newest first. */
+  form?: { home: TeamResult[]; away: TeamResult[] };
+  /** The two teams' last meetings, newest first. */
+  h2h?: { date: string; home: string; away: string; homeScore: number; awayScore: number }[];
+}
+
+/** One past final from a team's side. */
+export interface TeamResult {
+  date: string;
+  /** Opponent code (or name when we have no code). */
+  opp: string;
+  home: boolean;
+  /** Points / goals / runs for and against. */
+  pf: number;
+  pa: number;
+  /** The team's own closing spread and the closing total, when we stored that game's lines. */
+  spread: number | null;
+  total: number | null;
 }

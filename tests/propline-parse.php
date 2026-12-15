@@ -246,5 +246,18 @@ $check('game lines: soccer draw side', ($tmp = PropLineProvider::gameLines('EPL'
 $sr = GameLinesSync::scoreRows([['id' => '53300', 'status' => 'in_progress', 'home_score' => 7, 'away_score' => 3], ['id' => '53301', 'completed' => true, 'home_score' => 20, 'away_score' => 17]]);
 $check('scores: status and scores per game', $sr['53300'] === ['in_progress', 7, 3] && $sr['53301'] === ['final', 20, 17]);
 
+$fin = GameHistory::finals('NFL', [
+    ['id' => 'a1', 'home_team' => 'Houston Texans', 'away_team' => 'Jacksonville Jaguars', 'home_score' => 24, 'away_score' => 17, 'status' => 'final', 'commence_time' => '2025-11-02T18:00:00Z'],
+    ['id' => 'a2', 'home_team' => 'Houston Texans', 'away_team' => 'Tennessee Titans', 'home_score' => 3, 'away_score' => 0, 'status' => 'in_progress', 'commence_time' => '2025-11-09T18:00:00Z'],
+    ['id' => 'a3', 'home_team' => 'Houston Texans', 'away_team' => 'Tennessee Titans', 'home_score' => 10, 'away_score' => 13, 'completed' => true, 'commence_time' => '2025-11-16T18:00:00Z'],
+    ['id' => 'a4', 'home_team' => 'Houston Texans', 'away_team' => 'Tennessee Titans', 'home_score' => null, 'away_score' => null, 'status' => 'final', 'commence_time' => '2025-11-23T18:00:00Z'],
+]);
+$check('results: final games only, with scores', array_column($fin, 'id') === ['a1', 'a3']);
+$check('results: team codes and UTC start', $fin[0]['homeAbbr'] === 'HOU' && $fin[0]['awayAbbr'] === 'JAX' && $fin[0]['commence'] === '2025-11-02 18:00:00' && $fin[0]['homeScore'] === 24);
+$check('results: wrapped response read', count(GameHistory::finals('NFL', ['data' => [['id' => 'b', 'home_team' => 'A', 'away_team' => 'B', 'home_score' => 1, 'away_score' => 0, 'status' => 'final', 'commence_time' => '2025-11-02T18:00:00Z']]])) === 1);
+$rg = GameHistory::ranges('2025-09-01', '2025-11-15');
+$check('results: date ranges of at most 31 days, no gaps', $rg === [['2025-09-01', '2025-10-01'], ['2025-10-02', '2025-11-01'], ['2025-11-02', '2025-11-15']]);
+$check('results: single day range', GameHistory::ranges('2025-12-15', '2025-12-15') === [['2025-12-15', '2025-12-15']]);
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);
