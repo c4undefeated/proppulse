@@ -12,6 +12,8 @@ export const MARKETS: Record<StatKey, MarketDef> = {
   rec_yds: { key: 'rec_yds', sport: 'NFL', label: 'Receiving Yards', short: 'Rec Yds', step: 5 },
   receptions: { key: 'receptions', sport: 'NFL', label: 'Receptions', short: 'Rec', step: 0.5 },
   tds: { key: 'tds', sport: 'NFL', label: 'Anytime TDs', short: 'ATDs', step: 0.5 },
+  rush_rec_yds: { key: 'rush_rec_yds', sport: 'NFL', label: 'Rushing + Receiving Yards', short: 'Rush+Rec Yds', step: 5 },
+  pass_rush_yds: { key: 'pass_rush_yds', sport: 'NFL', label: 'Passing + Rushing Yards', short: 'Pass+Rush Yds', step: 5 },
   // NBA
   pts: { key: 'pts', sport: 'NBA', label: 'Points', short: 'Pts', step: 0.5 },
   reb: { key: 'reb', sport: 'NBA', label: 'Rebounds', short: 'Reb', step: 0.5 },
@@ -49,7 +51,7 @@ export const LEAGUES: { key: Sport; label: string; emoji: string; color: string;
 export const LEAGUE_META = Object.fromEntries(LEAGUES.map((l) => [l.key, l])) as Record<Sport, (typeof LEAGUES)[number]>;
 
 export const SPORT_STATS: Record<Sport, StatKey[]> = {
-  NFL: ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds'],
+  NFL: ['pass_yds', 'pass_tds', 'rush_yds', 'rec_yds', 'receptions', 'tds', 'rush_rec_yds', 'pass_rush_yds'],
   NBA: ['pts', 'reb', 'ast', 'threes', 'pra'],
   MLB: ['total_bases', 'hits', 'rbis', 'strikeouts', 'outs', 'hits_allowed'],
   NHL: ['sog', 'points', 'nhl_ast'],

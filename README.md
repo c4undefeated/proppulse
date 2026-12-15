@@ -6,7 +6,7 @@ The frontend is a static **Vite + React + TypeScript + Tailwind CSS** app. The b
 
 It works with no setup: it ships with a deterministic **six-league** demo dataset (NFL, NBA, MLB, NHL, EPL, UFC: 27 players with 20 game logs each, 15 bouts for fighters), plus teammate/situational splits, defense-vs-position ranks, 6-book odds, line movement and 45 correlated pairs.
 
-Each league brings its own prop markets: NFL yards/TDs, NBA pts/reb/ast/3PM/PRA, MLB Total Bases / Hits / RBIs and pitcher Strikeouts / Outs / Hits Allowed, NHL Shots on Goal / Points / Assists, EPL Shots on Target / Shots / Goals, and UFC Significant Strikes / Takedowns. When you switch players, the chart's market pills follow and so does the threshold step (5.0 for yardage and significant strikes, 0.5 for low-count props).
+Each league brings its own prop markets: NFL yards/TDs plus the combined Rush + Rec Yds and Pass + Rush Yds (summed from the game logs, so they show in the Lab even before a book prices them), NBA pts/reb/ast/3PM/PRA, MLB Total Bases / Hits / RBIs and pitcher Strikeouts / Outs / Hits Allowed, NHL Shots on Goal / Points / Assists, EPL Shots on Target / Shots / Goals, and UFC Significant Strikes / Takedowns. When you switch players, the chart's market pills follow and so does the threshold step (5.0 for yardage and significant strikes, 0.5 for low-count props).
 
 ---
 

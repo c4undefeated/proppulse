@@ -1,4 +1,5 @@
 import type { ApiStatus, CorrelationPair, Dataset, DefenseRanking, GameLog, Player, PropLine } from '../data/types';
+import { withCombos } from '../data/combos';
 
 /**
  * Where the dataset on screen came from. The UI labels every mode:
@@ -97,7 +98,7 @@ const loadBundled = async (): Promise<Omit<LoadResult, 'status'>> => {
   return { dataset: buildMockDataset(), from: 'bundled-mock' };
 };
 
-export const loadDataset = async (): Promise<LoadResult> => {
+const loadRaw = async (): Promise<LoadResult> => {
   if (MODE === 'mock') return { ...(await loadBundled()), status: null };
   try {
     return await loadFromApi();
@@ -107,4 +108,10 @@ export const loadDataset = async (): Promise<LoadResult> => {
     const fallback = await loadBundled();
     return { ...fallback, status: null, fallbackReason: err instanceof Error ? err.message : String(err) };
   }
+};
+
+/** Loads the dataset and adds the combined markets (Rush + Rec Yds, …) derived from game logs. */
+export const loadDataset = async (): Promise<LoadResult> => {
+  const r = await loadRaw();
+  return { ...r, dataset: withCombos(r.dataset) };
 };
