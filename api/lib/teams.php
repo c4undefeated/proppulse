@@ -51,6 +51,9 @@ const PP_TEAMS = [
         'LEE' => 'Leeds United', 'LIV' => 'Liverpool', 'MCI' => 'Manchester City', 'MUN' => 'Manchester United',
         'NEW' => 'Newcastle United', 'NFO' => 'Nottingham Forest', 'SUN' => 'Sunderland', 'TOT' => 'Tottenham Hotspur',
         'WHU' => 'West Ham United', 'WOL' => 'Wolverhampton Wanderers',
+        // Listed by PropLine in soccer_epl this season (deploy report 2026-12-14). Extra clubs only
+        // widen name lookup; the app's league size stays in src/data/constants.ts.
+        'COV' => 'Coventry City', 'IPS' => 'Ipswich Town',
     ],
     'UFC' => [],
 ];
@@ -107,7 +110,7 @@ function pp_dst_team(string $name): ?string
 /** "Manchester United F.C." / "Brighton & Hove Albion FC" → "manchester united" / "brighton and hove albion". */
 function pp_team_key(string $name): string
 {
-    $n = pp_normalize_name(str_replace('&', ' and ', $name));
+    $n = pp_normalize_name(str_replace(['&', '.'], [' and ', ' '], $name)); // "Man.United" → "man united"
     $n = (string) preg_replace('/\b(a?fc|cf|the)\b/', '', $n);
     return trim((string) preg_replace('/\s+/', ' ', $n));
 }
