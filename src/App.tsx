@@ -1,4 +1,6 @@
 import { Database } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 import { LiveProvider } from './context/LiveContext';
 import { NavProvider, useNav } from './context/NavContext';
@@ -21,6 +23,9 @@ import { SlipBuilder } from './views/SlipBuilder';
 import { PlayersTeams } from './views/PlayersTeams';
 import { MyPicks } from './views/MyPicks';
 import { Games } from './views/Games';
+import { AdminPortal } from './views/AdminPortal';
+import { LandingPage } from './views/LandingPage';
+import { LogoMark } from './components/ui/Logo';
 
 /** Views that need prop data show an honest empty state when the live database has none yet. */
 function NoLiveData() {
@@ -105,7 +110,8 @@ function Shell() {
   );
 }
 
-export default function App() {
+/** The signed-in app: only mounted for an active membership or the owner, so no data request is made before. */
+function MemberApp() {
   return (
     <DataProvider>
       <NavProvider>
@@ -120,5 +126,49 @@ export default function App() {
         </SlipProvider>
       </NavProvider>
     </DataProvider>
+  );
+}
+
+/** /admin (clean path) or #/admin: the owner portal. */
+const isAdminPlace = () => window.location.pathname.replace(/\/+$/, '').endsWith('/admin') || /^#\/?admin(?:[/?]|$)/.test(window.location.hash);
+
+function usePlace() {
+  const [admin, setAdmin] = useState(isAdminPlace);
+  useEffect(() => {
+    const on = () => setAdmin(isAdminPlace());
+    window.addEventListener('hashchange', on);
+    window.addEventListener('popstate', on);
+    return () => {
+      window.removeEventListener('hashchange', on);
+      window.removeEventListener('popstate', on);
+    };
+  }, []);
+  return admin ? 'admin' : 'app';
+}
+
+function Splash() {
+  return (
+    <div className="grid min-h-screen place-items-center" aria-busy="true" aria-label="Loading PropPulse">
+      <LogoMark size={56} animated />
+    </div>
+  );
+}
+
+function Gate() {
+  const place = usePlace();
+  const { me } = useAuth();
+  if (place === 'admin') return <AdminPortal />;
+  if (me === null) return <Splash />;
+  if (!me.active) return <LandingPage />;
+  // Signed in with access: "/" and "#/" open the dashboard.
+  if (/^#?\/?$/.test(window.location.hash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/dashboard`);
+  return <MemberApp />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   );
 }

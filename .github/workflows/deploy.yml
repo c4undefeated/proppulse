@@ -57,8 +57,10 @@ jobs:
       - name: Lint PHP
         run: find api database -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Test PropLine mapping (offline fixture)
-        run: php tests/propline-parse.php
+      - name: Offline tests (PropLine mapping, accounts)
+        run: |
+          php tests/propline-parse.php
+          php tests/auth.php
 
       - name: Assemble deploy_bundle/
         run: |
@@ -95,8 +97,22 @@ jobs:
           DB_PASS: ${{ secrets.DB_PASS }}
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+          WHOP_CLIENT_ID: ${{ secrets.WHOP_CLIENT_ID }}
+          WHOP_CLIENT_SECRET: ${{ secrets.WHOP_CLIENT_SECRET }}
+          WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
+          WHOP_WEBHOOK_SECRET: ${{ secrets.WHOP_WEBHOOK_SECRET }}
+          WHOP_CHECKOUT_URL: ${{ secrets.WHOP_CHECKOUT_URL }}
+          ADMIN_SEED_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           USE_MOCK_DATA: 'false'   # live: PropLine data from MySQL (go-live check passed 2026-12-14)
         run: |
+          # The owner's password is bcrypt-hashed here; only the hash is written to the server.
+          if [ -n "${ADMIN_PASSWORD:-}" ]; then
+            ADMIN_SEED_HASH=$(php -r 'echo password_hash(getenv("ADMIN_PASSWORD"), PASSWORD_BCRYPT, ["cost" => 12]);')
+            echo "::add-mask::$ADMIN_SEED_HASH"
+            export ADMIN_SEED_HASH
+          fi
+          unset ADMIN_PASSWORD
           node scripts/write-deploy-config.mjs deploy_bundle/api/config.php
           php -l deploy_bundle/api/config.php
           # Prove the secrets were interpolated (no literal secrets reference left), without printing them

@@ -92,6 +92,24 @@ $__defaults = [
     'LIVE_STATS_HOURS' => 12,         // stop reading this long after the start
     'LIVE_STATS_RESERVE' => 300,      // keep this many daily requests (on top of the sync's reserve) away from live tracking
 
+    // ---------------------------------------------------------------- accounts (Whop) + owner portal
+    // lib/auth.php · Sign in with Whop (OAuth 2.1 + PKCE), membership webhooks, /admin.
+    // All server-side only; the deploy writes them into api/config.php from GitHub Secrets.
+    'SITE_URL' => 'https://proppulse.nexacloudweb.com', // OAuth redirect_uri and post-login redirects
+    'WHOP_CLIENT_ID' => '',          // app_… (Developer dashboard → your app → OAuth)
+    'WHOP_CLIENT_SECRET' => '',
+    'WHOP_API_KEY' => '',            // company API key: reads memberships (member:basic:read)
+    'WHOP_WEBHOOK_SECRET' => '',     // ws_… signing secret of the webhook pointing at /api/whop-webhook.php
+    'WHOP_CHECKOUT_URL' => '',       // the plan's checkout link (3-day trial, $19.99/mo)
+    'WHOP_BASE' => 'https://api.whop.com',
+    'SESSION_SECRET' => '',          // HMAC key for the session cookies; derived from MIGRATE_TOKEN when empty
+    'SESSION_DAYS' => 30,            // subscriber sign-in lasts this long
+    // The single owner account is created in admin_users on first use from these two values,
+    // written by the deploy from the ADMIN_EMAIL / ADMIN_PASSWORD secrets (the password arrives
+    // already bcrypt-hashed, so it is never stored in plain text). Later changes happen in /admin.
+    'ADMIN_SEED_EMAIL' => '',
+    'ADMIN_SEED_HASH' => '',
+
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,
     'PROPS_STALE_HOURS' => 6,          // hide props whose event started more than N hours ago
@@ -108,5 +126,11 @@ foreach ($__defaults as $__name => $__default) {
     if (!defined($__name)) {
         define($__name, $__env($__name, $__default));
     }
+}
+// Session cookies are signed with SESSION_SECRET; without one, a key derived from the
+// MIGRATE_TOKEN secret (never the token itself) is used, so no extra secret is required.
+if (!defined('PP_SESSION_KEY')) {
+    define('PP_SESSION_KEY', SESSION_SECRET !== '' ? (string) SESSION_SECRET
+        : (strlen((string) MIGRATE_TOKEN) >= 16 ? hash('sha256', MIGRATE_TOKEN . ':session') : ''));
 }
 unset($__file, $__path, $__env, $__defaults, $__name, $__default);

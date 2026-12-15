@@ -334,3 +334,42 @@ CREATE TABLE IF NOT EXISTS game_lines (
   captured_at   DATETIME      NOT NULL,                      -- UTC
   PRIMARY KEY (sport, event_id, book, market, side)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------------------------
+-- Accounts: Whop memberships (Sign in with Whop + webhooks), webhook de-duplication, the owner.
+-- ------------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS whop_memberships (
+  id                    INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  whop_user_id          VARCHAR(64)   NOT NULL,                  -- user_…
+  membership_id         VARCHAR(64)   NULL,                      -- mem_… (the one that decides access)
+  email                 VARCHAR(160)  NOT NULL DEFAULT '',
+  name                  VARCHAR(120)  NOT NULL DEFAULT '',
+  status                VARCHAR(32)   NOT NULL DEFAULT 'inactive',  -- Whop status: trialing | active | past_due | canceled | expired | …
+  plan_id               VARCHAR(64)   NULL,                      -- plan_…
+  cancel_at_period_end  TINYINT(1)    NOT NULL DEFAULT 0,
+  trial_ends_at         DATETIME      NULL,                      -- UTC
+  current_period_end    DATETIME      NULL,                      -- UTC: renewal, or end of access once canceled
+  created_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_whop_user (whop_user_id),
+  KEY ix_whop_membership (membership_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS whop_webhook_events (
+  webhook_id    VARCHAR(128)  NOT NULL,                          -- webhook-id header (same on every retry)
+  event_type    VARCHAR(64)   NOT NULL,
+  processed_at  DATETIME      NOT NULL,
+  PRIMARY KEY (webhook_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id               TINYINT UNSIGNED  NOT NULL,                   -- always 1: the single owner
+  email            VARCHAR(160)      NOT NULL,
+  password_hash    VARCHAR(255)      NOT NULL,                   -- bcrypt
+  failed_attempts  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  locked_until     DATETIME          NULL,                       -- UTC
+  updated_at       TIMESTAMP         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_admin_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

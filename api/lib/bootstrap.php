@@ -9,6 +9,7 @@ require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/search.php';
 require_once __DIR__ . '/repository.php';
 require_once __DIR__ . '/auto-migrate.php';
+require_once __DIR__ . '/auth.php';
 
 // After a deploy, the first request applies the new database schema (see auto-migrate.php).
 pp_auto_migrate();
@@ -124,7 +125,13 @@ function pp_json(array $payload, int $status = 200, bool $cacheable = true): voi
         header('Content-Type: application/json; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
         if ($cacheable && $status === 200 && CACHE_SECONDS > 0 && !pp_live_preview()) {
-            header('Cache-Control: public, max-age=' . (int) CACHE_SECONDS);
+            // Members-only data is never stored by StackCDN or any other shared cache.
+            if (pp_gated_request()) {
+                header('Cache-Control: private, max-age=' . (int) CACHE_SECONDS);
+                header('Vary: Cookie');
+            } else {
+                header('Cache-Control: public, max-age=' . (int) CACHE_SECONDS);
+            }
         } else {
             header('Cache-Control: no-store');
         }
@@ -149,18 +156,27 @@ function pp_cors(): void
     }
 }
 
-/** Wrap an endpoint: method check, CORS, uniform error JSON. */
-function pp_run(callable $handler): void
+/**
+ * Wrap an endpoint: method check, CORS, the members-only gate (PP_GATED_ENDPOINTS in lib/auth.php),
+ * uniform error JSON. $cacheable = false sends Cache-Control: no-store (account endpoints).
+ */
+function pp_run(callable $handler, string $allow = 'GET', bool $cacheable = true): void
 {
     try {
         if (!pp_is_cli()) {
-            pp_cors();
+            if ($allow === 'GET') {
+                pp_cors();
+            }
             $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-            if ($method !== 'GET') {
+            if ($method !== $allow) {
+                header('Allow: ' . $allow);
                 throw new ApiError('Method not allowed', 405);
             }
+            if (pp_gated_request()) {
+                pp_require_member();
+            }
         }
-        pp_json($handler());
+        pp_json($handler(), 200, $cacheable);
     } catch (ApiError $e) {
         pp_json(['ok' => false, 'error' => $e->getMessage()], $e->status, false);
     } catch (Throwable $e) {

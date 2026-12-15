@@ -41,7 +41,8 @@ const serialize = (r: Route): string => {
   }
   Object.entries(r.params).forEach(([k, v]) => v && q.set(k, v));
   const qs = q.toString();
-  return `#/${r.view}${qs ? `?${qs}` : ''}`;
+  // The signed-in home screen lives at #/dashboard (Whop's post-checkout redirect target).
+  return `#/${r.view === 'home' ? 'dashboard' : r.view}${qs ? `?${qs}` : ''}`;
 };
 
 interface GoArgs {

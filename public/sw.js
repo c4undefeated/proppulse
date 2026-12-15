@@ -34,11 +34,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Sign-in, account and owner endpoints are never cached or intercepted.
+  if (/\/api\/(me|logout|whop-|admin-)/.test(url.pathname)) return;
+
   // API: network-first, fall back to the last good response when offline.
   if (url.pathname.includes('/api/')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
+          // Members-only data is kept for offline use only while signed in (sign-out clears it).
           if (res.ok) {
             const copy = res.clone();
             caches.open(VERSION).then((c) => c.put(req, copy));
