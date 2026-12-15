@@ -8,21 +8,17 @@ import { usePicks } from '../context/PicksContext';
 import { legId, useSlip } from '../context/SlipContext';
 import {
   americanToDecimal,
-  americanToProb,
   bestPriceOrNull,
   correlationStats,
   decimalToAmerican,
-  devig,
   fmtNum,
   fmtOdds,
   fmtPct,
-  legPairStats,
-  sharpBook,
-  summarize,
   type CorrelationStats,
 } from '../lib/analytics';
 import { cn } from '../lib/cn';
-import { gameKey, sideLetter, sideWord } from '../lib/format';
+import { hitChance, legModel, pairLifts } from '../lib/parlay';
+import { sideLetter, sideWord } from '../lib/format';
 import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DemoTag, FreshBadge } from '../components/ui/Freshness';
@@ -107,62 +103,27 @@ export function SlipBuilder() {
   const legModels = useMemo(
     () =>
       legs.map((leg) => {
-        const player = index.players.get(leg.playerId);
-        const prop = index.props.get(`${leg.playerId}:${leg.market}`);
-        const logs = index.logsByPlayer.get(leg.playerId) ?? [];
-        const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side);
-        const sharp = prop ? sharpBook(prop) : undefined;
-        const sharpFair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : null;
-        const implied = leg.odds !== null ? americanToProb(leg.odds) : null;
-        // Market anchor: sharp no-vig when available, otherwise this price's implied probability.
-        const fair = sharpFair ?? implied;
-        // Blend sample hit rate with the market anchor (sample-size weighted) to tame small-sample noise.
-        // A custom leg with no price has no anchor: its own record, kept off 0% / 100% by one
-        // imaginary hit and miss ((hits + 1) / (games + 2)), so 20/20 reads 95%, not a certainty.
-        const w = hit.total / (hit.total + 20);
-        const p: number | null =
-          fair !== null ? (hit.total ? w * hit.rate + (1 - w) * fair : fair) : hit.total ? (hit.hits + 1) / (hit.total + 2) : null;
+        const m = legModel(index, leg);
         // A leg whose price is no longer offered (line moved / book dropped it) is flagged, not silently repriced.
-        const live = leg.book ? prop?.books.find((b) => b.book === leg.book) : undefined;
+        const live = leg.book ? m.prop?.books.find((b) => b.book === leg.book) : undefined;
         const priceChanged = !leg.custom && (!live || live.line !== leg.line || live[leg.side] !== leg.odds);
-        return { leg, player, prop, hit, implied, sharpFair, p, priceChanged, live };
+        return { ...m, priceChanged, live };
       }),
     [legs, index],
   );
 
   // ------------------------------------------------------------------ pairwise correlation
-  const { pairs, thin } = useMemo(() => {
-    const out: { a: SlipLeg; b: SlipLeg; stats: CorrelationStats; lift: number }[] = [];
-    const thinPairs: { a: SlipLeg; b: SlipLeg }[] = [];
-    for (let i = 0; i < legs.length; i++) {
-      for (let j = i + 1; j < legs.length; j++) {
-        const s = legPairStats(index, legs[i], legs[j]);
-        if (!s) {
-          // Same game but too few shared games to measure: say so instead of guessing.
-          const pa = index.players.get(legs[i].playerId);
-          const pb = index.players.get(legs[j].playerId);
-          if (pa && pb && gameKey(pa) === gameKey(pb)) thinPairs.push({ a: legs[i], b: legs[j] });
-          continue;
-        }
-        const shrunk = 1 + ((s.lift || 1) - 1) * (s.shared / (s.shared + 10));
-        out.push({ a: legs[i], b: legs[j], stats: s, lift: Math.min(2.5, Math.max(0.4, shrunk)) });
-      }
-    }
-    return { pairs: out, thin: thinPairs };
-  }, [legs, index]);
+  const { pairs, thin } = useMemo(() => pairLifts(index, legs), [legs, index]);
 
   // The parlay is priced only when every leg has odds (a custom leg may not); the hit chance
   // needs every leg to have either game logs or a price.
   const unpriced = legs.filter((l) => l.odds === null).length;
   const priced = legs.length > 0 && unpriced === 0;
   const decimal = legs.reduce((acc, l) => acc * (l.odds !== null ? americanToDecimal(l.odds) : 1), 1);
-  const unknownLegs = legModels.filter((m) => m.p === null).length;
-  const probs = legModels.map((m) => m.p ?? 0);
-  const independent = probs.reduce((acc, p) => acc * p, 1);
-  const corrFactor = pairs.reduce((acc, p) => acc * p.lift, 1);
-  const minLeg = probs.length ? Math.min(...probs) : 0;
-  const hasChance = legs.length > 0 && unknownLegs === 0;
-  const adjusted = hasChance ? Math.min(minLeg, independent * corrFactor) : 0;
+  const { independent, corrFactor, adjusted, known: hasChance, unknown: unknownLegs } = hitChance(
+    legModels.map((m) => m.p),
+    pairs.map((p) => p.lift),
+  );
   const implied = priced ? 1 / decimal : 0;
   const ev = priced && hasChance ? adjusted * decimal - 1 : 0;
   const payout = priced ? stake * decimal : 0;
