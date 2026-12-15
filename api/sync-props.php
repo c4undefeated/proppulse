@@ -19,7 +19,10 @@
  *                         Every player PropLine prices is added automatically (PROPLINE_AUTO_TRACK). Also
  *                         refreshes game logs (one request per player, each at most every
  *                         PROPLINE_STATS_HOURS, PROPLINE_LOGS_PER_RUN per league per run, players with a
- *                         game in the next 36 h first) and positions from PropLine lineups.
+ *                         game in the next 36 h first) and positions from PropLine lineups. Once a game
+ *                         should be over, one free /scores request per league says if it is final; the
+ *                         players of both teams then get their new box score in that run (post-game
+ *                         catch-up), not at their next 12 h refresh.
  *   --gamelogs            PropLine game logs (and positions) only
  *   --roster              add / flag the tracked players from database/tracked-players.json
  *   (no task flags = run every task that has credentials configured)
@@ -198,6 +201,13 @@ foreach ($sports as $sport) {
             try {
                 $rows = (new ProviderOddsSync($db, $provider, $log))->run($sport, $dryRun);
                 $run->finish('ok', $http->requests - $before, $rows, null, $provider->quotaRemaining);
+                // Remember each game, so its players' box scores can be read as soon as it is over.
+                foreach ($provider->upcomingEvents() as $ev) {
+                    $ts = strtotime($ev['commence_time']);
+                    if ($ev['id'] !== null && $ts !== false && !isset($plState['games'][$sport][$ev['id']]['done'])) {
+                        $plState['games'][$sport][$ev['id']] = [$ts, $ev['home_team'], $ev['away_team']];
+                    }
+                }
                 if ($provider->upcomingEvents()) {
                     unset($plState['idle'][$sport]);
                 } else {
@@ -245,14 +255,51 @@ foreach ($sports as $sport) {
             }
 
             $before = $http->requests;
+
+            // Games that should be over by now and are not read yet: one free /scores request says
+            // which are final; those teams' players get their new box score this run.
+            $now = time();
+            $games = array_filter($plState['games'][$sport] ?? [], fn ($g) => is_array($g) && ($g[0] ?? 0) > $now - 2 * 86400);
+            $waiting = array_filter($games, fn ($g) => !isset($g['done'])
+                && $g[0] < $now - (int) ((PropLineGameLogs::GAME_HOURS[$sport] ?? 3) * 3600) && $g[0] > $now - 30 * 3600);
+            if ($waiting) {
+                try {
+                    $key = PropLineProvider::SPORTS[$sport];
+                    $json = $http->getJson(rtrim((string) PROPLINE_BASE, '/') . "/v1/sports/$key/scores?days_from=2", ['X-API-Key: ' . PROPLINE_API_KEY]);
+                    $fin = PropLineGameLogs::finishedGames($sport, $json, $waiting);
+                    foreach ($fin['final'] as $id => $teams) {
+                        foreach ($teams as $t) {
+                            if ($t !== '') {
+                                $plState['postGame'][$sport][$t] = $now;
+                            }
+                        }
+                        $games[$id]['done'] = $now;
+                    }
+                    foreach ($fin['closed'] as $id) {
+                        $games[$id]['done'] = $now;
+                    }
+                    if ($fin['final']) {
+                        $log->info('  scores: ' . count($fin['final']) . ' game(s) just went final · reading those players\' box scores now');
+                    }
+                } catch (Throwable $e) {
+                    $log->warn('  scores failed: ' . $e->getMessage());
+                }
+            }
+            $plState['games'][$sport] = $games;
+            // A team stays queued for a day; each of its players is read once after the final.
+            $postGame = array_filter($plState['postGame'][$sport] ?? [], fn ($t) => $t > $now - 86400);
+            $plState['postGame'][$sport] = $postGame;
+            $postGame = array_map(fn ($t) => gmdate('Y-m-d H:i:s', $t), $postGame);
+
             try {
-                $res = $gl->run($sport, $dryRun, $dryRun ? 3 : (pp_is_cli() ? (int) PROPLINE_LOGS_PER_RUN : min(10, (int) PROPLINE_LOGS_PER_RUN)));
-                if ($res['players'] + $res['failed'] === 0) {
+                $perRun = (int) PROPLINE_LOGS_PER_RUN * ($postGame ? 3 : 1);
+                $res = $gl->run($sport, $dryRun, $dryRun ? 3 : (pp_is_cli() ? $perRun : min(10, $perRun)), $postGame);
+                if ($res['players'] + $res['failed'] + $res['skipped'] === 0) {
                     $log->info('  game logs: up to date (each player refreshed every ' . PROPLINE_STATS_HOURS . ' h)');
                 } else {
-                    $left = max(0, $res['due'] - $res['players'] - $res['failed']);
+                    $left = max(0, $res['due'] - $res['players'] - $res['failed'] - $res['skipped']);
                     $log->info("  game logs: {$res['games']} final games for {$res['players']} players"
-                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
+                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($res['skipped'] ? " · {$res['skipped']} skipped (name shared by several players)" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
                         . ($dryRun ? ' (dry run: nothing written)' : ''));
                     if ($dryRun && $gl->sample) {
                         $log->info('    sample ' . $gl->sample['player'] . ' · stat types: ' . implode(', ', $gl->sample['stat_types']));
