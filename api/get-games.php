@@ -9,7 +9,7 @@
  *   ?sport=all|NFL|NBA|MLB|NHL|EPL|UFC     (default all)
  *
  * 200 → { ok, source, generatedAt, games: [{ sport, eventId, home, away, homeAbbr, awayAbbr, startsAt,
- *         status, homeScore, awayScore, linesAt, lines: [{ book, market, side, point, price, openPoint, openPrice }],
+ *         status, homeScore, awayScore, period, clock, scoresAt, linesAt, lines: [{ book, market, side, point, price, openPoint, openPrice }],
  *         form: { home: [{ date, opp, home, pf, pa, spread, total }], away: [...] },   (last 10 finals, newest first)
  *         h2h: [{ date, home, away, homeScore, awayScore }] }] }                      (last 6 meetings)
  */
@@ -45,6 +45,9 @@ pp_run(function (): array {
             'status' => $g['status'],
             'homeScore' => $g['home_score'] === null ? null : (int) $g['home_score'],
             'awayScore' => $g['away_score'] === null ? null : (int) $g['away_score'],
+            'period' => $g['period'] ?? null,
+            'clock' => $g['clock'] ?? null,
+            'scoresAt' => $iso($g['scores_at'] ?? null),
             'linesAt' => $iso($g['lines_at']),
             'lines' => [],
         ];

@@ -250,8 +250,26 @@ $check('game lines: soccer draw side', ($tmp = PropLineProvider::gameLines('EPL'
 $check('game lines: Caesars stored as caesars', ($tmp = PropLineProvider::gameLines('NBA', [array_merge($ev([]), ['home_team' => 'Denver Nuggets', 'away_team' => 'Utah Jazz', 'bookmakers' => [['key' => 'caesars', 'markets' => [['key' => 'h2h', 'outcomes' => [
     ['name' => 'Denver Nuggets', 'price' => -400], ['name' => 'Utah Jazz', 'price' => 310]]]]]]])])) && count($tmp['lines']) === 2 && $tmp['lines'][0]['book'] === 'caesars');
 $check('books: caesars is a PropLine book we request', (PropLineProvider::BOOKS['caesars'] ?? null) === 'caesars');
+$tt = PropLineProvider::gameLines('NBA', [array_merge($ev([]), ['home_team' => 'Denver Nuggets', 'away_team' => 'Portland Trail Blazers', 'bookmakers' => [['key' => 'draftkings', 'markets' => [
+    ['key' => 'totals', 'team' => null, 'outcomes' => [['name' => 'Over', 'price' => -108, 'point' => 231.5], ['name' => 'Under', 'price' => -112, 'point' => 231.5]]],
+    ['key' => 'totals', 'team' => 'Denver Nuggets', 'outcomes' => [['name' => 'Over', 'price' => -108, 'point' => 116.5], ['name' => 'Under', 'price' => -112, 'point' => 116.5]]],
+    ['key' => 'totals', 'period' => 'h1', 'outcomes' => [['name' => 'Over', 'price' => -110, 'point' => 115.5], ['name' => 'Under', 'price' => -110, 'point' => 115.5]]],
+]]]])]);
+$check('game lines: team totals and period lines are not the game total', count($tt['lines']) === 2 && $tt['lines'][0]['point'] === 231.5 && $tt['lines'][1]['point'] === 231.5);
 $sr = GameLinesSync::scoreRows([['id' => '53300', 'status' => 'in_progress', 'home_score' => 7, 'away_score' => 3], ['id' => '53301', 'completed' => true, 'home_score' => 20, 'away_score' => 17]]);
-$check('scores: status and scores per game', $sr['53300'] === ['in_progress', 7, 3] && $sr['53301'] === ['final', 20, 17]);
+$check('scores: status and scores per game', $sr['53300'] === ['in_progress', 7, 3, null, null] && $sr['53301'] === ['final', 20, 17, null, null]);
+$sr = GameLinesSync::scoreRows([
+    ['id' => 'a', 'status' => 'in_progress', 'home_score' => 61, 'away_score' => 58, 'period' => 'Q3', 'period_number' => 3, 'clock' => '6:02'],
+    ['id' => 'b', 'status' => 'in_progress', 'home_score' => 2, 'away_score' => 1, 'period_number' => 2, 'clock' => '12:40'],
+    ['id' => 'c', 'status' => 'in_progress', 'home_score' => 99, 'away_score' => 99, 'period_number' => 5, 'clock' => '1:10'],
+    ['id' => 'd', 'status' => 'final', 'home_score' => 110, 'away_score' => 101, 'period' => 'Q4', 'clock' => '0:00'],
+    ['id' => 'e', 'status' => 'in_progress', 'home_score' => 3, 'away_score' => 1, 'period' => 'Top 7th', 'clock' => null],
+], 'NBA');
+$check('scores: live period and clock as PropLine labels them', array_slice($sr['a'], 3) === ['Q3', '6:02']);
+$check('scores: period built from period_number when no label', array_slice($sr['b'], 3) === ['Q2', '12:40'] && $sr['c'][3] === 'OT');
+$check('scores: no period / clock once final', array_slice($sr['d'], 3) === [null, null]);
+$check('scores: label kept, missing clock null', array_slice($sr['e'], 3) === ['Top 7th', null]);
+$check('scores: NHL periods', GameLinesSync::periodLabel('NHL', ['period_number' => 2]) === 'P2' && GameLinesSync::periodLabel('NHL', ['period_number' => 4]) === 'OT');
 
 $fin = GameHistory::finals('NFL', [
     ['id' => 'a1', 'home_team' => 'Houston Texans', 'away_team' => 'Jacksonville Jaguars', 'home_score' => 24, 'away_score' => 17, 'status' => 'final', 'commence_time' => '2025-11-02T18:00:00Z'],

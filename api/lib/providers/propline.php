@@ -197,7 +197,8 @@ final class PropLineProvider implements OddsProvider
                 }
                 foreach ($bm['markets'] as $mk) {
                     $market = self::MARKETS[$sport][$mk['key'] ?? ''] ?? null;
-                    if ($market === null || !is_array($mk['outcomes'] ?? null)) {
+                    // Full-game props only: a period market (`period` "q1", "h1", …) is a different bet.
+                    if ($market === null || !is_array($mk['outcomes'] ?? null) || !empty($mk['period'])) {
                         continue;
                     }
                     if (isset($mk['line_type']) && $mk['line_type'] !== 'main') {
@@ -284,7 +285,10 @@ final class PropLineProvider implements OddsProvider
                 }
                 foreach ($bm['markets'] as $mk) {
                     $key = (string) ($mk['key'] ?? '');
-                    if (!in_array($key, $want, true) || !is_array($mk['outcomes'] ?? null) || (isset($mk['line_type']) && $mk['line_type'] !== 'main')) {
+                    // A team total shares key "totals" with the game total; PropLine names the team in the
+                    // market's `team` field (null on the game total). Period lines carry `period`.
+                    if (!in_array($key, $want, true) || !is_array($mk['outcomes'] ?? null) || (isset($mk['line_type']) && $mk['line_type'] !== 'main')
+                        || !empty($mk['team']) || !empty($mk['period'])) {
                         continue;
                     }
                     // side => point => price

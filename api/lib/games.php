@@ -53,6 +53,7 @@ final class GameLinesSync
                     . ($k ? " AND CONCAT(book, '|', market, '|', side) NOT IN (" . implode(',', array_fill(0, count($k), '?')) . ')' : ''))
                     ->execute(array_merge([$sport, $g['id']], $k));
             }
+            self::repairTeamTotals($this->db, $sport);
             $this->db->commit();
         } catch (Throwable $e) {
             $this->db->rollBack();
@@ -62,30 +63,63 @@ final class GameLinesSync
     }
 
     /**
-     * Status and scores from a /scores response for the games we store.
+     * Before PropLine's `team` field was read, a team total (same "totals" key) could be stored as
+     * the game total. Drop any total far below the game's own total (a team total is about half;
+     * real books never differ by a third), and fix an "open" that was a team total. Not for soccer,
+     * where books' totals (2.5 / 3.5) legitimately differ that much.
+     */
+    public static function repairTeamTotals(PDO $db, string $sport): void
+    {
+        if ($sport === 'EPL') {
+            return;
+        }
+        $db->prepare(
+            "DELETE l FROM game_lines l JOIN (
+                 SELECT sport, event_id, MAX(GREATEST(point, COALESCE(open_point, point))) AS mx
+                   FROM game_lines WHERE sport = ? AND market = 'totals' AND point IS NOT NULL GROUP BY sport, event_id
+             ) m ON m.sport = l.sport AND m.event_id = l.event_id
+             WHERE l.market = 'totals' AND l.point < m.mx * 0.65"
+        )->execute([$sport]);
+        $db->prepare(
+            "UPDATE game_lines SET open_point = point, open_price = price
+              WHERE sport = ? AND market = 'totals' AND open_point IS NOT NULL AND open_point < point * 0.65"
+        )->execute([$sport]);
+    }
+
+    /**
+     * Status, scores and (while live) period and clock from a /scores response for the games we store.
      * @return int games updated
      */
     public function scores(string $sport, mixed $json, bool $dryRun): int
     {
-        $rows = self::scoreRows($json);
-        if ($dryRun || !$rows) {
+        return $dryRun ? 0 : self::applyScores($this->db, $sport, self::scoreRows($json, $sport));
+    }
+
+    /** @param array<string, array{0:string, 1:?int, 2:?int, 3:?string, 4:?string}> $rows */
+    public static function applyScores(PDO $db, string $sport, array $rows): int
+    {
+        if (!$rows) {
             return 0;
         }
-        $upd = $this->db->prepare('UPDATE games SET status = ?, home_score = ?, away_score = ?, scores_at = UTC_TIMESTAMP()
-            WHERE sport = ? AND event_id = ? AND NOT (status <=> ? AND home_score <=> ? AND away_score <=> ?)');
+        $upd = $db->prepare('UPDATE games SET status = ?, home_score = ?, away_score = ?, period = ?, clock = ?, scores_at = UTC_TIMESTAMP()
+            WHERE sport = ? AND event_id = ? AND NOT (status <=> ? AND home_score <=> ? AND away_score <=> ? AND period <=> ? AND clock <=> ?)');
         $n = 0;
-        foreach ($rows as $id => [$status, $hs, $as]) {
-            $upd->execute([$status, $hs, $as, $sport, $id, $status, $hs, $as]);
+        foreach ($rows as $id => [$status, $hs, $as, $period, $clock]) {
+            $upd->execute([$status, $hs, $as, $period, $clock, $sport, $id, $status, $hs, $as, $period, $clock]);
             $n += $upd->rowCount();
         }
         return $n;
     }
 
     /**
-     * Public and static for tests.
-     * @return array<string, array{0:string, 1:?int, 2:?int}> event id => [status, home score, away score]
+     * Public and static for tests. Period and clock are kept only while a game is in progress.
+     * PropLine (llms-full.txt, Dec 2026): /scores lists "Score, period, clock"; live rows carry
+     * `clock` ("6:02", null for MLB) and the live state's `period` ("Q3" / "P2" / "Top 7th") with
+     * `period_number`.
+     * @return array<string, array{0:string, 1:?int, 2:?int, 3:?string, 4:?string}>
+     *         event id => [status, home score, away score, period, clock]
      */
-    public static function scoreRows(mixed $json): array
+    public static function scoreRows(mixed $json, string $sport = ''): array
     {
         $rows = is_array($json) ? (array_is_list($json) ? $json : (array) ($json['data'] ?? $json['scores'] ?? $json['events'] ?? [])) : [];
         $out = [];
@@ -94,11 +128,35 @@ final class GameLinesSync
             if ($id === '') {
                 continue;
             }
-            $status = (string) ($g['status'] ?? (($g['completed'] ?? false) === true ? 'final' : 'upcoming'));
-            $out[$id] = [substr($status, 0, 16), is_numeric($g['home_score'] ?? null) ? (int) $g['home_score'] : null,
-                is_numeric($g['away_score'] ?? null) ? (int) $g['away_score'] : null];
+            $status = substr((string) ($g['status'] ?? (($g['completed'] ?? false) === true ? 'final' : 'upcoming')), 0, 16);
+            $live = $status === 'in_progress';
+            $out[$id] = [$status, is_numeric($g['home_score'] ?? null) ? (int) $g['home_score'] : null,
+                is_numeric($g['away_score'] ?? null) ? (int) $g['away_score'] : null,
+                $live ? self::periodLabel($sport, $g) : null,
+                $live && is_scalar($g['clock'] ?? null) && trim((string) $g['clock']) !== '' ? mb_substr(trim((string) $g['clock']), 0, 10) : null];
         }
         return $out;
+    }
+
+    /** PropLine's own label when it sends one ("Q3", "Halftime"), else one built from the number. */
+    public static function periodLabel(string $sport, array $g): ?string
+    {
+        $p = $g['period'] ?? null;
+        if (is_string($p) && trim($p) !== '' && !is_numeric(trim($p))) {
+            return mb_substr(trim($p), 0, 16);
+        }
+        $n = is_numeric($g['period_number'] ?? null) ? (int) $g['period_number'] : (is_numeric($p) ? (int) $p : 0);
+        if ($n < 1) {
+            return null;
+        }
+        return match ($sport) {
+            'NBA', 'NFL' => $n <= 4 ? "Q$n" : ($n === 5 ? 'OT' : 'OT' . ($n - 4)),
+            'NHL' => $n <= 3 ? "P$n" : ($n === 4 ? 'OT' : 'SO'),
+            'EPL' => $n === 1 ? '1st half' : ($n === 2 ? '2nd half' : 'ET'),
+            'UFC' => "R$n",
+            'MLB' => 'Inning ' . $n,
+            default => "P$n",
+        };
     }
 }
 

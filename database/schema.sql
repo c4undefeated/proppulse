@@ -317,8 +317,22 @@ CREATE TABLE IF NOT EXISTS games (
   away_score    SMALLINT      NULL,
   lines_at      DATETIME      NULL,                          -- UTC, last time the odds feed listed it
   scores_at     DATETIME      NULL,                          -- UTC, last score update
+  period        VARCHAR(16)   NULL,                          -- live only: PropLine's period label ("Q3", "P2", "OT")
+  clock         VARCHAR(10)   NULL,                          -- live only: time left in the period ("6:02")
   PRIMARY KEY (sport, event_id),
   KEY ix_games_time (commence_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
+-- live_scores_state: when api/live-scores.php last read PropLine /scores for a league (at most
+-- once a minute, shared by every visitor), and the daily quota PropLine reported then.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS live_scores_state (
+  sport         ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  fetched_at    DATETIME      NOT NULL,                      -- UTC
+  quota_left    INT           NULL,
+  error         VARCHAR(255)  NULL,
+  PRIMARY KEY (sport)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS game_lines (
