@@ -1,4 +1,4 @@
-import { BarChart3, Minus, TrendingDown, TrendingUp, UserMinus, Users } from 'lucide-react';
+import { BarChart3, ChevronLeft, Minus, TrendingDown, TrendingUp, UserMinus, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { MARKETS, TEAM_COUNT, ordinal } from '../data/constants';
 import type { GameLog, Side, StatKey } from '../data/types';
@@ -18,6 +18,7 @@ import { EdgeBreakdownCard } from '../components/lab/EdgeBreakdown';
 import { OddsStrip } from '../components/lab/OddsStrip';
 import { CorrelatedStacks } from '../components/lab/CorrelatedStacks';
 import { CustomLegButton } from '../components/lab/CustomLegButton';
+import { NAV_ITEMS } from '../components/Navigation';
 
 /** − / + and the slider move the threshold by half a unit in every market. */
 const THRESHOLD_STEP = 0.5;
@@ -70,7 +71,7 @@ function StatTile({ label, value, sub, tone, info }: { label: string; value: str
 
 export function PlayerLab() {
   const { dataset, index } = useData();
-  const { route, openPlayer } = useNav();
+  const { route, openPlayer, origin, backToOrigin } = useNav();
 
   const player = index.players.get(route.playerId ?? '') ?? index.players.get(DEFAULT_PLAYER) ?? dataset.players[0];
   // Explicit market from the route, else the first market with a posted line, else the first market.
@@ -84,14 +85,15 @@ export function PlayerLab() {
 
   const [split, setSplit] = useState<string>('all');
   const [timeframe, setTimeframe] = useState<Timeframe>('L10');
-  const [side, setSide] = useState<Side>('over');
+  const [side, setSide] = useState<Side>(route.side ?? 'over');
   const [threshold, setThreshold] = useState<number>(prop?.line ?? 0);
 
   // Reset the research controls whenever the player or market changes.
   useEffect(() => {
     setThreshold(prop?.line ?? (statValues(allLogs.slice(0, 10), market).sort((a, b) => a - b)[4] ?? 0));
-    setSide('over');
-  }, [player.id, market, prop?.line]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The side the prop was opened on (Board, Edge, a slip leg, …), else Over.
+    setSide(route.side ?? 'over');
+  }, [player.id, market, prop?.line, route.side]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setSplit('all');
   }, [player.id]);
@@ -152,6 +154,11 @@ export function PlayerLab() {
 
   return (
     <div className="space-y-5">
+      {origin && (
+        <button type="button" className="pill pill-idle -mb-1" onClick={backToOrigin} data-lab-back>
+          <ChevronLeft size={16} /> Back to {NAV_ITEMS.find((n) => n.view === origin.view)?.label ?? 'previous page'}
+        </button>
+      )}
       <PlayerPicker players={dataset.players} selectedId={player.id} onSelect={(id) => openPlayer(id)} />
       <PlayerHeader player={player} edge={edge?.score ?? null} prop={prop ?? null} />
 

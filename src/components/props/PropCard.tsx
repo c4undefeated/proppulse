@@ -15,7 +15,7 @@ export function PropCard({ r, rank }: { r: PropRow; rank?: number }) {
   const { openPlayer } = useNav();
   const league = LEAGUE_META[r.player.sport];
   const mk = MARKETS[r.prop.market];
-  const open = () => openPlayer(r.player.id, r.prop.market);
+  const open = () => openPlayer(r.player.id, r.prop.market, r.side);
   return (
     <article className="bento group flex flex-col gap-3.5 !p-4 transition-colors duration-200 hover:border-white/15 sm:!p-5">
       <div className="flex items-start justify-between gap-3">

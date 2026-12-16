@@ -81,12 +81,22 @@ function RangeField({ label, value, min, max, step, onChange, format, info }: { 
   );
 }
 
+/** How many rows were shown per set of filters, so coming Back from the Lab restores the same list. */
+const shownCount = new Map<string, number>();
+const filterKey = (p: Record<string, string>) => new URLSearchParams(Object.entries(p).sort(([a], [b]) => a.localeCompare(b))).toString();
+
 export function PropBoard() {
   const { dataset, index } = useData();
   const { openPlayer, route, setParams } = useNav();
   const p = route.params;
   const [showFilters, setShowFilters] = useState(false);
-  const [limit, setLimit] = useState(40);
+  const [limit, setLimitState] = useState(() => shownCount.get(filterKey(p)) ?? 40);
+  const setLimit = (n: number | ((l: number) => number)) =>
+    setLimitState((l) => {
+      const v = typeof n === 'function' ? n(l) : n;
+      shownCount.set(filterKey(p), v);
+      return v;
+    });
 
   const sport = (p.sport as Sport | undefined) ?? 'ALL';
   const market = (p.market as StatKey | undefined) ?? 'ALL';
@@ -107,7 +117,7 @@ export function PropBoard() {
       if (v === undefined || v === 'ALL' || v === '') delete next[k];
       else next[k] = String(v);
     });
-    setLimit(40);
+    setLimitState(40);
     setParams(next);
   };
 
@@ -390,10 +400,10 @@ export function PropBoard() {
                     <tr
                       key={`${r.prop.id}-${r.side}`}
                       className="group cursor-pointer border-b border-white/[0.04] transition-colors last:border-0 hover:bg-white/[0.03]"
-                      onClick={() => openPlayer(r.player.id, r.prop.market)}
+                      onClick={() => openPlayer(r.player.id, r.prop.market, r.side)}
                     >
                       <td className="py-2.5 pl-5 pr-2">
-                        <button className="flex min-w-0 items-center gap-2.5 text-left" onClick={(e) => (e.stopPropagation(), openPlayer(r.player.id, r.prop.market))}>
+                        <button className="flex min-w-0 items-center gap-2.5 text-left" onClick={(e) => (e.stopPropagation(), openPlayer(r.player.id, r.prop.market, r.side))}>
                           <PlayerAvatar player={r.player} size="sm" />
                           <span className="min-w-0">
                             <span className="block max-w-[180px] truncate font-semibold group-hover:underline group-hover:decoration-white/30 group-hover:underline-offset-4">{r.player.name}</span>
@@ -459,11 +469,11 @@ export function PropBoard() {
           <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:hidden">
             {rows.slice(0, limit).map((r) => (
               <li key={`${r.prop.id}-${r.side}`}>
-                <article className="bento flex flex-col gap-3 !p-3.5" onClick={() => openPlayer(r.player.id, r.prop.market)}>
+                <article className="bento flex flex-col gap-3 !p-3.5" onClick={() => openPlayer(r.player.id, r.prop.market, r.side)}>
                   <div className="flex items-start gap-3">
                     <PlayerAvatar player={r.player} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <button className="block max-w-full truncate text-left text-[15px] font-semibold" onClick={(e) => (e.stopPropagation(), openPlayer(r.player.id, r.prop.market))}>
+                      <button className="block max-w-full truncate text-left text-[15px] font-semibold" onClick={(e) => (e.stopPropagation(), openPlayer(r.player.id, r.prop.market, r.side))}>
                         {r.player.name}
                       </button>
                       <p className="truncate text-xs text-muted">

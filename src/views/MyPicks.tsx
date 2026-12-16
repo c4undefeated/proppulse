@@ -120,7 +120,7 @@ function PickRow({ p }: { p: PickRecord }) {
         <div className="min-w-0 flex-1">
           <button
             className={cn('block max-w-full text-left text-sm font-semibold leading-snug', known && 'hover:underline hover:decoration-white/30 hover:underline-offset-4')}
-            onClick={() => known && openPlayer(p.playerId, p.market)}
+            onClick={() => known && openPlayer(p.playerId, p.market, p.side)}
             disabled={!known}
           >
             {p.playerName}
