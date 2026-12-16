@@ -222,7 +222,8 @@ final class Parlays
             }
             $seen[$k] = true;
         }
-        return $this->tx(function () use ($name, $legs, $in): array {
+        $raw = array_values($raw);
+        return $this->tx(function () use ($name, $legs, $in, $raw): array {
             $n = $this->db->prepare("SELECT COUNT(*) FROM parlays WHERE owner = ? AND status IN ('open','pending')");
             $n->execute([$this->owner]);
             if ((int) $n->fetchColumn() >= self::MAX_UNSETTLED) {
@@ -236,12 +237,36 @@ final class Parlays
             $now = gmdate('Y-m-d H:i:s');
             $this->db->prepare('INSERT INTO parlays (owner, name, created_at, updated_at) VALUES (?, ?, ?, ?)')->execute([$this->owner, $name, $now, $now]);
             $id = (int) $this->db->lastInsertId();
-            foreach ($legs as $l) {
-                $this->insertLeg($id, $l);
+            foreach ($legs as $i => $l) {
+                $legId = $this->insertLeg($id, $l);
+                $this->carryResult($legId, $l, $raw[$i]['result'] ?? null);
             }
             $this->recompute($id);
             return ['id' => $id];
         });
+    }
+
+    /**
+     * A leg moved in from a single pick keeps the pick's result. When the stored box score decides
+     * the leg, that verdict wins (auto); otherwise the pick's result is kept as set by you (manual).
+     * Demo legs never take a box-score verdict.
+     */
+    private function carryResult(int $legId, array $leg, mixed $result): void
+    {
+        if (!in_array($result, ['won', 'lost', 'push', 'void'], true)) {
+            return;
+        }
+        $source = 'manual';
+        $value = null;
+        if (!$leg['demo'] && $leg['event_id'] !== null) {
+            $ev = $this->cachedEvents([$leg])[$leg['sport'] . ':' . $leg['event_id']] ?? null;
+            $v = $ev !== null ? self::legVerdict($leg, $ev) : ['result' => null, 'value' => null];
+            if ($v['result'] !== null && in_array(strtolower((string) $ev['status']), self::DONE, true)) {
+                [$result, $source, $value] = [$v['result'], 'auto', $v['value']];
+            }
+        }
+        $this->db->prepare('UPDATE parlay_legs SET result = ?, result_source = ?, result_value = ?, settled_at = ? WHERE id = ?')
+            ->execute([$result, $source, $value, gmdate('Y-m-d H:i:s'), $legId]);
     }
 
     private function rename(array $in): array

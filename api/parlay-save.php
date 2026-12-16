@@ -8,9 +8,10 @@
  *   { action: "removeLeg", legId }
  *   { action: "moveLeg", legId, toParlayId }
  *   { action: "setLegResult", legId, result: pending|won|lost|push|void }
- * Leg = { playerId, playerName, sport, team?, opponent?, market, side, line, odds?, book?, custom?,
+ * Leg = { playerId, playerName, sport, team?, opponent?, market, side, line, odds?, book?, custom?, result?,
  *         eventId?, startsAt?, demo? }: a player, a market of his league, a side, a line and the
- *         game (eventId and/or startsAt).
+ *         game (eventId and/or startsAt). result (won|lost|push|void, create only) carries a single
+ *         pick's result in when picks are combined; a final box score on file decides instead.
  *
  * Every id is checked against the signed-in account: someone else's parlay answers 404.
  * A settled parlay's legs cannot be added, removed or moved (409); a leg's result can be corrected.

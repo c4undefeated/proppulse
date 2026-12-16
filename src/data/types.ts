@@ -354,4 +354,6 @@ export interface NewParlayLeg {
   eventId: string | null;
   startsAt: string | null;
   demo: boolean;
+  /** A single pick's result, carried in when picks are combined into a parlay. */
+  result?: Exclude<LegResult, 'pending'>;
 }

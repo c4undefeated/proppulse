@@ -241,6 +241,21 @@ if ($db !== null) {
         $err(fn () => $A->apply(['action' => 'create', 'name' => 'Half', 'legs' => [$mk('h1', 'pts', 'over', 9.5, $ev8), ['bad' => 1]]]));
         $check('db: an invalid leg rejects the whole create', count($A->list(false)['parlays']) === $n);
 
+        // Single picks combined into a parlay keep their results.
+        $evC = 't' . random_int(100000, 999999);
+        $box($evC, 'final', ['c1' => ['reb' => 2], 'c2' => ['pts' => 9]]);
+        $cid = $A->apply(['action' => 'create', 'name' => 'Combined', 'legs' => [
+            ['result' => 'won'] + $mk('c1', 'reb', 'under', 4.5, $evC),
+            ['result' => 'won'] + $mk('c2', 'pts', 'under', 6.5, $evC),   // the box score says 9: a miss
+            ['result' => 'won'] + $mk('c3', 'pts', 'over', 9.5, 'nobox' . random_int(1000, 9999)),
+        ]])['id'];
+        $cp = $find($A->list(false), $cid);
+        $check('db: combined picks: a result the final box score confirms is stored as from the box score', $cp['legs'][0]['result'] === 'won' && $cp['legs'][0]['resultSource'] === 'auto');
+        $check('db: combined picks: the box score decides over a wrong carried result', $cp['legs'][1]['result'] === 'lost' && $cp['legs'][1]['resultSource'] === 'auto');
+        $check('db: combined picks: no box score on file → the pick\'s own result, kept as set by you', $cp['legs'][2]['result'] === 'won' && $cp['legs'][2]['resultSource'] === 'manual');
+        $check('db: combined picks: the parlay settles at once (lost)', $cp['status'] === 'lost' && $cp['legsResolved'] === 3);
+        $A->apply(['action' => 'delete', 'id' => $cid]);
+
         // Delete.
         $A->apply(['action' => 'delete', 'id' => $x]);
         $q = $db->prepare('SELECT COUNT(*) FROM parlay_legs WHERE parlay_id = ?');

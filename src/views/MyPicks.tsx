@@ -13,9 +13,9 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { LiveLegStatus } from '../components/LiveLegStatus';
 import { InjuryWarning } from '../components/InjuryTag';
 import { PillGroup } from '../components/ui/Pill';
-import { ParlayCard } from '../components/parlays/ParlayCard';
+import { ParlayCard, withDuplicateCheck } from '../components/parlays/ParlayCard';
 import { useParlays } from '../context/ParlaysContext';
-import type { Parlay } from '../data/types';
+import type { NewParlayLeg, Parlay } from '../data/types';
 
 type Tab = 'open' | 'settled' | 'all';
 
@@ -103,7 +103,7 @@ function Breakdown({ title, rows }: { title: string; rows: { label: string; r: R
   );
 }
 
-function PickRow({ p }: { p: PickRecord }) {
+function PickRow({ p, select }: { p: PickRecord; select?: { checked: boolean; onToggle: () => void } }) {
   const { update, remove } = usePicks();
   const { index } = useData();
   const { openPlayer } = useNav();
@@ -118,8 +118,17 @@ function PickRow({ p }: { p: PickRecord }) {
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   return (
-    <li className="bento-inset p-3.5">
+    <li className={cn('bento-inset p-3.5', select?.checked && 'ring-1 ring-accent/70')} data-pick={p.playerName}>
       <div className="flex items-start gap-2">
+        {select && (
+          <input
+            type="checkbox"
+            className="mt-1 h-5 w-5 shrink-0 accent-[#A3F76B]"
+            checked={select.checked}
+            onChange={select.onToggle}
+            aria-label={`Include ${p.playerName} in the parlay`}
+          />
+        )}
         <div className="min-w-0 flex-1">
           <button
             className={cn('block max-w-full text-left text-sm font-semibold leading-snug', known && 'hover:underline hover:decoration-white/30 hover:underline-offset-4')}
@@ -232,8 +241,59 @@ function PickRow({ p }: { p: PickRecord }) {
 }
 
 function SinglesView() {
-  const { picks, importPicks, storageOk } = usePicks();
-  const { go } = useNav();
+  const { picks, importPicks, storageOk, remove } = usePicks();
+  const { go, setParams } = useNav();
+  const { create: createParlay, busy } = useParlays();
+  const [combining, setCombining] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [parlayName, setParlayName] = useState('');
+  const [moved, setMoved] = useState<string | null>(null);
+  const [combineError, setCombineError] = useState<string | null>(null);
+
+  // Picks that were really one parlay: move them into a named parlay, results kept.
+  const combine = async () => {
+    const list = picks.filter((p) => chosen.has(p.id));
+    const name = parlayName.trim();
+    if (list.length < 2 || !name) {
+      setCombineError(!name ? 'Give the parlay a name.' : 'Tick at least two picks.');
+      return;
+    }
+    const noGame = list.find((p) => !p.eventId && !p.gameAt);
+    if (noGame) {
+      setCombineError(`${noGame.playerName}'s pick has no game on file, so it can't go into a parlay.`);
+      return;
+    }
+    const legs: NewParlayLeg[] = list.map((p) => ({
+      playerId: p.playerId,
+      playerName: p.playerName,
+      sport: p.sport,
+      team: p.team,
+      opponent: p.opponent,
+      market: p.market,
+      side: p.side,
+      line: p.line,
+      odds: p.odds,
+      book: p.book,
+      // Saved without a sportsbook price: your own Player Lab line.
+      custom: p.odds === null && p.book === null,
+      eventId: p.eventId ?? null,
+      startsAt: p.gameAt,
+      demo: p.demo,
+      result: p.status === 'saved' || p.status === 'pending' ? undefined : p.status,
+    }));
+    const r = await withDuplicateCheck((allow) => createParlay(name, legs, allow));
+    if (!r.ok) {
+      if (r.error) setCombineError(r.error);
+      return;
+    }
+    list.forEach((p) => remove(p.id));
+    setMoved(`Moved ${list.length} picks into "${name}". They now count as one parlay.`);
+    setParams({ tab: 'parlays' });
+    setCombining(false);
+    setChosen(new Set());
+    setParlayName('');
+    setCombineError(null);
+  };
   const [tab, setTab] = useState<Tab>('open');
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -325,7 +385,21 @@ function SinglesView() {
           icon={<BookmarkCheck size={15} />}
           subtitle="Each meter fills with the stat during the game: green when it hits, red when it misses. Tap ⋯ to edit."
           action={
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap justify-end gap-1.5">
+              <button
+                className={cn('pill pill-sm', combining ? 'pill-volt' : 'pill-idle')}
+                onClick={() => {
+                  setCombining((c) => !c);
+                  setChosen(new Set());
+                  setCombineError(null);
+                  setMoved(null);
+                  setTab('all');
+                }}
+                disabled={picks.length < 2}
+                data-combine
+              >
+                <Layers3 size={12} /> {combining ? 'Cancel' : 'Combine into parlay'}
+              </button>
               <button className="pill pill-sm pill-idle" onClick={exportJson} disabled={!picks.length}>
                 <Download size={12} /> Export
               </button>
@@ -351,6 +425,46 @@ function SinglesView() {
               {msg}
             </p>
           )}
+          {moved && (
+            <p className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-pos/10 px-3 py-2 text-xs text-pos" role="status">
+              {moved}
+              <button className="font-semibold underline underline-offset-2" onClick={() => setParams({ tab: 'parlays' })}>
+                See it in Parlays →
+              </button>
+            </p>
+          )}
+          {combining && (
+            <form
+              className="mb-4 space-y-2 rounded-[22px] border border-accent/25 bg-accent/[0.05] p-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void combine();
+              }}
+              data-combine-form
+            >
+              <p className="text-xs text-slate-300">
+                Tick the picks that were one parlay. They move out of your single picks into a named parlay, keep their results, and count once in your parlay record.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="field min-w-0 flex-1 basis-40"
+                  placeholder="Parlay name, e.g. Spurs night"
+                  maxLength={40}
+                  value={parlayName}
+                  onChange={(e) => setParlayName(e.target.value)}
+                  aria-label="Parlay name"
+                />
+                <button className="pill pill-volt shrink-0" type="submit" disabled={busy || chosen.size < 2}>
+                  Move {chosen.size} pick{chosen.size === 1 ? '' : 's'}
+                </button>
+              </div>
+              {combineError && (
+                <p className="text-xs text-warn" role="alert">
+                  {combineError}
+                </p>
+              )}
+            </form>
+          )}
           <PillGroup
             ariaLabel="Show"
             size="sm"
@@ -366,7 +480,24 @@ function SinglesView() {
           {shown.length ? (
             <ul className="space-y-2.5">
               {shown.map((p) => (
-                <PickRow key={p.id} p={p} />
+                <PickRow
+                  key={p.id}
+                  p={p}
+                  select={
+                    combining
+                      ? {
+                          checked: chosen.has(p.id),
+                          onToggle: () =>
+                            setChosen((c) => {
+                              const n = new Set(c);
+                              if (n.has(p.id)) n.delete(p.id);
+                              else n.add(p.id);
+                              return n;
+                            }),
+                        }
+                      : undefined
+                  }
+                />
               ))}
             </ul>
           ) : (
