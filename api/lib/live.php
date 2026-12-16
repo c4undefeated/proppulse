@@ -95,6 +95,11 @@ final class LiveStats
             $q->execute([$sport, $eventId]);
             $at = $q->fetchColumn(); // a game we tracked before (its prices may have been pruned)
         }
+        if (!$at) {
+            $q = $this->db->prepare('SELECT commence_time FROM games WHERE sport = ? AND event_id = ?');
+            $q->execute([$sport, $eventId]);
+            $at = $q->fetchColumn(); // the schedule the odds sync stored (kept after the prices go)
+        }
         return $at ? (int) strtotime($at . ' UTC') : null;
     }
 

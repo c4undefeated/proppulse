@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Calculator, Layers, Link2, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, BookmarkPlus, Calculator, FolderPlus, Layers, Link2, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BOOKS, BOOK_ORDER, MARKETS } from '../data/constants';
 import type { BookKey, SlipLeg } from '../data/types';
@@ -28,6 +28,11 @@ import { LiveLegStatus } from '../components/LiveLegStatus';
 import { InjuryWarning } from '../components/InjuryTag';
 import { useLive } from '../context/LiveContext';
 import { BookDot } from '../components/ui/BookBadge';
+import { YourParlays } from '../components/parlays/YourParlays';
+import { withDuplicateCheck } from '../components/parlays/ParlayCard';
+import { useParlays } from '../context/ParlaysContext';
+import { toNewLeg } from '../lib/parlays';
+import type { NewParlayLeg } from '../data/types';
 
 const QUICK_STAKES = [5, 10, 25, 50, 100];
 const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
@@ -98,6 +103,35 @@ export function SlipBuilder() {
     return parts.length ? parts.join(' · ') : null;
   })();
   const { save, findOpen } = usePicks();
+  const { create: createParlay, busy: parlayBusy } = useParlays();
+  const [naming, setNaming] = useState(false);
+  const [parlayName, setParlayName] = useState('');
+  const [nameMsg, setNameMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Save the slip as a named parlay: every leg needs its player and game.
+  const saveAsParlay = async () => {
+    const name = parlayName.trim();
+    if (!name) {
+      setNameMsg({ ok: false, text: 'Give the parlay a name, e.g. "Sunday Money".' });
+      return;
+    }
+    const out: NewParlayLeg[] = [];
+    for (const leg of legs) {
+      const player = index.players.get(leg.playerId);
+      const n = player ? toNewLeg(player, leg, demo) : null;
+      if (!n) {
+        setNameMsg({ ok: false, text: `${player?.name ?? 'A leg'} has no upcoming game in the current data. Remove that leg first.` });
+        return;
+      }
+      out.push(n);
+    }
+    const r = await withDuplicateCheck((allow) => createParlay(name, out, allow));
+    if (r.ok) {
+      setNaming(false);
+      setParlayName('');
+      setNameMsg({ ok: true, text: `Saved "${name}" with ${out.length} leg${out.length === 1 ? '' : 's'}. It's below under Your parlays.` });
+    } else if (r.error) setNameMsg({ ok: false, text: r.error });
+  };
 
   // ------------------------------------------------------------------ per-leg model probability
   const legModels = useMemo(
@@ -209,6 +243,9 @@ export function SlipBuilder() {
           action={
             legs.length > 0 && (
               <div className="flex gap-1.5">
+                <button className="pill pill-sm pill-volt" onClick={() => (setNaming(true), setNameMsg(null))} title="Save these legs as one named parlay" data-save-parlay>
+                  <FolderPlus size={12} /> Save as parlay
+                </button>
                 <button className="pill pill-sm pill-idle" onClick={() => saveAll()} title="Save every leg to My Picks as pending">
                   <BookmarkPlus size={12} /> Track
                 </button>
@@ -219,6 +256,37 @@ export function SlipBuilder() {
             )
           }
         >
+          {naming && legs.length > 0 && (
+            <form
+              className="mb-3 flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveAsParlay();
+              }}
+            >
+              <input
+                autoFocus
+                className="field min-w-0 flex-1 basis-40"
+                placeholder="Name it, e.g. Sunday Money"
+                maxLength={40}
+                value={parlayName}
+                onChange={(e) => setParlayName(e.target.value)}
+                aria-label="Parlay name"
+                onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+              />
+              <button className="pill pill-volt shrink-0" type="submit" disabled={parlayBusy}>
+                Save {legs.length} leg{legs.length === 1 ? '' : 's'}
+              </button>
+              <button className="pill pill-idle shrink-0" type="button" onClick={() => setNaming(false)}>
+                Cancel
+              </button>
+            </form>
+          )}
+          {nameMsg && (
+            <p className={cn('mb-3 rounded-2xl px-3 py-2 text-xs', nameMsg.ok ? 'bg-pos/10 text-pos' : 'bg-warn/10 text-warn')} role="status">
+              {nameMsg.text}
+            </p>
+          )}
           {!legs.length ? (
             <EmptyState
               icon={<Layers size={22} />}
@@ -351,6 +419,8 @@ export function SlipBuilder() {
             </ul>
           )}
         </Bento>
+
+        <YourParlays />
 
         {(pairs.length > 0 || thin.length > 0) && (
           <Bento title="Correlation map" subtitle="Historical same-game co-hit rate for each linked pair in your slip" icon={<Link2 size={15} />} info="coHit">

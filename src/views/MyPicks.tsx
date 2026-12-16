@@ -1,4 +1,4 @@
-import { BookmarkCheck, Download, FlaskConical, Lock, MoreHorizontal, NotebookPen, Trash2, Upload } from 'lucide-react';
+import { BookmarkCheck, Download, FlaskConical, Layers3, Lock, MoreHorizontal, NotebookPen, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { BOOKS, LEAGUE_META, MARKETS } from '../data/constants';
 import type { PickRecord, Sport, StatKey } from '../data/types';
@@ -13,6 +13,9 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { LiveLegStatus } from '../components/LiveLegStatus';
 import { InjuryWarning } from '../components/InjuryTag';
 import { PillGroup } from '../components/ui/Pill';
+import { ParlayCard } from '../components/parlays/ParlayCard';
+import { useParlays } from '../context/ParlaysContext';
+import type { Parlay } from '../data/types';
 
 type Tab = 'open' | 'settled' | 'all';
 
@@ -228,7 +231,7 @@ function PickRow({ p }: { p: PickRecord }) {
   );
 }
 
-export function MyPicks() {
+function SinglesView() {
   const { picks, importPicks, storageOk } = usePicks();
   const { go } = useNav();
   const [tab, setTab] = useState<Tab>('open');
@@ -388,6 +391,142 @@ export function MyPicks() {
           <Breakdown title="By market" rows={byMarket} />
         </div>
       </div>
+    </div>
+  );
+}
+
+type ParlayFilter = 'all' | 'open' | 'pending' | 'won' | 'lost' | 'voided';
+const FILTERS: { value: ParlayFilter; label: string; test: (p: Parlay) => boolean }[] = [
+  { value: 'all', label: 'All', test: () => true },
+  { value: 'open', label: 'Open', test: (p) => p.status === 'open' },
+  { value: 'pending', label: 'Pending', test: (p) => p.status === 'pending' },
+  { value: 'won', label: 'Won', test: (p) => p.status === 'won' },
+  { value: 'lost', label: 'Lost', test: (p) => p.status === 'lost' },
+  { value: 'voided', label: 'Voided', test: (p) => p.status === 'void' || p.status === 'push' },
+];
+
+function StatTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: string }) {
+  return (
+    <div className="bento !p-4">
+      <p className="eyebrow">{label}</p>
+      <p className={cn('font-display text-xl font-bold num', tone)}>{value}</p>
+      <p className="text-[11px] text-muted">{sub}</p>
+    </div>
+  );
+}
+
+/** My Picks → Parlays: the parlay record (each parlay counts once) and the parent parlay cards. */
+function ParlaysView() {
+  const { parlays, stats, loading, error, reload } = useParlays();
+  const { go, route, setParams } = useNav();
+  const filter = (FILTERS.find((f) => f.value === route.params.filter)?.value ?? 'all') as ParlayFilter;
+  const shown = parlays.filter(FILTERS.find((f) => f.value === filter)!.test);
+  const s = stats;
+  const unsettled = s ? s.open + s.pending : 0;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section aria-label="Parlay record" className="grid grid-cols-2 gap-3 lg:grid-cols-5" data-parlay-stats>
+        <StatTile label="Parlays" value={s ? String(s.total) : '—'} sub={s ? `${unsettled} open or pending` : 'Created'} />
+        <StatTile label="Record" value={s ? `${s.won}-${s.lost}` : '—'} sub={s && s.push + s.void ? `Won · lost · ${s.push + s.void} void/push` : 'Parlays won · lost'} />
+        <StatTile
+          label="Parlay win rate"
+          value={s?.winRate == null ? '—' : fmtPct(s.winRate, 1)}
+          sub="Whole parlays, voids excluded"
+          tone={s?.winRate == null ? undefined : 'text-accent'}
+        />
+        <StatTile label="Pending" value={s ? String(unsettled) : '—'} sub={s ? `${s.open} open · ${s.pending} in play` : 'Awaiting results'} />
+        <div className="bento col-span-2 !p-4 lg:col-span-1" data-leg-hit-rate>
+          <p className="eyebrow">Leg hit rate</p>
+          <p className="font-display text-xl font-bold text-teal num">{s?.legs.hitRate == null ? '—' : fmtPct(s.legs.hitRate, 1)}</p>
+          <p className="text-[11px] text-muted num">
+            {s ? `${s.legs.won} of ${s.legs.won + s.legs.lost} single legs hit` : 'Individual legs'} · not your parlay record
+          </p>
+        </div>
+      </section>
+      <p className="-mt-2 flex items-start gap-2 px-1 text-xs text-muted">
+        <Layers3 size={13} className="mt-0.5 shrink-0 text-teal" aria-hidden />
+        <span>
+          Each parlay counts once in your record: three winning legs make one parlay win. A void or pushed leg drops out; a parlay of only voids is never a win. Saved to your
+          account.{s && s.demoExcluded > 0 && <span className="text-warn"> {s.demoExcluded} demo parlay{s.demoExcluded === 1 ? ' is' : 's are'} left out of these numbers.</span>}
+        </span>
+      </p>
+
+      <Bento
+        title="Parlays"
+        icon={<Layers3 size={15} />}
+        subtitle="Open: no game started · Pending: in play · each card shows its legs and results"
+        action={
+          <button className="pill pill-sm pill-idle" onClick={() => go({ view: 'slip' })}>
+            Build in Slip
+          </button>
+        }
+      >
+        <PillGroup
+          ariaLabel="Show parlays"
+          size="sm"
+          className="mb-4"
+          value={filter}
+          onChange={(v) => setParams({ ...route.params, filter: v === 'all' ? '' : v })}
+          options={FILTERS.map((f) => ({ value: f.value, label: `${f.label} · ${parlays.filter(f.test).length}` }))}
+        />
+        {loading ? (
+          <div className="space-y-2" aria-busy>
+            <div className="skeleton h-28 rounded-[22px]" />
+            <div className="skeleton h-28 rounded-[22px]" />
+          </div>
+        ) : error ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/[0.04] p-3 text-sm text-muted">
+            {error}
+            <button className="pill pill-sm pill-idle" onClick={() => void reload()}>
+              <RefreshCw size={12} /> Try again
+            </button>
+          </div>
+        ) : shown.length ? (
+          <div className="space-y-3">
+            {shown.map((p) => (
+              <ParlayCard key={p.id} parlay={p} defaultOpen={shown.length <= 6} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Layers3 size={22} />}
+            title={parlays.length ? 'Nothing here' : 'No parlays yet'}
+            action={
+              !parlays.length && (
+                <button className="pill pill-volt" onClick={() => go({ view: 'slip' })}>
+                  Create one in the Slip
+                </button>
+              )
+            }
+          >
+            {parlays.length ? 'No parlay matches this filter.' : 'Name a parlay in the Slip, add your players\' props, and its result shows up here as one record.'}
+          </EmptyState>
+        )}
+      </Bento>
+    </div>
+  );
+}
+
+export function MyPicks() {
+  const { route, setParams } = useNav();
+  const { picks } = usePicks();
+  const { parlays, loading } = useParlays();
+  // Someone with single picks and no parlays yet lands on their picks, as before.
+  const fallback = !loading && !parlays.length && picks.length ? 'singles' : 'parlays';
+  const tab = route.params.tab === 'singles' || route.params.tab === 'parlays' ? route.params.tab : fallback;
+  return (
+    <div className="flex flex-col gap-5">
+      <PillGroup
+        ariaLabel="Show"
+        value={tab}
+        onChange={(v) => setParams({ tab: v })}
+        options={[
+          { value: 'parlays' as const, label: `Parlays · ${parlays.length}` },
+          { value: 'singles' as const, label: `Single picks · ${picks.length}` },
+        ]}
+      />
+      {tab === 'parlays' ? <ParlaysView /> : <SinglesView />}
     </div>
   );
 }

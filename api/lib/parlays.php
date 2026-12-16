@@ -1,0 +1,675 @@
+<?php
+/**
+ * Named parlays: storage, ownership and parlay-level settlement.
+ *
+ * Every read and write is scoped to one owner key (see Parlays::ownerKey): a parlay or leg id that
+ * belongs to someone else behaves exactly like one that does not exist.
+ *
+ * Settlement
+ *   Leg: from the cached box score (live_event_stats, the same cache as live leg tracking), or set
+ *   by hand. A hand-set result is never overwritten by the box score. Demo legs never auto-settle.
+ *     over   wins once the stat passes the line (custom "≥" legs: reaches it), loses at the final
+ *     under  loses once the stat passes the line (custom: reaches it), wins at the final
+ *     a whole-number sportsbook line that the stat lands on exactly at the final is a push
+ *     no box score at the final (did not play) or a called-off game is void
+ *   Parlay (recomputed from its legs inside the same transaction, see parlayStatus):
+ *     any leg lost → lost; else any leg unresolved → pending (open before any game starts);
+ *     else at least one leg won → won (pushes / voids drop out, as books settle them);
+ *     else every leg void → void; else → push. A parlay of only voids / pushes is never a win.
+ *   settled_at is set once, the first time a parlay settles. The parlay row is the record: the
+ *   stats count each parlay once, however many legs it has.
+ */
+declare(strict_types=1);
+
+require_once __DIR__ . '/live.php';
+
+final class Parlays
+{
+    public const MAX_LEGS = 15;
+    public const MAX_UNSETTLED = 100;
+    public const MAX_NAME = 40;
+    public const RESULTS = ['pending', 'won', 'lost', 'push', 'void'];
+    private const SETTLED = ['won', 'lost', 'push', 'void'];
+    private const DONE = ['final', 'cancelled', 'postponed', 'retired', 'walkover', 'expired'];
+
+    public function __construct(private PDO $db, private string $owner)
+    {
+    }
+
+    /** The owner key of the signed-in person, or null (operator token / nobody). */
+    public static function ownerKey(?array $member): ?string
+    {
+        if ($member === null) {
+            return null;
+        }
+        if ($member['isAdmin'] ?? false) {
+            return 'owner';
+        }
+        $uid = (string) ($member['uid'] ?? '');
+        return $uid !== '' ? 'whop:' . substr($uid, 0, 74) : null;
+    }
+
+    // ------------------------------------------------------------------------- settlement rules
+
+    /**
+     * Where one leg stands against a box score.
+     * @param array{player_id:string, market:string, side:string, line:float|string, custom:int|bool|string} $leg
+     * @param array{status:string, players:array<string, array<string, float|int>>} $ev
+     * @return array{result: ?string, value: ?float} result null = not decided yet
+     */
+    public static function legVerdict(array $leg, array $ev): array
+    {
+        $status = strtolower((string) $ev['status']);
+        $stats = $ev['players'][$leg['player_id']] ?? null;
+        $value = is_array($stats) ? (float) ($stats[$leg['market']] ?? 0) : null;
+        $line = (float) $leg['line'];
+        $custom = (bool) (int) $leg['custom'];
+        $over = $leg['side'] === 'over';
+        if ($status === 'cancelled' || $status === 'postponed') {
+            return ['result' => 'void', 'value' => $value];
+        }
+        // Past the line (custom "≥" legs: at it) decides an over win / an under loss at any time.
+        $past = fn (float $v) => $custom ? $v >= $line : $v > $line;
+        if (in_array($status, self::DONE, true)) {
+            if ($value === null) {
+                return ['result' => 'void', 'value' => null];
+            }
+            if ($past($value)) {
+                return ['result' => $over ? 'won' : 'lost', 'value' => $value];
+            }
+            if (!$custom && abs($value - $line) < 1e-9) {
+                return ['result' => 'push', 'value' => $value];
+            }
+            return ['result' => $over ? 'lost' : 'won', 'value' => $value];
+        }
+        if ($status === 'in_progress') {
+            $v = $value ?? 0.0;
+            if ($past($v)) {
+                return ['result' => $over ? 'won' : 'lost', 'value' => $v];
+            }
+            return ['result' => null, 'value' => $value];
+        }
+        return ['result' => null, 'value' => null];
+    }
+
+    /**
+     * A parlay's status from its legs' results.
+     * @param string[] $results
+     */
+    public static function parlayStatus(array $results, bool $started): string
+    {
+        if (!$results) {
+            return 'open';
+        }
+        if (in_array('lost', $results, true)) {
+            return 'lost';
+        }
+        if (in_array('pending', $results, true)) {
+            return $started || count(array_diff($results, ['pending'])) > 0 ? 'pending' : 'open';
+        }
+        if (in_array('won', $results, true)) {
+            return 'won';
+        }
+        return count(array_diff($results, ['void'])) === 0 ? 'void' : 'push';
+    }
+
+    // ------------------------------------------------------------------------- reads
+
+    /**
+     * Every parlay of the owner, newest first, after settling what the box scores decide.
+     * @return array{parlays: array<int, array<string, mixed>>, stats: array<string, mixed>}
+     */
+    public function list(bool $settle, ?LiveStats $live = null): array
+    {
+        if ($settle) {
+            $this->settleFromBoxScores($live);
+        }
+        $q = $this->db->prepare('SELECT * FROM parlays WHERE owner = ? ORDER BY created_at DESC, id DESC LIMIT 500');
+        $q->execute([$this->owner]);
+        $parlays = $q->fetchAll(PDO::FETCH_ASSOC);
+        $legs = [];
+        if ($parlays) {
+            $ids = array_map(fn ($p) => (int) $p['id'], $parlays);
+            $l = $this->db->prepare('SELECT * FROM parlay_legs WHERE parlay_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY id');
+            $l->execute($ids);
+            foreach ($l->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $legs[(int) $row['parlay_id']][] = $row;
+            }
+        }
+        $events = $this->cachedEvents(array_merge([], ...array_values($legs)));
+        $out = [];
+        foreach ($parlays as $p) {
+            $out[] = $this->present($p, $legs[(int) $p['id']] ?? [], $events);
+        }
+        return ['parlays' => $out, 'stats' => $this->stats()];
+    }
+
+    /** Parlay record and leg hit rate. Demo parlays are left out; each parlay counts once. */
+    public function stats(): array
+    {
+        $q = $this->db->prepare("SELECT status, COUNT(*) n FROM parlays WHERE owner = ? AND demo = 0 AND legs_total > 0 GROUP BY status");
+        $q->execute([$this->owner]);
+        $by = array_fill_keys(['open', 'pending', 'won', 'lost', 'push', 'void'], 0);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $by[$r['status']] = (int) $r['n'];
+        }
+        $l = $this->db->prepare(
+            "SELECT l.result, COUNT(*) n FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id
+              WHERE p.owner = ? AND p.demo = 0 GROUP BY l.result"
+        );
+        $l->execute([$this->owner]);
+        $legs = array_fill_keys(self::RESULTS, 0);
+        foreach ($l->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $legs[$r['result']] = (int) $r['n'];
+        }
+        $d = $this->db->prepare('SELECT COUNT(*) FROM parlays WHERE owner = ? AND demo = 1');
+        $d->execute([$this->owner]);
+        $decided = $by['won'] + $by['lost'];
+        $legDecided = $legs['won'] + $legs['lost'];
+        return [
+            'total' => array_sum($by),
+            'open' => $by['open'],
+            'pending' => $by['pending'],
+            'won' => $by['won'],
+            'lost' => $by['lost'],
+            'push' => $by['push'],
+            'void' => $by['void'],
+            'winRate' => $decided ? round($by['won'] / $decided, 4) : null,
+            'legs' => [
+                'total' => array_sum($legs),
+                'won' => $legs['won'],
+                'lost' => $legs['lost'],
+                'push' => $legs['push'],
+                'void' => $legs['void'],
+                'pending' => $legs['pending'],
+                'hitRate' => $legDecided ? round($legs['won'] / $legDecided, 4) : null,
+            ],
+            'demoExcluded' => (int) $d->fetchColumn(),
+        ];
+    }
+
+    // ------------------------------------------------------------------------- writes
+
+    /** One change from the app. Returns the id it touched (for "created"). */
+    public function apply(array $in): array
+    {
+        $action = (string) ($in['action'] ?? '');
+        return match ($action) {
+            'create' => $this->create($in),
+            'rename' => $this->rename($in),
+            'delete' => $this->delete($in),
+            'addLeg' => $this->addLeg($in),
+            'removeLeg' => $this->removeLeg($in),
+            'moveLeg' => $this->moveLeg($in),
+            'setLegResult' => $this->setLegResult($in),
+            default => throw new ApiError('Unknown action'),
+        };
+    }
+
+    private function create(array $in): array
+    {
+        $name = self::name($in['name'] ?? '');
+        $raw = $in['legs'] ?? [];
+        if (!is_array($raw) || count($raw) > self::MAX_LEGS) {
+            throw new ApiError('A parlay holds at most ' . self::MAX_LEGS . ' legs');
+        }
+        $legs = array_map([self::class, 'leg'], array_values($raw));
+        $seen = [];
+        foreach ($legs as $l) {
+            $k = $l['player_id'] . ':' . $l['market'];
+            if (isset($seen[$k])) {
+                throw new ApiError("{$l['player_name']} is in this parlay twice for the same market");
+            }
+            $seen[$k] = true;
+        }
+        return $this->tx(function () use ($name, $legs, $in): array {
+            $n = $this->db->prepare("SELECT COUNT(*) FROM parlays WHERE owner = ? AND status IN ('open','pending')");
+            $n->execute([$this->owner]);
+            if ((int) $n->fetchColumn() >= self::MAX_UNSETTLED) {
+                throw new ApiError('You have ' . self::MAX_UNSETTLED . ' unsettled parlays: delete or settle some first', 409);
+            }
+            if (empty($in['allowDuplicate'])) {
+                foreach ($legs as $l) {
+                    $this->refuseDuplicate($l, null);
+                }
+            }
+            $now = gmdate('Y-m-d H:i:s');
+            $this->db->prepare('INSERT INTO parlays (owner, name, created_at, updated_at) VALUES (?, ?, ?, ?)')->execute([$this->owner, $name, $now, $now]);
+            $id = (int) $this->db->lastInsertId();
+            foreach ($legs as $l) {
+                $this->insertLeg($id, $l);
+            }
+            $this->recompute($id);
+            return ['id' => $id];
+        });
+    }
+
+    private function rename(array $in): array
+    {
+        $name = self::name($in['name'] ?? '');
+        return $this->tx(function () use ($in, $name): array {
+            $id = $this->lockParlay($in['id'] ?? null)['id'];
+            $this->db->prepare('UPDATE parlays SET name = ?, updated_at = ? WHERE id = ? AND owner = ?')->execute([$name, gmdate('Y-m-d H:i:s'), $id, $this->owner]);
+            return ['id' => (int) $id];
+        });
+    }
+
+    private function delete(array $in): array
+    {
+        return $this->tx(function () use ($in): array {
+            $id = $this->lockParlay($in['id'] ?? null)['id'];
+            $this->db->prepare('DELETE FROM parlay_legs WHERE parlay_id = ?')->execute([$id]);
+            $this->db->prepare('DELETE FROM parlays WHERE id = ? AND owner = ?')->execute([$id, $this->owner]);
+            return ['id' => (int) $id];
+        });
+    }
+
+    private function addLeg(array $in): array
+    {
+        $leg = self::leg($in['leg'] ?? null);
+        return $this->tx(function () use ($in, $leg): array {
+            $p = $this->lockParlay($in['parlayId'] ?? null);
+            $this->refuseSettled($p);
+            if ((int) $p['legs_total'] >= self::MAX_LEGS) {
+                throw new ApiError('A parlay holds at most ' . self::MAX_LEGS . ' legs', 409);
+            }
+            $this->refuseSameMarket((int) $p['id'], $leg);
+            if (empty($in['allowDuplicate'])) {
+                $this->refuseDuplicate($leg, (int) $p['id']);
+            }
+            $legId = $this->insertLeg((int) $p['id'], $leg);
+            $this->recompute((int) $p['id']);
+            return ['id' => (int) $p['id'], 'legId' => $legId];
+        });
+    }
+
+    private function removeLeg(array $in): array
+    {
+        return $this->tx(function () use ($in): array {
+            $leg = $this->ownedLeg($in['legId'] ?? null);
+            $p = $this->lockParlay($leg['parlay_id']);
+            $this->refuseSettled($p);
+            $this->db->prepare('DELETE FROM parlay_legs WHERE id = ? AND parlay_id = ?')->execute([$leg['id'], $p['id']]);
+            $this->recompute((int) $p['id']);
+            return ['id' => (int) $p['id']];
+        });
+    }
+
+    private function moveLeg(array $in): array
+    {
+        return $this->tx(function () use ($in): array {
+            $leg = $this->ownedLeg($in['legId'] ?? null);
+            $from = (int) $leg['parlay_id'];
+            $to = self::intId($in['toParlayId'] ?? null);
+            if ($to === $from) {
+                return ['id' => $from];
+            }
+            // Lock both parents in id order (no deadlock with a move the other way).
+            $locked = [];
+            foreach ([min($from, $to), max($from, $to)] as $id) {
+                $locked[$id] = $this->lockParlay($id);
+            }
+            $this->refuseSettled($locked[$from]);
+            $this->refuseSettled($locked[$to]);
+            if ((int) $locked[$to]['legs_total'] >= self::MAX_LEGS) {
+                throw new ApiError('"' . $locked[$to]['name'] . '" already has ' . self::MAX_LEGS . ' legs', 409);
+            }
+            $this->refuseSameMarket($to, $leg);
+            $this->db->prepare('UPDATE parlay_legs SET parlay_id = ? WHERE id = ? AND parlay_id = ?')->execute([$to, $leg['id'], $from]);
+            $this->recompute($from);
+            $this->recompute($to);
+            return ['id' => $to];
+        });
+    }
+
+    private function setLegResult(array $in): array
+    {
+        $result = (string) ($in['result'] ?? '');
+        if (!in_array($result, self::RESULTS, true)) {
+            throw new ApiError('result must be one of: ' . implode(', ', self::RESULTS));
+        }
+        return $this->tx(function () use ($in, $result): array {
+            $leg = $this->ownedLeg($in['legId'] ?? null);
+            $p = $this->lockParlay($leg['parlay_id']);
+            // Back to pending hands the leg to the box score again.
+            $pending = $result === 'pending';
+            $this->db->prepare('UPDATE parlay_legs SET result = ?, result_source = ?, result_value = ?, settled_at = ? WHERE id = ? AND parlay_id = ?')
+                ->execute([$result, $pending ? null : 'manual', $pending ? null : $leg['result_value'], $pending ? null : gmdate('Y-m-d H:i:s'), $leg['id'], $p['id']]);
+            $this->recompute((int) $p['id']);
+            return ['id' => (int) $p['id']];
+        });
+    }
+
+    // ------------------------------------------------------------------------- settlement
+
+    /**
+     * Settle pending legs whose box score decides them, one transaction per parlay.
+     */
+    private function settleFromBoxScores(?LiveStats $live): void
+    {
+        $q = $this->db->prepare(
+            "SELECT l.* FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id
+              WHERE p.owner = ? AND p.status IN ('open','pending') AND l.result = 'pending' AND l.demo = 0 AND l.event_id IS NOT NULL"
+        );
+        $q->execute([$this->owner]);
+        $pending = $q->fetchAll(PDO::FETCH_ASSOC);
+        if (!$pending) {
+            return;
+        }
+        if ($live !== null) {
+            // Ask the shared cache (it reads PropLine only inside the game window, within its quota reserve).
+            $wanted = [];
+            foreach ($pending as $l) {
+                $wanted[$l['sport'] . ':' . $l['event_id']] = ['sport' => $l['sport'], 'eventId' => $l['event_id']];
+            }
+            try {
+                $live->get(array_slice(array_values($wanted), 0, 16));
+            } catch (Throwable $e) {
+                error_log('[PropPulse] parlays live: ' . HttpClient::redact($e->getMessage()));
+            }
+        }
+        $events = $this->cachedEvents($pending);
+        $byParlay = [];
+        foreach ($pending as $l) {
+            $ev = $events[$l['sport'] . ':' . $l['event_id']] ?? null;
+            if ($ev === null) {
+                continue;
+            }
+            $v = self::legVerdict($l, $ev);
+            if ($v['result'] !== null) {
+                $byParlay[(int) $l['parlay_id']][] = [$l['id'], $v];
+            }
+        }
+        foreach ($byParlay as $parlayId => $decided) {
+            $this->tx(function () use ($parlayId, $decided): array {
+                $p = $this->lockParlay($parlayId);
+                if (in_array($p['status'], self::SETTLED, true)) {
+                    return [];
+                }
+                $u = $this->db->prepare(
+                    "UPDATE parlay_legs SET result = ?, result_source = 'auto', result_value = ?, settled_at = ?
+                      WHERE id = ? AND parlay_id = ? AND result = 'pending' AND result_source IS NULL"
+                );
+                foreach ($decided as [$legId, $v]) {
+                    $u->execute([$v['result'], $v['value'], gmdate('Y-m-d H:i:s'), $legId, $parlayId]);
+                }
+                $this->recompute($parlayId);
+                return [];
+            });
+        }
+    }
+
+    /**
+     * Box scores of the legs' games from the cache, by "SPORT:eventId".
+     * @param array<int, array<string, mixed>> $legs
+     */
+    private function cachedEvents(array $legs): array
+    {
+        $keys = [];
+        foreach ($legs as $l) {
+            if (!empty($l['event_id'])) {
+                $keys[$l['sport'] . ':' . $l['event_id']] = [$l['sport'], $l['event_id']];
+            }
+        }
+        if (!$keys) {
+            return [];
+        }
+        $out = [];
+        foreach (array_chunk(array_values($keys), 200) as $chunk) {
+            $q = $this->db->prepare('SELECT * FROM live_event_stats WHERE (sport, event_id) IN (' . implode(',', array_fill(0, count($chunk), '(?, ?)')) . ')');
+            $q->execute(array_merge(...$chunk));
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                if ($row['status'] === '') {
+                    continue;
+                }
+                $out[$row['sport'] . ':' . $row['event_id']] = [
+                    'status' => $row['status'],
+                    'homeTeam' => $row['home_team'],
+                    'awayTeam' => $row['away_team'],
+                    'homeScore' => $row['home_score'] !== null ? (int) $row['home_score'] : null,
+                    'awayScore' => $row['away_score'] !== null ? (int) $row['away_score'] : null,
+                    'players' => json_decode((string) $row['players'], true) ?: [],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /** Recompute a parlay's status and counters from its legs (inside the caller's transaction). */
+    private function recompute(int $id): void
+    {
+        $q = $this->db->prepare('SELECT result, starts_at, demo FROM parlay_legs WHERE parlay_id = ?');
+        $q->execute([$id]);
+        $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+        $results = array_column($rows, 'result');
+        $now = time();
+        $started = (bool) array_filter($rows, fn ($r) => $r['starts_at'] !== null && strtotime($r['starts_at'] . ' UTC') <= $now);
+        $status = self::parlayStatus($results, $started);
+        $settled = in_array($status, self::SETTLED, true);
+        $now = gmdate('Y-m-d H:i:s');
+        $demo = (int) (bool) array_filter($rows, fn ($r) => (int) $r['demo'] === 1);
+        $common = [$status, count($rows), count(array_diff($results, ['pending'])), $demo, $now];
+        if ($settled) {
+            // settled_at is written once: a later correction keeps the first settlement time.
+            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, updated_at = ?, settled_at = COALESCE(settled_at, ?) WHERE id = ? AND owner = ?')
+                ->execute([...$common, $now, $id, $this->owner]);
+        } else {
+            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, updated_at = ?, settled_at = NULL WHERE id = ? AND owner = ?')
+                ->execute([...$common, $id, $this->owner]);
+        }
+    }
+
+    // ------------------------------------------------------------------------- helpers
+
+    private function tx(callable $fn): array
+    {
+        $this->db->beginTransaction();
+        try {
+            $r = $fn();
+            $this->db->commit();
+            return $r;
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /** The owner's parlay, row-locked for this transaction. Someone else's id is "not found". */
+    private function lockParlay(mixed $id): array
+    {
+        $q = $this->db->prepare('SELECT * FROM parlays WHERE id = ? AND owner = ? FOR UPDATE');
+        $q->execute([self::intId($id), $this->owner]);
+        $p = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$p) {
+            throw new ApiError('Parlay not found', 404);
+        }
+        return $p;
+    }
+
+    private function ownedLeg(mixed $id): array
+    {
+        $q = $this->db->prepare('SELECT l.* FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id WHERE l.id = ? AND p.owner = ?');
+        $q->execute([self::intId($id), $this->owner]);
+        $l = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$l) {
+            throw new ApiError('Leg not found', 404);
+        }
+        return $l;
+    }
+
+    private function refuseSettled(array $p): void
+    {
+        if (in_array($p['status'], self::SETTLED, true)) {
+            throw new ApiError('"' . $p['name'] . '" is settled: its legs can no longer change', 409);
+        }
+    }
+
+    private function refuseSameMarket(int $parlayId, array $leg): void
+    {
+        $q = $this->db->prepare('SELECT 1 FROM parlay_legs WHERE parlay_id = ? AND player_id = ? AND market = ?');
+        $q->execute([$parlayId, $leg['player_id'], $leg['market']]);
+        if ($q->fetchColumn()) {
+            throw new ApiError("This parlay already has a {$leg['player_name']} leg for that market", 409);
+        }
+    }
+
+    /** The same open prop in another unsettled parlay needs an explicit "add anyway". */
+    private function refuseDuplicate(array $leg, ?int $exceptParlay): void
+    {
+        $q = $this->db->prepare(
+            "SELECT p.name FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id
+              WHERE p.owner = ? AND p.status IN ('open','pending') AND l.player_id = ? AND l.market = ? AND l.side = ?
+                AND l.result = 'pending' AND p.id <> ? LIMIT 1"
+        );
+        $q->execute([$this->owner, $leg['player_id'], $leg['market'], $leg['side'], $exceptParlay ?? 0]);
+        $name = $q->fetchColumn();
+        if ($name !== false) {
+            throw new ApiError("DUPLICATE:{$leg['player_name']} is already in \"$name\"", 409);
+        }
+    }
+
+    private function insertLeg(int $parlayId, array $l): int
+    {
+        $cols = array_keys($l);
+        $this->db->prepare(
+            'INSERT INTO parlay_legs (parlay_id, ' . implode(', ', $cols) . ', created_at) VALUES (?, ' . implode(', ', array_fill(0, count($cols), '?')) . ', ?)'
+        )->execute([$parlayId, ...array_values($l), gmdate('Y-m-d H:i:s')]);
+        return (int) $this->db->lastInsertId();
+    }
+
+    private static function intId(mixed $v): int
+    {
+        if (!is_int($v) && !(is_string($v) && preg_match('/^\d{1,10}$/', $v))) {
+            throw new ApiError('Invalid id');
+        }
+        return (int) $v;
+    }
+
+    private static function name(mixed $v): string
+    {
+        $name = is_string($v) ? trim(preg_replace('/\s+/u', ' ', $v) ?? '') : '';
+        if ($name === '' || mb_strlen($name) > self::MAX_NAME) {
+            throw new ApiError('Give the parlay a name of 1 to ' . self::MAX_NAME . ' characters');
+        }
+        return $name;
+    }
+
+    /**
+     * A leg from the app, validated: a player, a market of that league, a side, a line and the game.
+     * @return array<string, mixed> parlay_legs columns
+     */
+    public static function leg(mixed $in): array
+    {
+        if (!is_array($in)) {
+            throw new ApiError('Each leg needs a player and a prop');
+        }
+        $str = fn (string $k, int $max) => is_string($in[$k] ?? null) ? mb_substr(trim($in[$k]), 0, $max) : '';
+        $sport = strtoupper($str('sport', 3));
+        $playerId = $str('playerId', 64);
+        $market = $str('market', 24);
+        if (!preg_match('/^[a-z0-9_-]{1,64}$/', $playerId) || $str('playerName', 96) === '') {
+            throw new ApiError('A leg needs a player');
+        }
+        if (!in_array($sport, PP_SPORTS, true) || !in_array($market, PP_MARKETS[$sport], true)) {
+            throw new ApiError('Pick a prop (market) for ' . $str('playerName', 96));
+        }
+        $side = $in['side'] ?? null;
+        if ($side !== 'over' && $side !== 'under') {
+            throw new ApiError('Pick over or under for ' . $str('playerName', 96));
+        }
+        $line = $in['line'] ?? null;
+        if ((!is_int($line) && !is_float($line)) || $line < 0 || $line > 99999) {
+            throw new ApiError('Pick a line for ' . $str('playerName', 96));
+        }
+        $odds = $in['odds'] ?? null;
+        if ($odds !== null && (!is_int($odds) || abs($odds) < 100 || abs($odds) > 30000)) {
+            throw new ApiError('Odds must be American odds such as -110 or +150');
+        }
+        $book = $in['book'] ?? null;
+        if ($book !== null && (!is_string($book) || !preg_match('/^[a-z0-9_]{1,16}$/', $book))) {
+            throw new ApiError('Unknown sportsbook');
+        }
+        $eventId = $in['eventId'] ?? null;
+        if ($eventId !== null && (!is_string($eventId) || !preg_match('/^[A-Za-z0-9_-]{1,32}$/', $eventId))) {
+            throw new ApiError('Invalid game id');
+        }
+        $startsAt = null;
+        if (is_string($in['startsAt'] ?? null) && $in['startsAt'] !== '') {
+            $t = strtotime($in['startsAt']);
+            if ($t === false) {
+                throw new ApiError('Invalid game time');
+            }
+            $startsAt = gmdate('Y-m-d H:i:s', $t);
+        }
+        if ($eventId === null && $startsAt === null) {
+            throw new ApiError($str('playerName', 96) . ' has no upcoming game to attach this leg to');
+        }
+        return [
+            'player_id' => $playerId,
+            'player_name' => $str('playerName', 96),
+            'sport' => $sport,
+            'team' => $str('team', 8),
+            'opponent' => $str('opponent', 64),
+            'market' => $market,
+            'side' => $side,
+            'line' => round((float) $line, 1),
+            'odds' => $odds,
+            'book' => $book,
+            'custom' => !empty($in['custom']) ? 1 : 0,
+            'event_id' => $eventId,
+            'starts_at' => $startsAt,
+            'demo' => !empty($in['demo']) ? 1 : 0,
+        ];
+    }
+
+    /** API shape of one parlay with its legs and their games. */
+    private function present(array $p, array $legs, array $events): array
+    {
+        $iso = fn (?string $t) => $t ? gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($t . ' UTC')) : null;
+        return [
+            'id' => (int) $p['id'],
+            'name' => $p['name'],
+            'status' => $p['status'],
+            'legsTotal' => (int) $p['legs_total'],
+            'legsResolved' => (int) $p['legs_resolved'],
+            'demo' => (bool) (int) $p['demo'],
+            'createdAt' => $iso($p['created_at']),
+            'settledAt' => $iso($p['settled_at']),
+            'legs' => array_map(function (array $l) use ($events, $iso): array {
+                $ev = $l['event_id'] ? ($events[$l['sport'] . ':' . $l['event_id']] ?? null) : null;
+                $value = $l['result_value'] !== null ? (float) $l['result_value'] : null;
+                if ($ev !== null && $l['result'] === 'pending') {
+                    $value = self::legVerdict($l, $ev)['value'];
+                }
+                return [
+                    'id' => (int) $l['id'],
+                    'playerId' => $l['player_id'],
+                    'playerName' => $l['player_name'],
+                    'sport' => $l['sport'],
+                    'team' => $l['team'],
+                    'opponent' => $l['opponent'],
+                    'market' => $l['market'],
+                    'side' => $l['side'],
+                    'line' => (float) $l['line'],
+                    'odds' => $l['odds'] !== null ? (int) $l['odds'] : null,
+                    'book' => $l['book'],
+                    'custom' => (bool) (int) $l['custom'],
+                    'eventId' => $l['event_id'],
+                    'startsAt' => $iso($l['starts_at']),
+                    'demo' => (bool) (int) $l['demo'],
+                    'result' => $l['result'],
+                    'resultSource' => $l['result_source'],
+                    'value' => $value,
+                    'settledAt' => $iso($l['settled_at']),
+                    'game' => $ev === null ? null : [
+                        'status' => $ev['status'],
+                        'homeTeam' => $ev['homeTeam'],
+                        'awayTeam' => $ev['awayTeam'],
+                        'homeScore' => $ev['homeScore'],
+                        'awayScore' => $ev['awayScore'],
+                    ],
+                ];
+            }, $legs),
+        ];
+    }
+}

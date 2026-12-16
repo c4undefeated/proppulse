@@ -278,3 +278,80 @@ export interface TeamResult {
   spread: number | null;
   total: number | null;
 }
+
+// ------------------------------------------------------------------------------- named parlays
+/** A leg's result. A parlay's status adds open (no game started) and pending (in play). */
+export type LegResult = 'pending' | 'won' | 'lost' | 'push' | 'void';
+export type ParlayStatus = 'open' | LegResult;
+
+/** One leg of a saved parlay (api/parlays.php): a player's prop in one game. */
+export interface ParlayLeg {
+  id: number;
+  playerId: string;
+  playerName: string;
+  sport: Sport;
+  team: string;
+  opponent: string;
+  market: StatKey;
+  side: Side;
+  line: number;
+  odds: number | null;
+  book: BookKey | null;
+  /** Your own Player Lab threshold (≥ / <): no push. */
+  custom: boolean;
+  eventId: string | null;
+  startsAt: string | null;
+  demo: boolean;
+  result: LegResult;
+  /** auto = settled from the final box score; manual = set by you (never overwritten). */
+  resultSource: 'auto' | 'manual' | null;
+  /** The player's stat: live while the game is on, final once settled. */
+  value: number | null;
+  settledAt: string | null;
+  game: { status: string; homeTeam: string; awayTeam: string; homeScore: number | null; awayScore: number | null } | null;
+}
+
+export interface Parlay {
+  id: number;
+  name: string;
+  status: ParlayStatus;
+  legsTotal: number;
+  legsResolved: number;
+  /** Has a leg captured from demo data: never counted in the record. */
+  demo: boolean;
+  createdAt: string;
+  settledAt: string | null;
+  legs: ParlayLeg[];
+}
+
+/** The parlay record: every parlay counts once, however many legs it has. */
+export interface ParlayStats {
+  total: number;
+  open: number;
+  pending: number;
+  won: number;
+  lost: number;
+  push: number;
+  void: number;
+  winRate: number | null;
+  legs: { total: number; won: number; lost: number; push: number; void: number; pending: number; hitRate: number | null };
+  demoExcluded: number;
+}
+
+/** A leg as sent to api/parlay-save.php. */
+export interface NewParlayLeg {
+  playerId: string;
+  playerName: string;
+  sport: Sport;
+  team: string;
+  opponent: string;
+  market: StatKey;
+  side: Side;
+  line: number;
+  odds: number | null;
+  book: BookKey | null;
+  custom: boolean;
+  eventId: string | null;
+  startsAt: string | null;
+  demo: boolean;
+}

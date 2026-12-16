@@ -31,6 +31,8 @@ pp_run(function (): array {
             'get-games.php' => '?sport=all|NFL|… (games tab: schedule, scores, moneyline / spread / total per book)',
             'live-scores.php' => '?sport=NBA (games tab: live score, period and clock; members only)',
             'coverage.php' => 'public: upcoming prop / game counts per league (landing page)',
+            'parlays.php' => 'your named parlays with their legs, settlement and parlay record (members only)',
+            'parlay-save.php' => 'POST: create / rename / delete a parlay, add / remove / move a leg, set a leg result (members only)',
             'me.php' => 'who is signed in (subscriber / owner), membership status, checkout link',
             'whop-login.php' => 'start Sign in with Whop (OAuth 2.1 + PKCE); whop-callback.php finishes it',
             'logout.php' => 'sign out',

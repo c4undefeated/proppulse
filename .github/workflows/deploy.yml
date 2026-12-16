@@ -57,10 +57,11 @@ jobs:
       - name: Lint PHP
         run: find api database -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Offline tests (PropLine mapping, accounts)
+      - name: Offline tests (PropLine mapping, accounts, parlay settlement rules)
         run: |
           php tests/propline-parse.php
           php tests/auth.php
+          php tests/parlays.php
 
       - name: Assemble deploy_bundle/
         run: |

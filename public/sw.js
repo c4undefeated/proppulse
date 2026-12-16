@@ -34,8 +34,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Sign-in, account and owner endpoints are never cached or intercepted.
-  if (/\/api\/(me|logout|whop-|admin-)/.test(url.pathname)) return;
+  // Sign-in, account, owner and per-account (parlays) endpoints are never cached or intercepted.
+  if (/\/api\/(me|logout|whop-|admin-|parlay)/.test(url.pathname)) return;
 
   // API: network-first, fall back to the last good response when offline.
   if (url.pathname.includes('/api/')) {

@@ -5,6 +5,7 @@ import { DataProvider, useData } from './context/DataContext';
 import { LiveProvider } from './context/LiveContext';
 import { NavProvider, useNav } from './context/NavContext';
 import { PicksProvider } from './context/PicksContext';
+import { ParlaysProvider } from './context/ParlaysContext';
 import { SearchProvider } from './context/SearchContext';
 import { SlipProvider } from './context/SlipContext';
 import { CommandPalette } from './components/search/CommandPalette';
@@ -120,9 +121,11 @@ function MemberApp() {
         <SlipProvider>
           <PicksProvider>
             <LiveProvider>
-              <SearchProvider>
-                <Shell />
-              </SearchProvider>
+              <ParlaysProvider>
+                <SearchProvider>
+                  <Shell />
+                </SearchProvider>
+              </ParlaysProvider>
             </LiveProvider>
           </PicksProvider>
         </SlipProvider>
