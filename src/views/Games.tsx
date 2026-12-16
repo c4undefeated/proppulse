@@ -7,7 +7,7 @@ import { useNav } from '../context/NavContext';
 import { fmtNum, fmtOdds } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { API_BASE, fetchJson } from '../lib/dataSource';
-import { formOf, hasStarted, isLive, isOver, record, result, summarize, type SideLine } from '../lib/games';
+import { formOf, hasStarted, isLive, isOver, liveLabel, record, result, summarize, type SideLine } from '../lib/games';
 import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
 import { FreshBadge } from '../components/ui/Freshness';
@@ -15,6 +15,19 @@ import { PillGroup } from '../components/ui/Pill';
 import { PlayerAvatar } from '../components/ui/PlayerAvatar';
 
 const REFRESH_MS = 60_000;
+/** Live score / period / clock refresh while a game is under way (the server reads PropLine at most once a minute). */
+const LIVE_MS = 60_000;
+const LIVE_WINDOW_MS = 12 * 3600_000;
+
+interface LiveScore {
+  eventId: string;
+  status: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  period: string | null;
+  clock: string | null;
+  scoresAt: string | null;
+}
 const last = (team: string) => team.split(' ').pop() ?? team;
 const signedPt = (n: number | null) => (n === null ? '' : n > 0 ? `+${fmtNum(n)}` : n === 0 ? 'PK' : fmtNum(n));
 
@@ -44,6 +57,47 @@ function useGames() {
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [load]);
+
+  // Leagues with a game under way (by the clock, not over yet): score, period and clock every minute.
+  const liveKey = useMemo(
+    () =>
+      [...new Set((games ?? []).filter((g) => hasStarted(g) && !isOver(g) && Date.now() - Date.parse(g.startsAt) < LIVE_WINDOW_MS).map((g) => g.sport))]
+        .sort()
+        .join(','),
+    [games],
+  );
+  useEffect(() => {
+    if (demo || !liveKey) return;
+    const sports = liveKey.split(',');
+    const tick = async () => {
+      if (document.visibilityState !== 'visible') return;
+      for (const sport of sports) {
+        try {
+          const r = await fetchJson<{ ok: boolean; games: LiveScore[] }>(`${API_BASE}/live-scores.php?sport=${sport}`, 15_000);
+          if (!r.ok || !Array.isArray(r.games)) continue;
+          const by = new Map(r.games.map((x) => [x.eventId, x]));
+          setGames((prev) =>
+            prev
+              ? prev.map((g) => {
+                  const x = g.sport === sport ? by.get(g.eventId) : undefined;
+                  return x ? { ...g, status: x.status, homeScore: x.homeScore, awayScore: x.awayScore, period: x.period, clock: x.clock, scoresAt: x.scoresAt } : g;
+                })
+              : prev,
+          );
+        } catch {
+          // keep the last scores; the next tick tries again
+        }
+      }
+    };
+    void tick();
+    const t = window.setInterval(() => void tick(), LIVE_MS);
+    const onVis = () => document.visibilityState === 'visible' && void tick();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [demo, liveKey]);
   return { games, error, demo };
 }
 
@@ -154,17 +208,17 @@ function GameCard({ g }: { g: Game }) {
     { side: 'home', name: g.home, abbr: g.homeAbbr, score: g.homeScore },
   ];
   const time = new Date(g.startsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const status = live ? 'Live' : g.status === 'final' ? 'Final' : over ? g.status[0].toUpperCase() + g.status.slice(1) : started ? 'Started' : time;
+  const status = live ? liveLabel(g) : g.status === 'final' ? 'Final' : over ? g.status[0].toUpperCase() + g.status.slice(1) : started ? 'Started' : time;
   const winner = g.status === 'final' && scored ? ((g.homeScore ?? 0) > (g.awayScore ?? 0) ? 'home' : (g.awayScore ?? 0) > (g.homeScore ?? 0) ? 'away' : null) : null;
 
   return (
     <li className="bento-inset p-3.5">
       <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
           {LEAGUE_META[g.sport].emoji} {g.sport}
           <span className={cn('font-semibold', live ? 'text-teal' : g.status === 'final' ? 'text-slate-300' : 'text-muted')}>
-            {live && <Radio size={11} className="mr-1 inline animate-pulse" />}
-            {status}
+            {live && <Radio size={11} className="mr-1 inline animate-pulse" aria-label="Live" />}
+            <span data-game-status>{status}</span>
           </span>
           {started && !over && !live && <span>· lines closed</span>}
         </span>

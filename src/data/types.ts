@@ -251,6 +251,11 @@ export interface Game {
   status: string;
   homeScore: number | null;
   awayScore: number | null;
+  /** While live: PropLine's period ("Q3", "P2", "OT") and time left in it ("6:02"); null otherwise. */
+  period?: string | null;
+  clock?: string | null;
+  /** Last score update. */
+  scoresAt?: string | null;
   /** Last time the odds feed listed the game (its lines are as of then). */
   linesAt: string | null;
   lines: GameLineQuote[];

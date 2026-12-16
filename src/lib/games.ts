@@ -66,6 +66,15 @@ export function summarize(g: Game): GameSummary {
 }
 
 export const isLive = (g: Game) => g.status === 'in_progress';
+
+/** "Q3 · 6:02", "End of Q1", "Halftime", or "Live" when the feed gives no period. */
+export function liveLabel(g: Pick<Game, 'period' | 'clock'>): string {
+  const period = g.period?.trim() || '';
+  const clock = g.clock?.trim() || '';
+  if (!period) return clock ? `Live · ${clock}` : 'Live';
+  if (/^(0+:)?0+(\.0+)?$/.test(clock) || /^(0+:)?00$/.test(clock)) return /^(Q|P)\d$|^OT\d*$/.test(period) ? `End of ${period}` : period;
+  return clock ? `${period} · ${clock}` : period;
+}
 export const isOver = (g: Game) => ['final', 'cancelled', 'postponed', 'expired', 'retired', 'walkover'].includes(g.status);
 /** Started by the clock, even if no score update has said so yet. */
 export const hasStarted = (g: Game, now = Date.now()) => isLive(g) || isOver(g) || Date.parse(g.startsAt) <= now;
