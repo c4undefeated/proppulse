@@ -1,4 +1,4 @@
-import { Layers, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
+import { ChevronLeft, Layers, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +14,7 @@ import { Kbd } from './search/CommandPalette';
 import { LogoMark, Wordmark } from './ui/Logo';
 
 export function TopBar() {
-  const { route, go } = useNav();
+  const { route, go, origin, backToOrigin } = useNav();
   const { legs } = useSlip();
   const current = NAV_ITEMS.find((n) => n.view === route.view) ?? NAV_ITEMS[0];
   const { openSearch, shortcut } = useSearch();
@@ -25,9 +25,21 @@ export function TopBar() {
     <header className="sticky top-0 z-30 -mx-4 mb-4 px-4 pt-[max(env(safe-area-inset-top),12px)] sm:-mx-6 sm:px-6">
       <div className="flex items-center justify-between gap-2 rounded-full border border-white/[0.08] bg-surface/80 py-1.5 pl-1.5 pr-1.5 shadow-bento backdrop-blur-xl sm:gap-3 sm:pl-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <button onClick={() => go({ view: 'home' })} className="shrink-0 rounded-full transition-transform hover:scale-105 active:scale-95 lg:hidden" aria-label="PropPulse dashboard">
-            <LogoMark size={36} />
-          </button>
+          {route.view === 'lab' && origin ? (
+            // In the Lab, the logo becomes Back: to the Board (or wherever it was opened from) with its filters.
+            <button
+              onClick={backToOrigin}
+              className="icon-btn h-9 w-9 shrink-0 lg:hidden"
+              aria-label={`Back to ${NAV_ITEMS.find((n) => n.view === origin.view)?.label ?? 'previous page'}`}
+              data-topbar-back
+            >
+              <ChevronLeft size={19} />
+            </button>
+          ) : (
+            <button onClick={() => go({ view: 'home' })} className="shrink-0 rounded-full transition-transform hover:scale-105 active:scale-95 lg:hidden" aria-label="PropPulse dashboard">
+              <LogoMark size={36} />
+            </button>
+          )}
           <Wordmark className="hidden pl-1 xl:inline" />
           <span className="hidden h-5 w-px bg-white/10 xl:block" />
           <h1 className="truncate font-display text-[15px] font-semibold text-text max-[419px]:sr-only sm:text-base">{current.label}</h1>

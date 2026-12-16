@@ -211,7 +211,7 @@ export function EdgeScanner() {
                   return (
                     <li key={`${r.prop.id}-${r.side}-${r.book}`} className="bento-inset p-3.5">
                       <div className="flex items-start gap-3">
-                        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => openPlayer(r.player.id, r.prop.market)}>
+                        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => openPlayer(r.player.id, r.prop.market, r.side)}>
                           <PlayerAvatar player={r.player} size="sm" />
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold">{r.player.name}</span>

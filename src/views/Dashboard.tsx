@@ -271,7 +271,7 @@ export function Dashboard() {
               {trending.map(({ player, move, streak, best }) => (
                 <li key={player.id}>
                   <button
-                    onClick={() => openPlayer(player.id, best?.prop.market)}
+                    onClick={() => openPlayer(player.id, best?.prop.market, best?.side)}
                     className="flex w-full items-center gap-3 rounded-3xl p-2 text-left transition-colors hover:bg-white/[0.05]"
                   >
                     <PlayerAvatar player={player} size="sm" />

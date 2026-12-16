@@ -48,7 +48,7 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
                 {legs.map(({ leg, player: p, prop, best }) => (
                   <button
                     key={`${leg.playerId}-${leg.market}`}
-                    onClick={() => openPlayer(p.id, leg.market)}
+                    onClick={() => openPlayer(p.id, leg.market, leg.side)}
                     className="flex w-full items-center gap-2.5 rounded-full bg-white/[0.04] py-1 pl-1 pr-3 text-left transition hover:bg-white/[0.08]"
                   >
                     <PlayerAvatar player={p} size="xs" />

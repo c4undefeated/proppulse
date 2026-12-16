@@ -253,7 +253,7 @@ export function SlipBuilder() {
                 return (
                   <li key={leg.id} className="bento-inset animate-float-in p-3">
                     <div className="flex items-start gap-3">
-                      <button onClick={() => openPlayer(player.id, leg.market)} className="shrink-0" aria-label={`Open ${player.name} in Player Lab`}>
+                      <button onClick={() => openPlayer(player.id, leg.market, leg.side)} className="shrink-0" aria-label={`Open ${player.name} in Player Lab`}>
                         <PlayerAvatar player={player} size="md" />
                       </button>
                       <div className="min-w-0 flex-1">
