@@ -387,3 +387,54 @@ CREATE TABLE IF NOT EXISTS admin_users (
   PRIMARY KEY (id),
   UNIQUE KEY ux_admin_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------------------------
+-- Named parlays (Slip → Your parlays, My Picks → Parlays). Each parlay belongs to one signed-in
+-- account: owner = 'whop:<Whop user id>' for a member, 'owner' for the site owner. A leg belongs
+-- to exactly one parlay (moving it changes parlay_id). The parlay row is the record: it is counted
+-- once in the stats however many legs it has. Legs settle from the cached box score
+-- (live_event_stats) or by hand; the parlay's status is recomputed from its legs in the same
+-- transaction. player_id has no foreign key on purpose: pruning a player must not delete history.
+-- ------------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS parlays (
+  id             INT UNSIGNED      NOT NULL AUTO_INCREMENT,
+  owner          VARCHAR(80)       NOT NULL,
+  name           VARCHAR(40)       NOT NULL,
+  status         ENUM('open','pending','won','lost','push','void') NOT NULL DEFAULT 'open',
+  legs_total     TINYINT UNSIGNED  NOT NULL DEFAULT 0,
+  legs_resolved  TINYINT UNSIGNED  NOT NULL DEFAULT 0,
+  demo           TINYINT(1)        NOT NULL DEFAULT 0,       -- has a leg priced from demo data: never in the stats
+  created_at     DATETIME          NOT NULL,                 -- UTC
+  updated_at     DATETIME          NOT NULL,                 -- UTC
+  settled_at     DATETIME          NULL,                     -- UTC, set once when it settles
+  PRIMARY KEY (id),
+  KEY ix_parlays_owner (owner, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS parlay_legs (
+  id             INT UNSIGNED      NOT NULL AUTO_INCREMENT,
+  parlay_id      INT UNSIGNED      NOT NULL,
+  player_id      VARCHAR(64)       NOT NULL,
+  player_name    VARCHAR(96)       NOT NULL,
+  sport          ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  team           VARCHAR(8)        NOT NULL DEFAULT '',
+  opponent       VARCHAR(64)       NOT NULL DEFAULT '',
+  market         VARCHAR(24)       NOT NULL,
+  side           ENUM('over','under') NOT NULL,
+  line           DECIMAL(7,1)      NOT NULL,
+  odds           SMALLINT          NULL,                     -- American odds when priced
+  book           VARCHAR(16)       NULL,
+  custom         TINYINT(1)        NOT NULL DEFAULT 0,       -- your own Player Lab threshold (≥ line), no push
+  event_id       VARCHAR(32)       NULL,                     -- PropLine event id
+  starts_at      DATETIME          NULL,                     -- UTC
+  demo           TINYINT(1)        NOT NULL DEFAULT 0,
+  result         ENUM('pending','won','lost','push','void') NOT NULL DEFAULT 'pending',
+  result_source  ENUM('auto','manual') NULL,                 -- auto = final box score; manual never overwritten
+  result_value   DECIMAL(7,1)      NULL,                     -- the player's stat when it settled
+  settled_at     DATETIME          NULL,                     -- UTC
+  created_at     DATETIME          NOT NULL,                 -- UTC
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_leg_prop (parlay_id, player_id, market),
+  KEY ix_leg_event (sport, event_id),
+  CONSTRAINT fk_leg_parlay FOREIGN KEY (parlay_id) REFERENCES parlays (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
