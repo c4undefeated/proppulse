@@ -358,14 +358,44 @@ final class Parlays
      */
     private function settleFromBoxScores(?LiveStats $live): void
     {
+        $this->settlePending($live);
+    }
+
+    /** Hours after the start before a verified game log may settle a leg the box score did not. */
+    public const LOG_FALLBACK_HOURS = 6;
+    /** Hours after the start before a still-pending leg is flagged "awaiting box score". */
+    public const MISSING_AFTER_HOURS = 24;
+    /** Live box-score reads per settlement pass (the quota guard in LiveStats applies as well). */
+    public const MAX_LIVE_READS = 24;
+
+    /**
+     * Settle this owner's pending legs whose game has started. Order of evidence:
+     *  1. PropLine's box score (live_event_stats; LiveStats reads it inside the game window, within
+     *     its quota reserve). A final box score decides every leg; in progress decides only legs
+     *     already past their line.
+     *  2. After LOG_FALLBACK_HOURS, a game log matched with the backtest's rules (date in the league's
+     *     time zone + both teams, no doubleheader): only a *verified* match settles, never an
+     *     adjacent-date / ambiguous one. No log is never read as "did not play": the leg waits.
+     *  3. Otherwise the leg stays pending; after MISSING_AFTER_HOURS it is flagged awaiting_box_score
+     *     (shown in the app, counted by the alerts). Nothing is ever voided for lack of data.
+     * Manual results are never overwritten. Demo legs are never settled.
+     * @return array{legs: int, settled: int, fromLogs: int, waiting: int, missing: int, liveReads: int, quotaBlocked: bool}
+     */
+    public function settlePending(?LiveStats $live, ?int $now = null): array
+    {
+        $now ??= time();
+        $out = ['legs' => 0, 'settled' => 0, 'fromLogs' => 0, 'waiting' => 0, 'missing' => 0, 'liveReads' => 0, 'quotaBlocked' => false];
         $q = $this->db->prepare(
             "SELECT l.* FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id
-              WHERE p.owner = ? AND p.status IN ('open','pending') AND l.result = 'pending' AND l.demo = 0 AND l.event_id IS NOT NULL"
+              WHERE p.owner = ? AND p.status IN ('open','pending') AND l.result = 'pending' AND l.result_source IS NULL
+                AND l.demo = 0 AND l.event_id IS NOT NULL"
         );
         $q->execute([$this->owner]);
-        $pending = $q->fetchAll(PDO::FETCH_ASSOC);
+        $pending = array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),
+            fn ($l) => $l['starts_at'] === null || strtotime($l['starts_at'] . ' UTC') <= $now + 600));
+        $out['legs'] = count($pending);
         if (!$pending) {
-            return;
+            return $out;
         }
         if ($live !== null) {
             // Ask the shared cache (it reads PropLine only inside the game window, within its quota reserve).
@@ -373,41 +403,159 @@ final class Parlays
             foreach ($pending as $l) {
                 $wanted[$l['sport'] . ':' . $l['event_id']] = ['sport' => $l['sport'], 'eventId' => $l['event_id']];
             }
+            $out['quotaBlocked'] = !$live->quotaOk();
             try {
-                $live->get(array_slice(array_values($wanted), 0, 16));
+                $wanted = array_slice(array_values($wanted), 0, self::MAX_LIVE_READS);
+                $live->get($wanted);
+                $out['liveReads'] = count($wanted);
             } catch (Throwable $e) {
                 error_log('[PropPulse] parlays live: ' . HttpClient::redact($e->getMessage()));
             }
         }
         $events = $this->cachedEvents($pending);
-        $byParlay = [];
-        foreach ($pending as $l) {
+        $logEvents = $this->gameLogEvents(array_filter($pending, function ($l) use ($events, $now) {
             $ev = $events[$l['sport'] . ':' . $l['event_id']] ?? null;
-            if ($ev === null) {
+            $old = $l['starts_at'] !== null && strtotime($l['starts_at'] . ' UTC') <= $now - self::LOG_FALLBACK_HOURS * 3600;
+            return $old && ($ev === null || !in_array(strtolower((string) $ev['status']), self::DONE, true));
+        }));
+        $byParlay = [];
+        $flag = [];
+        foreach ($pending as $l) {
+            $key = $l['sport'] . ':' . $l['event_id'];
+            $v = isset($events[$key]) ? self::legVerdict($l, $events[$key]) : ['result' => null, 'value' => null];
+            $basis = 'box_score';
+            if ($v['result'] === null && isset($logEvents[(int) $l['id']])) {
+                $v = self::legVerdict($l, $logEvents[(int) $l['id']]);
+                $basis = 'game_log';
+            }
+            if ($v['result'] !== null) {
+                $byParlay[(int) $l['parlay_id']][] = [$l['id'], $v, $basis];
                 continue;
             }
-            $v = self::legVerdict($l, $ev);
-            if ($v['result'] !== null) {
-                $byParlay[(int) $l['parlay_id']][] = [$l['id'], $v];
+            $out['waiting']++;
+            if ($l['starts_at'] !== null && strtotime($l['starts_at'] . ' UTC') <= $now - self::MISSING_AFTER_HOURS * 3600) {
+                $flag[] = (int) $l['id'];
+                $out['missing']++;
             }
         }
         foreach ($byParlay as $parlayId => $decided) {
-            $this->tx(function () use ($parlayId, $decided): array {
+            $this->tx(function () use ($parlayId, $decided, $now, &$out): array {
                 $p = $this->lockParlay($parlayId);
                 if (in_array($p['status'], self::SETTLED, true)) {
                     return [];
                 }
                 $u = $this->db->prepare(
-                    "UPDATE parlay_legs SET result = ?, result_source = 'auto', result_value = ?, settled_at = ?
+                    "UPDATE parlay_legs SET result = ?, result_source = 'auto', result_value = ?, settled_at = ?, settle_basis = ?, settle_note = NULL
                       WHERE id = ? AND parlay_id = ? AND result = 'pending' AND result_source IS NULL"
                 );
-                foreach ($decided as [$legId, $v]) {
-                    $u->execute([$v['result'], $v['value'], gmdate('Y-m-d H:i:s'), $legId, $parlayId]);
+                foreach ($decided as [$legId, $v, $basis]) {
+                    $u->execute([$v['result'], $v['value'], gmdate('Y-m-d H:i:s', $now), $basis, $legId, $parlayId]);
+                    if ($u->rowCount() === 1) {
+                        $out['settled']++;
+                        $out['fromLogs'] += $basis === 'game_log' ? 1 : 0;
+                    }
                 }
                 $this->recompute($parlayId);
                 return [];
             });
         }
+        if ($flag) {
+            $this->db->prepare("UPDATE parlay_legs SET settle_note = 'awaiting_box_score' WHERE result = 'pending' AND id IN ("
+                . implode(',', array_fill(0, count($flag), '?')) . ')')->execute($flag);
+        }
+        return $out;
+    }
+
+    /**
+     * Scheduled settlement for every owner with a started, pending leg (the cron job: settlement
+     * no longer waits for the customer to open the app).
+     * @return array{owners: int, legs: int, settled: int, fromLogs: int, waiting: int, missing: int, liveReads: int, quotaBlocked: bool}
+     */
+    public static function settleAll(PDO $db, ?LiveStats $live, ?int $now = null): array
+    {
+        $now ??= time();
+        $q = $db->prepare(
+            "SELECT DISTINCT p.owner FROM parlays p JOIN parlay_legs l ON l.parlay_id = p.id
+              WHERE p.status IN ('open','pending') AND l.result = 'pending' AND l.result_source IS NULL AND l.demo = 0
+                AND l.event_id IS NOT NULL AND l.starts_at <= ? LIMIT 2000"
+        );
+        $q->execute([gmdate('Y-m-d H:i:s', $now + 600)]);
+        $total = ['owners' => 0, 'legs' => 0, 'settled' => 0, 'fromLogs' => 0, 'waiting' => 0, 'missing' => 0, 'liveReads' => 0, 'quotaBlocked' => false];
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $owner) {
+            $r = (new self($db, (string) $owner))->settlePending($total['liveReads'] < 4 * self::MAX_LIVE_READS ? $live : null, $now);
+            $total['owners']++;
+            foreach (['legs', 'settled', 'fromLogs', 'waiting', 'missing', 'liveReads'] as $k) {
+                $total[$k] += $r[$k];
+            }
+            $total['quotaBlocked'] = $total['quotaBlocked'] || $r['quotaBlocked'];
+        }
+        return $total;
+    }
+
+    /**
+     * A final "box score" built from a verified game log, per leg id, for legs whose PropLine box
+     * score never arrived. Uses the backtest's matching rules; anything short of verified is skipped.
+     * @param array<int, array<string, mixed>> $legs
+     * @return array<int, array{status: string, players: array<string, array<string, float>>}>
+     */
+    private function gameLogEvents(array $legs): array
+    {
+        if (!$legs) {
+            return [];
+        }
+        require_once __DIR__ . '/backtest.php';
+        $bt = new Backtest();
+        $out = [];
+        $g = $this->db->prepare('SELECT sport, event_id, home_abbr, away_abbr, commence_time, status FROM games WHERE sport = ? AND event_id = ?');
+        $cols = implode(', ', PP_STAT_COLUMNS);
+        $logsQ = $this->db->prepare("SELECT game_date, team, opponent, $cols FROM player_game_logs WHERE player_id = ? AND game_date BETWEEN ? AND ? ORDER BY game_date");
+        $dayQ = $this->db->prepare('SELECT sport, event_id, home_abbr, away_abbr, commence_time FROM games
+            WHERE sport = ? AND commence_time BETWEEN ? AND ? AND (home_abbr IN (?, ?) OR away_abbr IN (?, ?))');
+        foreach ($legs as $l) {
+            $g->execute([$l['sport'], $l['event_id']]);
+            $game = $g->fetch(PDO::FETCH_ASSOC);
+            if (!$game || in_array(strtolower((string) $game['status']), ['postponed', 'cancelled'], true)) {
+                continue;
+            }
+            $day = Backtest::localDate((string) $l['sport'], (string) $game['commence_time']);
+            $t = strtotime($day . ' 12:00:00 UTC');
+            $logsQ->execute([$l['player_id'], gmdate('Y-m-d', $t - 86400), gmdate('Y-m-d', $t + 86400)]);
+            $logs = [];
+            foreach ($logsQ->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $stats = [];
+                foreach (PP_STAT_COLUMNS as $c) {
+                    if ($r[$c] !== null) {
+                        $stats[$c] = (float) $r[$c];
+                    }
+                }
+                $logs[] = ['date' => (string) $r['game_date'], 'team' => (string) $r['team'], 'opponent' => (string) $r['opponent'],
+                    'stats' => pp_add_combo_stats((string) $l['sport'], $stats)];
+            }
+            if (!$logs) {
+                continue;
+            }
+            // Same-day games of either team (doubleheaders), keyed as the backtest expects.
+            $h = (string) $game['home_abbr'];
+            $a = (string) $game['away_abbr'];
+            $dayQ->execute([$l['sport'], gmdate('Y-m-d H:i:s', $t - 36 * 3600), gmdate('Y-m-d H:i:s', $t + 36 * 3600), $h, $a, $h, $a]);
+            $teamDay = [];
+            foreach ($dayQ->fetchAll(PDO::FETCH_ASSOC) as $other) {
+                $d = Backtest::localDate((string) $other['sport'], (string) $other['commence_time']);
+                foreach ([(string) $other['home_abbr'], (string) $other['away_abbr']] as $team) {
+                    $team !== '' && $teamDay[$other['sport'] . '|' . strtoupper($team) . '|' . $d][(string) $other['event_id']] = true;
+                }
+            }
+            $m = $bt->matchOutcome(['sport' => $l['sport'], 'commence_time' => $game['commence_time'], 'home_abbr' => $h, 'away_abbr' => $a], $logs, $teamDay);
+            if ($m['status'] !== 'verified' || $m['index'] === null) {
+                continue;
+            }
+            // A log without this stat (column not recorded) is not evidence of 0: leave the leg.
+            if (!array_key_exists((string) $l['market'], $logs[$m['index']]['stats'])) {
+                continue;
+            }
+            $out[(int) $l['id']] = ['status' => 'final', 'players' => [$l['player_id'] => $logs[$m['index']]['stats']]];
+        }
+        return $out;
     }
 
     /**
@@ -804,6 +952,10 @@ final class Parlays
                     'demo' => (bool) (int) $l['demo'],
                     'result' => $l['result'],
                     'resultSource' => $l['result_source'],
+                    'settleBasis' => $l['settle_basis'] ?? null,
+                    'settleNote' => $l['settle_note'] ?? null,
+                    'late' => (bool) (int) ($l['late'] ?? 0),
+                    'predictionId' => isset($l['prediction_id']) ? (int) $l['prediction_id'] : null,
                     'value' => $value,
                     'settledAt' => $iso($l['settled_at']),
                     'game' => $ev === null ? null : [

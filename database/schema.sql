@@ -463,10 +463,15 @@ CREATE TABLE IF NOT EXISTS parlay_legs (
   result_source  ENUM('auto','manual') NULL,                 -- auto = final box score; manual never overwritten
   result_value   DECIMAL(7,1)      NULL,                     -- the player's stat when it settled
   settled_at     DATETIME          NULL,                     -- UTC
+  settle_basis   VARCHAR(16)       NULL,                     -- auto results: box_score (PropLine final) | game_log (verified game log)
+  settle_note    VARCHAR(32)       NULL,                     -- why a started leg is still pending: awaiting_box_score
+  late           TINYINT(1)        NOT NULL DEFAULT 0,       -- logged after the game started (historical): never in the record
+  prediction_id  BIGINT UNSIGNED   NULL,                     -- predictions.id frozen before the game (P1)
   created_at     DATETIME          NOT NULL,                 -- UTC
   PRIMARY KEY (id),
   UNIQUE KEY ux_leg_prop (parlay_id, player_id, market),
   KEY ix_leg_event (sport, event_id),
+  KEY ix_leg_pending (result, starts_at),
   CONSTRAINT fk_leg_parlay FOREIGN KEY (parlay_id) REFERENCES parlays (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

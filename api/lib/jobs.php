@@ -51,5 +51,15 @@ function pp_default_jobs(): array
             $r = pp_whop_reconcile_due($db);
             return "{$r['candidates']} due · {$r['updated']} updated · {$r['failed']} failed · {$r['skipped']} rate-limited";
         },
+        'settle-parlays' => function (PDO $db): string {
+            require_once __DIR__ . '/parlays.php';
+            require_once __DIR__ . '/live.php';
+            $r = Parlays::settleAll($db, new LiveStats($db, new HttpClient()));
+            pp_ops_set($db, 'settle:last', json_encode($r));
+            if ($r['quotaBlocked']) {
+                pp_ops_event($db, 'settle_quota', "PropLine quota reserve reached: {$r['waiting']} started leg(s) waiting");
+            }
+            return $r['legs'] === 0 ? 'nothing pending' : "{$r['legs']} started leg(s) · {$r['settled']} settled ({$r['fromLogs']} from game logs) · {$r['waiting']} waiting · {$r['missing']} awaiting box score" . ($r['quotaBlocked'] ? ' · PropLine quota reserve reached' : '');
+        },
     ];
 }

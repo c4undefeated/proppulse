@@ -250,7 +250,9 @@ function LegRow({ leg, parlay, moveTargets, onError, editable }: { leg: ParlayLe
       <p className="mt-1.5 truncate text-[11px] text-slate-500">
         {leg.game ? gameLine(leg.game) : `${LEAGUE_META[leg.sport]?.emoji ?? ''} ${leg.team}${leg.opponent ? ` vs ${leg.opponent}` : ''}${leg.startsAt ? ` · ${new Date(leg.startsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}`}
         {leg.resultSource === 'manual' && ' · set by you'}
-        {leg.resultSource === 'auto' && ' · from the box score'}
+        {leg.resultSource === 'auto' && (leg.settleBasis === 'game_log' ? ' · from the game log' : ' · from the box score')}
+        {leg.result === 'pending' && leg.settleNote === 'awaiting_box_score' && ' · awaiting the final box score'}
+        {leg.late && ' · logged after the start (not in your record)'}
       </p>
 
       {menu && (

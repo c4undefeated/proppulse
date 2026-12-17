@@ -329,6 +329,14 @@ export interface ParlayLeg {
   result: LegResult;
   /** auto = settled from the final box score; manual = set by you (never overwritten). */
   resultSource: 'auto' | 'manual' | null;
+  /** Auto results: box_score (PropLine's final) or game_log (a verified game log, when the box score never came). */
+  settleBasis?: 'box_score' | 'game_log' | null;
+  /** Why a started leg is still pending: awaiting_box_score (no final box score 24 h after the start). */
+  settleNote?: 'awaiting_box_score' | null;
+  /** Logged after the game started (historical): kept, but never counted in the record. */
+  late?: boolean;
+  /** The pre-game prediction frozen for this leg (server predictions table), if any. */
+  predictionId?: number | null;
   /** The player's stat: live while the game is on, final once settled. */
   value: number | null;
   settledAt: string | null;
