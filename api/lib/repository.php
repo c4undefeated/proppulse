@@ -386,6 +386,15 @@ final class MysqlRepository implements Repository
             }
         }
 
+        // Players whose team played a game with no box score at all (a sync gap): their L5 / L10
+        // may be missing a game, so the prop is flagged and kept out of rankings. A player who simply
+        // did not play (teammates' box score present) is not flagged.
+        try {
+            $incomplete = DataQuality::historyIncomplete($this->db, $sport);
+        } catch (Throwable $e) {
+            error_log('[PropPulse] history check: ' . $e->getMessage());
+            $incomplete = [];
+        }
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
@@ -412,6 +421,7 @@ final class MysqlRepository implements Repository
                 'warnings' => array_values(array_filter([
                     $g['teamMismatch'] ? 'team-mismatch' : null,
                     strtotime($g['startsAt'] . ' UTC') <= time() ? 'started' : null,
+                    isset($incomplete[$g['playerId']]) ? 'history-incomplete' : null,
                 ])),
             ];
         }

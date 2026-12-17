@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS players (
   propline_id       VARCHAR(32)   NULL,                         -- PropLine's stable player id, e.g. "nba:1641709"
   auto_tracked      TINYINT(1)    NOT NULL DEFAULT 0,           -- 1 = added automatically because PropLine priced him
   logs_synced_at    DATETIME      NULL,                         -- UTC, last PropLine game-log refresh
+  logs_error        VARCHAR(160)  NULL,                         -- why the last game-log read failed (HTTP 404, network …); NULL after a good one
   next_opponent     VARCHAR(4)    NULL,
   next_home         TINYINT(1)    NULL,
   next_game_at      DATETIME      NULL,                         -- UTC

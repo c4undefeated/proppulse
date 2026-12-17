@@ -336,12 +336,12 @@ foreach ($sports as $sport) {
             try {
                 $perRun = (int) PROPLINE_LOGS_PER_RUN * ($postGame ? 3 : 1);
                 $res = $gl->run($sport, $dryRun, $dryRun ? 3 : (pp_is_cli() ? $perRun : min(10, $perRun)), $postGame);
-                if ($res['players'] + $res['failed'] + $res['skipped'] === 0) {
+                if ($res['players'] + $res['failed'] + $res['skipped'] + $res['notFound'] === 0) {
                     $log->info('  game logs: up to date (each player refreshed every ' . PROPLINE_STATS_HOURS . ' h)');
                 } else {
                     $left = max(0, $res['due'] - $res['players'] - $res['failed'] - $res['skipped']);
                     $log->info("  game logs: {$res['games']} final games for {$res['players']} players"
-                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($res['skipped'] ? " · {$res['skipped']} skipped (name shared by several players)" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
+                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($res['notFound'] ? " · {$res['notFound']} not found on PropLine" : '') . ($res['skipped'] ? " · {$res['skipped']} skipped (name shared by several players)" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
                         . ($dryRun ? ' (dry run: nothing written)' : ''));
                     if ($dryRun && $gl->sample) {
                         $log->info('    sample ' . $gl->sample['player'] . ' · stat types: ' . implode(', ', $gl->sample['stat_types']));
@@ -350,7 +350,9 @@ foreach ($sports as $sport) {
                     $run = new SyncRun($db, $sport, 'propline-logs', $dryRun);
                     // Some players failing is an incomplete run, not a clean one.
                     $status = $res['failed'] ? ($res['players'] ? 'partial' : 'error') : 'ok';
-                    $run->finish($status, $http->requests - $before, $res['games'], $res['failed'] ? "{$res['failed']} player(s) failed" : null, $gl->quotaRemaining);
+                    // The message names the failure categories (HTTP status / network), so the audit
+                    // and the alerts can say why, not only how many.
+                    $run->finish($status, $http->requests - $before, $res['games'], PropLineGameLogs::failureSummary($res), $gl->quotaRemaining);
                     if ($status === 'error') {
                         $exit = 1;
                     }

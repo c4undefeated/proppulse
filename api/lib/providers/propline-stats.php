@@ -94,7 +94,7 @@ final class PropLineGameLogs
     public function run(string $sport, bool $dryRun, int $max, array $postGame = []): array
     {
         $key = PropLineProvider::SPORTS[$sport] ?? null;
-        $done = ['players' => 0, 'games' => 0, 'failed' => 0, 'due' => 0, 'skipped' => 0];
+        $done = ['players' => 0, 'games' => 0, 'failed' => 0, 'due' => 0, 'skipped' => 0, 'notFound' => 0, 'reasons' => []];
         if ($key === null) {
             return $done;
         }
@@ -125,7 +125,11 @@ final class PropLineGameLogs
               LIMIT " . max(1, $max)
         );
         $players->execute(array_merge($args, $justArgs)); // the ORDER BY repeats the post-game terms
-        $mark = $this->db->prepare('UPDATE players SET logs_synced_at = UTC_TIMESTAMP(), propline_id = COALESCE(propline_id, ?) WHERE id = ?');
+        $mark = $this->db->prepare('UPDATE players SET logs_synced_at = UTC_TIMESTAMP(), propline_id = COALESCE(propline_id, ?), logs_error = NULL WHERE id = ?');
+        // Why a player's logs could not be read, kept on the player so the data-quality audit can
+        // say which players have no box scores and why (no secrets: the reason is a short code).
+        $markError = $this->db->prepare('UPDATE players SET logs_synced_at = UTC_TIMESTAMP(), logs_error = ? WHERE id = ?');
+        $noteError = $this->db->prepare('UPDATE players SET logs_error = ? WHERE id = ?');
         foreach ($players->fetchAll() as $p) {
             if ($this->quotaRemaining !== null && $this->quotaRemaining <= (int) PROPLINE_DAILY_RESERVE) {
                 $this->log->warn("  game logs: stopped ({$this->quotaRemaining} requests left today)");
@@ -163,17 +167,59 @@ final class PropLineGameLogs
                 // the next refresh instead of failing every run.
                 $done['skipped']++;
                 $this->log->info("  game logs: {$p['full_name']} skipped: " . $e->getMessage());
-                $dryRun || $mark->execute([null, $p['id']]);
+                $dryRun || $markError->execute(['ambiguous name on PropLine', $p['id']]);
             } catch (Throwable $e) {
+                $reason = self::failureReason($e->getMessage());
+                if ($reason === 'HTTP 404') {
+                    // PropLine has no player by this name / id: a roster-matching gap, not a failed
+                    // sync. Not retried every run, recorded on the player for the audit.
+                    $done['notFound']++;
+                    $this->log->info("  game logs: {$p['full_name']} not found on PropLine");
+                    $dryRun || $markError->execute(['not found on PropLine (HTTP 404)', $p['id']]);
+                    continue;
+                }
                 $done['failed']++;
+                $done['reasons'][$reason] = ($done['reasons'][$reason] ?? 0) + 1;
                 $this->log->warn("  game logs: {$p['full_name']} failed: " . $e->getMessage());
-                // A player PropLine does not know (4xx) is not retried every run.
-                if (!$dryRun && preg_match('/^HTTP 4\d\d/', $e->getMessage())) {
-                    $mark->execute([null, $p['id']]);
+                if (!$dryRun) {
+                    // Another 4xx is not retried every run either; 5xx / network errors are.
+                    preg_match('/^HTTP 4\d\d/', $reason) ? $markError->execute([$reason, $p['id']]) : $noteError->execute([$reason, $p['id']]);
                 }
             }
         }
         return $done;
+    }
+
+    /** A short, secret-free failure category: "HTTP 503", "network", "response shape", "error". */
+    public static function failureReason(string $message): string
+    {
+        if (preg_match('/^HTTP (\d{3})\b/', $message, $m)) {
+            return 'HTTP ' . $m[1];
+        }
+        if (str_starts_with($message, 'HTTP error')) {
+            return 'network';
+        }
+        if (str_contains($message, 'response shape') || str_contains($message, 'unexpected response')) {
+            return 'response shape';
+        }
+        return 'error';
+    }
+
+    /** "3 player(s) failed: HTTP 503 ×2, network ×1" for sync_runs.message (null when none failed). */
+    public static function failureSummary(array $done): ?string
+    {
+        $parts = [];
+        if ($done['failed'] ?? 0) {
+            arsort($done['reasons']);
+            $parts[] = "{$done['failed']} player(s) failed: " . implode(', ', array_map(fn ($r, $n) => "$r ×$n", array_keys($done['reasons']), $done['reasons']));
+        }
+        if ($done['notFound'] ?? 0) {
+            $parts[] = "{$done['notFound']} not found on PropLine";
+        }
+        if ($done['skipped'] ?? 0) {
+            $parts[] = "{$done['skipped']} ambiguous name(s)";
+        }
+        return $parts ? implode(' · ', $parts) : null;
     }
 
     /**

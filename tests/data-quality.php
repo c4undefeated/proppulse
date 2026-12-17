@@ -62,12 +62,15 @@ if ($skip !== null) {
     $syncIds = [];
     try {
         $ins = $db->prepare("INSERT INTO players (id, sport, first_name, last_name, full_name, team, position, is_tracked) VALUES (?, ?, 'T', ?, ?, ?, 'C', 1)");
-        foreach (['ok' => 'BOS', 'stale' => 'BOS', 'moved' => 'TOR', 'nolog' => 'BOS', 'gap' => 'BOS'] as $id => $team) {
+        foreach (['ok' => 'BOS', 'stale' => 'BOS', 'moved' => 'TOR', 'nolog' => 'BOS', 'gap' => 'BOS', 'hole' => 'NYR'] as $id => $team) {
             $ins->execute([$pl($id), $S, $id, "{$tag} {$id}", $team]);
         }
         $g = $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES (?, ?, 'Boston Bruins', 'Montreal Canadiens', 'BOS', 'MTL', ?, ?)");
         $g->execute([$S, $ev('up'), $ts(5 * 3600), 'upcoming']);
         $g->execute([$S, $ev('fin'), $ts(-2 * 86400), 'final']);
+        // NYR played 2 days ago and nobody on NYR has a box score for it: a real sync gap.
+        $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES (?, ?, 'New York Rangers', 'Philadelphia Flyers', 'NYR', 'PHI', ?, 'final')")
+            ->execute([$S, $ev('nyr'), $ts(-2 * 86400)]);
         $c = $db->prepare('INSERT INTO prop_odds_current (player_id, market, book, event_id, commence_time, line, over_odds, under_odds, captured_at, source) VALUES (?,?,?,?,?,?,?,?,?,\'test\')');
         // Healthy prop with one pulled book and one invalid quote.
         $c->execute([$pl('ok'), 'sog', 'fanduel', $ev('up'), $ts(5 * 3600), 2.5, -120, 100, $ts(-300)]);
@@ -82,11 +85,13 @@ if ($skip !== null) {
         $c->execute([$pl('nolog'), 'sog', 'fanduel', $ev('ghost'), $ts(6 * 3600), 1.5, -110, -110, $ts(-300)]);
         // Team played 2 days ago; his last box score is 6 days old.
         $c->execute([$pl('gap'), 'sog', 'fanduel', $ev('up'), $ts(5 * 3600), 2.5, -110, -110, $ts(-300)]);
+        $c->execute([$pl('hole'), 'sog', 'fanduel', $ev('up'), $ts(5 * 3600), 2.5, -110, -110, $ts(-300)]);
         $lg = $db->prepare("INSERT INTO player_game_logs (player_id, sport, season, game_date, team, opponent, position, sog) VALUES (?, ?, 2026, ?, ?, 'MTL', 'C', 3)");
         $lg->execute([$pl('ok'), $S, gmdate('Y-m-d', $now - 2 * 86400), 'BOS']);
         $lg->execute([$pl('stale'), $S, gmdate('Y-m-d', $now - 2 * 86400), 'BOS']);
         $lg->execute([$pl('moved'), $S, gmdate('Y-m-d', $now - 2 * 86400), 'BOS']);
         $lg->execute([$pl('gap'), $S, gmdate('Y-m-d', $now - 6 * 86400), 'BOS']);
+        $lg->execute([$pl('hole'), $S, gmdate('Y-m-d', $now - 6 * 86400), 'NYR']);
         // Syncs: last odds run failed long ago; a logs run stuck; quota nearly gone today.
         $sr = $db->prepare('INSERT INTO sync_runs (started_at, finished_at, sport, provider, status, quota_remaining, message) VALUES (?,?,?,?,?,?,?)');
         $sr->execute([$ts(-5 * 3600), $ts(-5 * 3600 + 30), $S, 'propline', 'error', null, 'HTTP 503 from PropLine']);
@@ -119,7 +124,16 @@ if ($skip !== null) {
         $check('audit: latest game log under another team (trade)', $has('log_team_differs', "$tag moved"));
         $check('audit: priced player with no game logs', $has('no_game_logs', "$tag nolog"));
         $check('audit: event priced but missing from the schedule', $has('props_without_game', $ev('ghost')));
-        $check('audit: team finished a game after the player\'s last box score', $has('missing_recent_logs', "$tag gap"));
+        $check('audit: teammates have the box score but he has none → did not play (info, not a warning)', $has('did_not_play', "$tag gap") && !$has('missing_recent_logs', "$tag gap"));
+        $check('audit: team game with no box score for anyone → missing box score', $has('box_scores_missing', 'NYR on '));
+        $check('audit: player of that team → recent box scores missing', $has('missing_recent_logs', "$tag hole"));
+        $hi = DataQuality::historyIncomplete($db, $S);
+        $check('history-incomplete: sync gap flagged, did-not-play not flagged', isset($hi[$pl('hole')]) && !isset($hi[$pl('gap')]) && !isset($hi[$pl('ok')]));
+        $served = [];
+        foreach ((new MysqlRepository($db))->props($S) as $pr) {
+            $served[$pr['playerId']] = $pr['warnings'];
+        }
+        $check('props: history-incomplete warning served for the gap player only', in_array('history-incomplete', $served[$pl('hole')] ?? [], true) && !in_array('history-incomplete', $served[$pl('gap')] ?? [], true));
         $check('audit: failed last sync', $has('sync_error'));
         $check('audit: a sync that never finished', $has('sync_stuck'));
         $check('audit: odds sync overdue while games are upcoming', $has('sync_overdue'));
@@ -140,12 +154,12 @@ if ($skip !== null) {
         $check('props: team mismatch is flagged on the prop', ($props[$pl('moved')]['warnings'] ?? []) === ['team-mismatch'] && ($ok['warnings'] ?? null) === []);
         $check('props: a stale-only prop is still served, with its old capture time (the app labels it stale)', isset($props[$pl('stale')]) && strtotime($props[$pl('stale')]['updatedAt']) < $now - 3 * 3600);
     } finally {
-        foreach (['ok', 'stale', 'moved', 'nolog', 'gap'] as $id) {
+        foreach (['ok', 'stale', 'moved', 'nolog', 'gap', 'hole'] as $id) {
             $db->prepare('DELETE FROM prop_odds_current WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM player_game_logs WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM players WHERE id = ?')->execute([$pl($id)]);
         }
-        $db->prepare('DELETE FROM games WHERE sport = ? AND event_id IN (?, ?)')->execute([$S, $ev('up'), $ev('fin')]);
+        $db->prepare('DELETE FROM games WHERE sport = ? AND event_id IN (?, ?, ?)')->execute([$S, $ev('up'), $ev('fin'), $ev('nyr')]);
         foreach ($syncIds as $id) {
             $db->prepare('DELETE FROM sync_runs WHERE id = ?')->execute([$id]);
         }
