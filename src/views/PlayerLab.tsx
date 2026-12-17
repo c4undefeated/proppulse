@@ -50,7 +50,7 @@ function SampleTile({ label, s, active, onClick }: { label: string; s: HitSummar
       <span className={cn('mt-0.5 font-display text-xl font-bold num', empty ? 'text-slate-500' : s.rate >= 0.6 ? 'text-accent' : s.rate < 0.45 ? 'text-neg' : 'text-text')}>
         {empty ? '—' : `${Math.round(s.rate * 100)}%`}
       </span>
-      <span className="text-[11px] text-muted num">{empty ? 'No games' : `${s.hits}/${s.total} · avg ${fmtNum(s.avg)}`}</span>
+      <span className="text-[11px] text-muted num">{empty ? (s.pushes ? `${s.pushes} push` : 'No games') : `${s.hits}/${s.total}${s.pushes ? ` · ${s.pushes} push` : ''} · avg ${fmtNum(s.avg)}`}</span>
     </Tag>
   );
 }
@@ -167,7 +167,7 @@ export function PlayerLab() {
         <Bento
           className="xl:col-span-8"
           title={`${def.label}`}
-          subtitle={`${summary.total} game${summary.total === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}${prop ? '' : ' · no posted line — using a research threshold'}`}
+          subtitle={`${summary.total + summary.pushes} game${summary.total + summary.pushes === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}${prop ? '' : ' · no posted line — using a research threshold'}`}
           icon={<BarChart3 size={15} />}
           info="hitRate"
           action={
@@ -249,7 +249,7 @@ export function PlayerLab() {
                 label="Hit rate"
                 info="hitRate"
                 value={summary.total ? `${Math.round(summary.rate * 100)}%` : '—'}
-                sub={summary.total ? `${summary.hits}/${summary.total}` : undefined}
+                sub={summary.total ? `${summary.hits}/${summary.total}${summary.pushes ? ` · ${summary.pushes} push` : ''}` : summary.pushes ? `${summary.pushes} push` : undefined}
                 tone={!summary.total ? 'plain' : summary.rate >= 0.6 ? 'pos' : summary.rate <= 0.4 ? 'neg' : 'plain'}
               />
               <StatTile label="Average" info="average" value={summary.total ? fmtNum(summary.avg) : '—'} sub={summary.total ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.total ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
