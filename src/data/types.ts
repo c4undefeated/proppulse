@@ -317,6 +317,17 @@ export type LegResult = 'pending' | 'won' | 'lost' | 'push' | 'void';
 export type ParlayStatus = 'open' | LegResult;
 
 /** One leg of a saved parlay (api/parlays.php): a player's prop in one game. */
+/** A stored pre-game prediction, for the leg's own side. */
+export interface LegPrediction {
+  modelVersion: string;
+  capturedAt: string;
+  probability: number | null;
+  /** Market anchor used: pinnacle (no-vig) or best_price. */
+  anchor: string | null;
+  edgeScore: number | null;
+  edgeLabel: string | null;
+}
+
 export interface ParlayLeg {
   id: number;
   playerId: string;
@@ -345,6 +356,8 @@ export interface ParlayLeg {
   late?: boolean;
   /** The pre-game prediction frozen for this leg (server predictions table), if any. */
   predictionId?: number | null;
+  /** That prediction exactly as captured: never recalculated with a later model. */
+  prediction?: LegPrediction | null;
   /** The player's stat: live while the game is on, final once settled. */
   value: number | null;
   settledAt: string | null;

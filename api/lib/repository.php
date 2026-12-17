@@ -415,6 +415,7 @@ final class MysqlRepository implements Repository
                 'updatedAt' => self::isoUtc($g['updatedAt']),
                 'pulledBooks' => $g['pulledBooks'],
                 'startsAt' => self::isoUtc($g['startsAt']),
+                'eventId' => (string) $g['eventId'],
                 // started: the game is on (served up to PROPS_STALE_HOURS after the start for live
                 // tracking). Lines are closed: the app shows "In progress", keeps the prop out of
                 // rankings and the server refuses new legs on it.

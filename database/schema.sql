@@ -499,3 +499,59 @@ CREATE TABLE IF NOT EXISTS ops_events (
   PRIMARY KEY (id),
   KEY ix_ops_events_kind (kind, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------------------------
+-- predictions (P1): PropPulse's pre-game prediction for a prop, frozen when it was captured.
+-- Insert-only: no code path updates or deletes a row, a new line or a new model version adds a
+-- row, and a prediction is never recalculated with a later model. Captured by the cron for every
+-- upcoming prop (one row per event × player × market × line × model version: the first capture at
+-- that line is the one kept) and linked from parlay_legs.prediction_id when a leg is saved.
+--   prob_over / prob_under  the app's leg probability (src/lib/parlay.ts legProbability): L20 hit
+--                           rate blended with the market anchor, weighted total / (total + 20)
+--   anchor_*                the market anchor: Pinnacle no-vig at this line, else the best price's
+--                           implied probability (anchor_source says which)
+--   edge_*                  Edge Score per side (45 hit rate L10 + 30 matchup + 25 value) vs. its
+--                           best price; edge_side is the side the Board shows
+--   inputs                  JSON: the exact games (date, opponent, value) and ranks used
+-- ------------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS predictions (
+  id                BIGINT UNSIGNED   NOT NULL AUTO_INCREMENT,
+  sport             ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  event_id          VARCHAR(64)       NOT NULL,
+  player_id         VARCHAR(64)       NOT NULL,
+  market            VARCHAR(24)       NOT NULL,
+  line              DECIMAL(6,1)      NOT NULL,
+  model_version     VARCHAR(24)       NOT NULL,
+  commence_time     DATETIME          NOT NULL,                -- UTC, the game start when captured
+  captured_at       DATETIME          NOT NULL,                -- UTC
+  prob_over         DECIMAL(7,6)      NULL,
+  prob_under        DECIMAL(7,6)      NULL,
+  anchor_source     VARCHAR(12)       NULL,                    -- pinnacle | best_price
+  anchor_over       DECIMAL(7,6)      NULL,
+  anchor_under      DECIMAL(7,6)      NULL,
+  sharp_over_odds   SMALLINT          NULL,                    -- Pinnacle at this line, when quoted
+  sharp_under_odds  SMALLINT          NULL,
+  best_over_odds    SMALLINT          NULL,
+  best_over_book    VARCHAR(16)       NULL,
+  best_under_odds   SMALLINT          NULL,
+  best_under_book   VARCHAR(16)       NULL,
+  l10_over_hits     TINYINT UNSIGNED  NULL,
+  l10_under_hits    TINYINT UNSIGNED  NULL,
+  l10_total         TINYINT UNSIGNED  NULL,                    -- decided games (pushes excluded) for the over side
+  l20_over_hits     TINYINT UNSIGNED  NULL,
+  l20_under_hits    TINYINT UNSIGNED  NULL,
+  l20_total         TINYINT UNSIGNED  NULL,
+  edge_over         TINYINT UNSIGNED  NULL,
+  edge_under        TINYINT UNSIGNED  NULL,
+  edge_side         VARCHAR(5)        NULL,                    -- over | under (the Board's side)
+  edge_label        VARCHAR(8)        NULL,                    -- Strong | Lean | Neutral | Weak (edge_side)
+  opponent          VARCHAR(8)        NULL,
+  opp_rank          TINYINT UNSIGNED  NULL,
+  warnings          VARCHAR(64)       NOT NULL DEFAULT '',     -- CSV of the prop's data warnings when captured
+  inputs            MEDIUMTEXT        NOT NULL,                -- JSON, exact model inputs
+  inputs_sha256     CHAR(64)          NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY ux_prediction (sport, event_id, player_id, market, line, model_version),
+  KEY ix_pred_player (player_id, market, captured_at),
+  KEY ix_pred_commence (commence_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

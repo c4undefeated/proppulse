@@ -44,6 +44,29 @@ final class Parlays
     {
     }
 
+    /** @var array<int, array<string, mixed>> predictions.id → row, for present() */
+    private array $predictions = [];
+
+    /**
+     * The frozen predictions linked from these legs, by id (as captured: never recomputed).
+     * @param array<int, array<string, mixed>> $legs
+     */
+    private function predictionsFor(array $legs): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(fn ($l) => isset($l['prediction_id']) ? (int) $l['prediction_id'] : 0, $legs))));
+        if (!$ids) {
+            return [];
+        }
+        $q = $this->db->prepare('SELECT id, model_version, captured_at, line, prob_over, prob_under, anchor_source, edge_over, edge_under, edge_side, edge_label
+            FROM predictions WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $q->execute($ids);
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $out[(int) $r['id']] = $r;
+        }
+        return $out;
+    }
+
     private function now(): int
     {
         return $this->clock ? ($this->clock)() : time();
@@ -149,7 +172,9 @@ final class Parlays
                 $legs[(int) $row['parlay_id']][] = $row;
             }
         }
-        $events = $this->cachedEvents(array_merge([], ...array_values($legs)));
+        $all = array_merge([], ...array_values($legs));
+        $events = $this->cachedEvents($all);
+        $this->predictions = $this->predictionsFor($all);
         $out = [];
         foreach ($parlays as $p) {
             $out[] = $this->present($p, $legs[(int) $p['id']] ?? [], $events);
@@ -854,6 +879,17 @@ final class Parlays
 
     private function insertLeg(int $parlayId, array $l): int
     {
+        // P1: link the leg to the prediction frozen before it was saved (same game, player, market
+        // and line). Never computed here: a missing prediction stays null rather than being made up
+        // after the fact. Demo and custom-threshold legs have none.
+        if (empty($l['demo']) && empty($l['custom']) && !empty($l['event_id'])) {
+            require_once __DIR__ . '/predictions.php';
+            try {
+                $l['prediction_id'] = Predictions::forLeg($this->db, (string) $l['sport'], (string) $l['event_id'], (string) $l['player_id'], (string) $l['market'], (float) $l['line'], $this->now());
+            } catch (PDOException $e) {
+                error_log('[PropPulse] prediction link: ' . $e->getMessage());
+            }
+        }
         $cols = array_keys($l);
         $this->db->prepare(
             'INSERT INTO parlay_legs (parlay_id, ' . implode(', ', $cols) . ', created_at) VALUES (?, ' . implode(', ', array_fill(0, count($cols), '?')) . ', ?)'
@@ -988,6 +1024,15 @@ final class Parlays
                     'settleNote' => $l['settle_note'] ?? null,
                     'late' => (bool) (int) ($l['late'] ?? 0),
                     'predictionId' => isset($l['prediction_id']) ? (int) $l['prediction_id'] : null,
+                    'prediction' => ($pr = $this->predictions[(int) ($l['prediction_id'] ?? 0)] ?? null) === null ? null : [
+                        'modelVersion' => $pr['model_version'],
+                        'capturedAt' => $iso($pr['captured_at']),
+                        // The probability for this leg's side, exactly as frozen before the game.
+                        'probability' => ($v = $l['side'] === 'over' ? $pr['prob_over'] : $pr['prob_under']) !== null ? (float) $v : null,
+                        'anchor' => $pr['anchor_source'],
+                        'edgeScore' => ($e = $l['side'] === 'over' ? $pr['edge_over'] : $pr['edge_under']) !== null ? (int) $e : null,
+                        'edgeLabel' => $pr['edge_side'] === $l['side'] ? $pr['edge_label'] : null,
+                    ],
                     'value' => $value,
                     'settledAt' => $iso($l['settled_at']),
                     'game' => $ev === null ? null : [

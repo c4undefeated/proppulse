@@ -61,6 +61,14 @@ function pp_default_jobs(): array
             }
             return $r['legs'] === 0 ? 'nothing pending' : "{$r['legs']} started leg(s) · {$r['settled']} settled ({$r['fromLogs']} from game logs) · {$r['waiting']} waiting · {$r['missing']} awaiting box score" . ($r['quotaBlocked'] ? ' · PropLine quota reserve reached' : '');
         },
+        'capture-predictions' => function (PDO $db): string {
+            if (USE_MOCK_DATA) {
+                return '';   // demo data is never a prediction
+            }
+            require_once __DIR__ . '/predictions.php';
+            $r = (new Predictions($db))->capture(new MysqlRepository($db));
+            return "{$r['inserted']} new · {$r['kept']} unchanged (kept as first captured) · {$r['skipped']} not predictable (started, no price, beyond " . Predictions::HORIZON_HOURS . ' h)';
+        },
         'monitor' => function (PDO $db): string {
             require_once __DIR__ . '/monitor.php';
             pp_ops_set($db, 'cron:last', gmdate('Y-m-d\TH:i:s\Z'));
