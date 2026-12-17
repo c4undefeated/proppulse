@@ -214,6 +214,10 @@ final class Parlays
             throw new ApiError('A parlay holds at most ' . self::MAX_LEGS . ' legs');
         }
         $legs = array_map([self::class, 'leg'], array_values($raw));
+        foreach ($legs as &$leg) {
+            $leg = $this->verifiedPlayer($leg);
+        }
+        unset($leg);
         $seen = [];
         foreach ($legs as $l) {
             $k = $l['player_id'] . ':' . $l['market'];
@@ -266,7 +270,7 @@ final class Parlays
 
     private function addLeg(array $in): array
     {
-        $leg = self::leg($in['leg'] ?? null);
+        $leg = $this->verifiedPlayer(self::leg($in['leg'] ?? null));
         return $this->tx(function () use ($in, $leg): array {
             $p = $this->lockParlay($in['parlayId'] ?? null);
             $this->refuseSettled($p);
@@ -526,6 +530,23 @@ final class Parlays
         if ($name !== false) {
             throw new ApiError("DUPLICATE:{$leg['player_name']} is already in \"$name\"", 409);
         }
+    }
+
+    /**
+     * Resolve a submitted player against the canonical league-wide player table.
+     * Never trust a client-supplied name or team when persisting a leg.
+     */
+    private function verifiedPlayer(array $leg): array
+    {
+        $q = $this->db->prepare('SELECT full_name, team FROM players WHERE id = ? AND sport = ? LIMIT 1');
+        $q->execute([$leg['player_id'], $leg['sport']]);
+        $player = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$player) {
+            throw new ApiError('That player could not be verified for ' . $leg['sport'] . '. Refresh the player list and try again.', 422);
+        }
+        $leg['player_name'] = (string) $player['full_name'];
+        $leg['team'] = (string) $player['team'];
+        return $leg;
     }
 
     private function insertLeg(int $parlayId, array $l): int
