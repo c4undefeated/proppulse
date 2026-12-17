@@ -126,6 +126,30 @@ try {
     [, $r] = $req('POST', 'api/membership-refresh.php', $json, '{}');
     $check('http: Refresh after renewing → active', ($r['result'] ?? null) === 'updated' && ($r['active'] ?? null) === true);
 
+    // D5: a started game is served flagged "started" (lines closed) and never ranked.
+    $op = 'X-Sync-Token: ' . str_repeat('y', 64);
+    $pidS = 'hs' . bin2hex(random_bytes(3));
+    $pidF = 'hf' . bin2hex(random_bytes(3));
+    foreach ([$pidS, $pidF] as $pid) {
+        $db->prepare("INSERT INTO players (id, sport, first_name, last_name, full_name, team, position, is_tracked) VALUES (?, 'NBA', 'T', ?, ?, 'SAS', 'G', 1)")
+            ->execute([$pid, $pid, "T $pid"]);
+    }
+    $quote = $db->prepare("INSERT INTO prop_odds_current (player_id, market, book, event_id, commence_time, line, over_odds, under_odds, captured_at) VALUES (?, 'pts', ?, ?, ?, 20.5, -110, -110, ?)");
+    foreach (['pinnacle', 'fanduel'] as $book) {
+        $quote->execute([$pidS, $book, 'evS' . $pidS, gmdate('Y-m-d H:i:s', time() - 3600), gmdate('Y-m-d H:i:s', time() - 3700)]);
+        $quote->execute([$pidF, $book, 'evF' . $pidF, gmdate('Y-m-d H:i:s', time() + 7200), gmdate('Y-m-d H:i:s', time() - 60)]);
+    }
+    [$code, $pp] = $req('GET', 'api/get-props.php?sport=NBA', [$op]);
+    $byId = [];
+    foreach (($pp['props'] ?? $pp['data'] ?? []) as $pr) {
+        $byId[$pr['playerId']] = $pr;
+    }
+    $check('http: get-props flags a started game "started" with its start time', in_array('started', $byId[$pidS]['warnings'] ?? [], true) && !empty($byId[$pidS]['startsAt']));
+    $check('http: an upcoming game is not flagged started', isset($byId[$pidF]) && !in_array('started', $byId[$pidF]['warnings'], true));
+    [$code, $ld] = $req('GET', 'api/get-leaders.php?sport=NBA&limit=100', [$op]);
+    $ids = array_column($ld['leaders'] ?? [], 'playerId');
+    $check('http: leaders never rank a started game', $code === 200 && !in_array($pidS, $ids, true));
+
     // C2: migration token never accepted in the URL; the header works.
     [$code, $m] = $req('GET', 'api/migrate.php?token=' . $migrate);
     $check('http: migrate.php refuses ?token= in the URL', $code === 403);
@@ -135,6 +159,9 @@ try {
     $check('http: sync-props.php over HTTP is off', $code === 403);
 } finally {
     $db->prepare('DELETE FROM whop_memberships WHERE whop_user_id = ?')->execute([$uid]);
+    foreach ([$pidS ?? null, $pidF ?? null] as $pid) {
+        $pid && $db->prepare('DELETE FROM players WHERE id = ?')->execute([$pid]);
+    }
     foreach ($procs as $p) {
         proc_terminate($p);
     }

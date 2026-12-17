@@ -35,11 +35,25 @@ const gameLine = (g: NonNullable<ParlayLeg['game']>) => {
   return score;
 };
 
-/** Ask before adding the same open prop to a second parlay. */
-export async function withDuplicateCheck(attempt: (allow: boolean) => Promise<ParlayActionResult>): Promise<ParlayActionResult> {
-  const r = await attempt(false);
-  if (r.ok || r.code !== 'duplicate') return r;
-  return window.confirm(`${r.error}. Add it to this parlay as well?`) ? attempt(true) : { ok: false };
+/**
+ * Ask before adding the same open prop to a second parlay, and before logging a leg whose game
+ * has already started (the server refuses it unless it is logged as a historical pick, which is
+ * kept but never counted in the record).
+ */
+export async function withDuplicateCheck(attempt: (allow: boolean, historical: boolean) => Promise<ParlayActionResult>): Promise<ParlayActionResult> {
+  let allow = false;
+  let historical = false;
+  for (;;) {
+    const r = await attempt(allow, historical);
+    if (r.ok) return r;
+    if (r.code === 'duplicate' && !allow) {
+      if (!window.confirm(`${r.error}. Add it to this parlay as well?`)) return { ok: false };
+      allow = true;
+    } else if (r.code === 'late' && !historical) {
+      if (!window.confirm(`${r.error}\n\nLog it as a historical pick? It is saved but never counted in your record.`)) return { ok: false };
+      historical = true;
+    } else return r;
+  }
 }
 
 export function ParlayCard({ parlay, editable, defaultOpen = true }: { parlay: Parlay; editable?: boolean; defaultOpen?: boolean }) {
@@ -67,7 +81,7 @@ export function ParlayCard({ parlay, editable, defaultOpen = true }: { parlay: P
   };
 
   const onAdd = async (leg: NewParlayLeg) => {
-    const r = await withDuplicateCheck((allow) => addLeg(parlay.id, leg, allow));
+    const r = await withDuplicateCheck((allow, historical) => addLeg(parlay.id, leg, allow, historical));
     setError(r.ok ? null : (r.error ?? null));
     return r.ok;
   };

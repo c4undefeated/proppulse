@@ -130,11 +130,17 @@ export interface PropLine {
    * prop — or had an impossible price). They are not in `books` and never feed any number.
    */
   pulledBooks?: BookKey[];
-  /** Live data only. team-mismatch: the player's team is not in the game this prop is priced for. */
+  /** Live data only: the game's start (server schedule, ISO-8601). */
+  startsAt?: string;
+  /**
+   * Live data only. team-mismatch: the player's team is not in the game this prop is priced for.
+   * started: the game is on, lines are closed (no new picks). history-incomplete: the player's
+   * recent games are missing from the box scores, so hit rates / Edge are not reliable.
+   */
   warnings?: PropWarning[];
 }
 
-export type PropWarning = 'team-mismatch';
+export type PropWarning = 'team-mismatch' | 'started' | 'history-incomplete';
 
 export interface DefenseRanking {
   sport: Sport;
@@ -248,6 +254,8 @@ export interface PickRecord {
   autoSettled?: boolean;
   /** A Player Lab "≥ / <" threshold rather than a sportsbook line: decided at it, never a push. */
   custom?: boolean;
+  /** Saved after the game started (historical log): kept, but never counted in the record. */
+  late?: boolean;
 }
 
 // ------------------------------------------------------------------------------- games tab

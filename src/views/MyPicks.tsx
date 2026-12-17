@@ -49,6 +49,7 @@ interface Record_ {
 const tally = (list: PickRecord[]): Record_ => {
   const r: Record_ = { won: 0, lost: 0, push: 0, units: 0, risked: 0 };
   list.forEach((p) => {
+    if (p.late) return; // logged after the game started: never in the record
     if (p.status === 'won') r.won++;
     if (p.status === 'lost') r.lost++;
     if (p.status === 'push') r.push++;
@@ -134,6 +135,7 @@ function PickRow({ p }: { p: PickRecord }) {
             </span>{' '}
             {mk?.short ?? p.market} · {LEAGUE_META[p.sport]?.emoji} {p.team} vs {p.opponent}
             {p.demo && <span className="text-warn"> · demo</span>}
+            {p.late && <span className="text-slate-400" title="Saved after the game started: kept, but not counted in your record"> · logged late</span>}
           </p>
         </div>
         {!isOpen && (

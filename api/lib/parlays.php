@@ -38,9 +38,15 @@ final class Parlays
      *        Demo mode passes the mock dataset's players, the only ones its pages can show.
      * @param bool $demoData True when the server serves demo (mock) data: every leg saved is then a
      *        demo leg, whatever the client says, and is never settled or counted in the record.
+     * @param ?Closure(): int $clock The time new legs are checked against their game's start (tests).
      */
-    public function __construct(private PDO $db, private string $owner, private ?Closure $directory = null, private bool $demoData = false)
+    public function __construct(private PDO $db, private string $owner, private ?Closure $directory = null, private bool $demoData = false, private ?Closure $clock = null)
     {
+    }
+
+    private function now(): int
+    {
+        return $this->clock ? ($this->clock)() : time();
     }
 
     /** The owner key of the signed-in person, or null (operator token / nobody). */
@@ -154,7 +160,8 @@ final class Parlays
     /** Parlay record and leg hit rate. Demo parlays are left out; each parlay counts once. */
     public function stats(): array
     {
-        $q = $this->db->prepare("SELECT status, COUNT(*) n FROM parlays WHERE owner = ? AND demo = 0 AND legs_total > 0 GROUP BY status");
+        // Demo parlays and parlays with a late (logged after the start) leg are never in the record.
+        $q = $this->db->prepare("SELECT status, COUNT(*) n FROM parlays WHERE owner = ? AND demo = 0 AND late = 0 AND legs_total > 0 GROUP BY status");
         $q->execute([$this->owner]);
         $by = array_fill_keys(['open', 'pending', 'won', 'lost', 'push', 'void'], 0);
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -162,7 +169,7 @@ final class Parlays
         }
         $l = $this->db->prepare(
             "SELECT l.result, COUNT(*) n FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id
-              WHERE p.owner = ? AND p.demo = 0 GROUP BY l.result"
+              WHERE p.owner = ? AND p.demo = 0 AND p.late = 0 AND l.late = 0 GROUP BY l.result"
         );
         $l->execute([$this->owner]);
         $legs = array_fill_keys(self::RESULTS, 0);
@@ -171,6 +178,8 @@ final class Parlays
         }
         $d = $this->db->prepare('SELECT COUNT(*) FROM parlays WHERE owner = ? AND demo = 1');
         $d->execute([$this->owner]);
+        $lt = $this->db->prepare('SELECT COUNT(*) FROM parlays WHERE owner = ? AND demo = 0 AND late = 1');
+        $lt->execute([$this->owner]);
         $decided = $by['won'] + $by['lost'];
         $legDecided = $legs['won'] + $legs['lost'];
         return [
@@ -192,6 +201,7 @@ final class Parlays
                 'hitRate' => $legDecided ? round($legs['won'] / $legDecided, 4) : null,
             ],
             'demoExcluded' => (int) $d->fetchColumn(),
+            'lateExcluded' => (int) $lt->fetchColumn(),
         ];
     }
 
@@ -222,7 +232,7 @@ final class Parlays
         }
         $legs = array_map([self::class, 'leg'], array_values($raw));
         foreach ($legs as &$leg) {
-            $leg = $this->verifiedPlayer($leg);
+            $leg = $this->verifiedPlayer($leg, !empty($in['historical']));
         }
         unset($leg);
         $seen = [];
@@ -277,7 +287,7 @@ final class Parlays
 
     private function addLeg(array $in): array
     {
-        $leg = $this->verifiedPlayer(self::leg($in['leg'] ?? null));
+        $leg = $this->verifiedPlayer(self::leg($in['leg'] ?? null), !empty($in['historical']));
         return $this->tx(function () use ($in, $leg): array {
             $p = $this->lockParlay($in['parlayId'] ?? null);
             $this->refuseSettled($p);
@@ -597,7 +607,7 @@ final class Parlays
     /** Recompute a parlay's status and counters from its legs (inside the caller's transaction). */
     private function recompute(int $id): void
     {
-        $q = $this->db->prepare('SELECT result, starts_at, demo FROM parlay_legs WHERE parlay_id = ?');
+        $q = $this->db->prepare('SELECT result, starts_at, demo, late FROM parlay_legs WHERE parlay_id = ?');
         $q->execute([$id]);
         $rows = $q->fetchAll(PDO::FETCH_ASSOC);
         $results = array_column($rows, 'result');
@@ -607,13 +617,14 @@ final class Parlays
         $settled = in_array($status, self::SETTLED, true);
         $now = gmdate('Y-m-d H:i:s');
         $demo = (int) (bool) array_filter($rows, fn ($r) => (int) $r['demo'] === 1);
-        $common = [$status, count($rows), count(array_diff($results, ['pending'])), $demo, $now];
+        $late = (int) (bool) array_filter($rows, fn ($r) => (int) $r['late'] === 1);
+        $common = [$status, count($rows), count(array_diff($results, ['pending'])), $demo, $late, $now];
         if ($settled) {
             // settled_at is written once: a later correction keeps the first settlement time.
-            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, updated_at = ?, settled_at = COALESCE(settled_at, ?) WHERE id = ? AND owner = ?')
+            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, late = ?, updated_at = ?, settled_at = COALESCE(settled_at, ?) WHERE id = ? AND owner = ?')
                 ->execute([...$common, $now, $id, $this->owner]);
         } else {
-            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, updated_at = ?, settled_at = NULL WHERE id = ? AND owner = ?')
+            $this->db->prepare('UPDATE parlays SET status = ?, legs_total = ?, legs_resolved = ?, demo = ?, late = ?, updated_at = ?, settled_at = NULL WHERE id = ? AND owner = ?')
                 ->execute([...$common, $id, $this->owner]);
         }
     }
@@ -697,7 +708,27 @@ final class Parlays
      *   always the server's (see verifiedGame). A leg whose game cannot be verified is rejected:
      *   nothing the client says about the matchup or its time is ever stored.
      */
-    private function verifiedPlayer(array $leg): array
+    /**
+     * The leg with its player and game confirmed by the server. A live-data leg whose game has
+     * started (server start time, never the client's) is refused: lines are closed. With
+     * $historical (an explicit "log it anyway" from the app) it is kept as a late leg, shown but
+     * never counted in the record (its parlay is excluded from the stats).
+     */
+    private function verifiedPlayer(array $leg, bool $historical = false): array
+    {
+        $leg = $this->verifiedPlayerAndGame($leg);
+        $leg['late'] = 0;
+        if (!$leg['demo'] && $leg['starts_at'] !== null && strtotime($leg['starts_at'] . ' UTC') <= $this->now()) {
+            if (!$historical) {
+                throw new ApiError('LATE:' . $leg['player_name'] . "'s game started at " . gmdate('H:i', (int) strtotime($leg['starts_at'] . ' UTC'))
+                    . ' UTC, so lines are closed. You can still log it as a historical pick (not counted in your record).', 422);
+            }
+            $leg['late'] = 1;
+        }
+        return $leg;
+    }
+
+    private function verifiedPlayerAndGame(array $leg): array
     {
         $player = $this->directory !== null ? ($this->directory)($leg['player_id'], $leg['sport']) : $this->canonicalPlayer($leg['player_id'], $leg['sport']);
         if ($player === null) {
@@ -926,6 +957,7 @@ final class Parlays
             'legsTotal' => (int) $p['legs_total'],
             'legsResolved' => (int) $p['legs_resolved'],
             'demo' => (bool) (int) $p['demo'],
+            'late' => (bool) (int) ($p['late'] ?? 0),
             'createdAt' => $iso($p['created_at']),
             'settledAt' => $iso($p['settled_at']),
             'legs' => array_map(function (array $l) use ($events, $iso): array {

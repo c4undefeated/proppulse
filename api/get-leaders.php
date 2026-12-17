@@ -45,6 +45,10 @@ pp_run(function (): array {
         if ($player === null) {
             continue;
         }
+        // Started games (lines closed) and unreliable props never rank (api/lib/repository.php warnings).
+        if (array_intersect($prop['warnings'] ?? [], ['started', 'team-mismatch', 'history-incomplete'])) {
+            continue;
+        }
         $logs = $logsByPlayer[$player['id']] ?? [];
         $line = (float) $prop['line'];
         $pick = function (string $side) use ($logs, $prop, $line): array {

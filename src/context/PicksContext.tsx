@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PickRecord } from '../data/types';
+import { gameStarted } from '../lib/quality';
 
 /**
  * Single-pick storage (My Picks → Single picks).
@@ -77,7 +78,9 @@ export function PicksProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const save = useCallback((p: NewPick): PickRecord => {
-    const rec: PickRecord = { ...p, id: newId(), createdAt: new Date().toISOString(), status: p.status ?? 'saved', settledAt: null, note: p.note ?? '', stake: p.stake ?? null };
+    // A live-data pick saved once its game has started is a historical log: kept, never counted.
+    const late = p.late ?? (!p.demo && gameStarted(p.gameAt));
+    const rec: PickRecord = { ...p, ...(late ? { late: true } : {}), id: newId(), createdAt: new Date().toISOString(), status: p.status ?? 'saved', settledAt: null, note: p.note ?? '', stake: p.stake ?? null };
     setState((s) => ({ ...s, picks: [rec, ...s.picks] }));
     return rec;
   }, []);

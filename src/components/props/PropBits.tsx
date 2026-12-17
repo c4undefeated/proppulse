@@ -7,6 +7,7 @@ import { usePicks } from '../../context/PicksContext';
 import { legId, useSlip } from '../../context/SlipContext';
 import { fmtNum, fmtOdds, type HitSummary } from '../../lib/analytics';
 import { cn } from '../../lib/cn';
+import { gameStarted } from '../../lib/quality';
 import { sideLetter, signed } from '../../lib/format';
 import { BookDot } from '../ui/BookBadge';
 
@@ -141,6 +142,10 @@ export function SaveButton({
         e.stopPropagation();
         if (existing) {
           if (existing.status === 'saved') remove(existing.id);
+          return;
+        }
+        const startsAt = player.nextGame.startsAt || null;
+        if (!demo && gameStarted(startsAt) && !window.confirm(`${player.name}'s game has started, so lines are closed.\n\nLog this as a historical pick? It is saved but never counted in your record.`)) {
           return;
         }
         save({

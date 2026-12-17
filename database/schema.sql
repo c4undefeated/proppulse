@@ -435,6 +435,7 @@ CREATE TABLE IF NOT EXISTS parlays (
   legs_total     TINYINT UNSIGNED  NOT NULL DEFAULT 0,
   legs_resolved  TINYINT UNSIGNED  NOT NULL DEFAULT 0,
   demo           TINYINT(1)        NOT NULL DEFAULT 0,       -- has a leg priced from demo data: never in the stats
+  late           TINYINT(1)        NOT NULL DEFAULT 0,       -- has a leg logged after its game started: never in the stats
   created_at     DATETIME          NOT NULL,                 -- UTC
   updated_at     DATETIME          NOT NULL,                 -- UTC
   settled_at     DATETIME          NULL,                     -- UTC, set once when it settles

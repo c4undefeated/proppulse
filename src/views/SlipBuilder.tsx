@@ -125,7 +125,7 @@ export function SlipBuilder() {
       }
       out.push(n);
     }
-    const r = await withDuplicateCheck((allow) => createParlay(name, out, allow));
+    const r = await withDuplicateCheck((allow, historical) => createParlay(name, out, allow, historical));
     if (r.ok) {
       setNaming(false);
       setParlayName('');
