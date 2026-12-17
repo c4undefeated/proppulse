@@ -9,6 +9,16 @@ require_once __DIR__ . '/backtest.php';
 
 final class PredictionGrader
 {
+    /** Deterministic final-line grading; pushes are neither wins nor losses. */
+    public static function gradeResult(float $value, float $line): array
+    {
+        if (pp_is_push($value, $line)) {
+            return ['status' => 'push', 'over' => null, 'under' => null];
+        }
+        $over = $value > $line ? 1 : 0;
+        return ['status' => 'graded', 'over' => $over, 'under' => 1 - $over];
+    }
+
     /** Grade completed predictions. A game must be at least six hours past start before grading. */
     public static function run(PDO $db, ?int $now = null, int $limit = 500): array
     {
@@ -102,15 +112,13 @@ final class PredictionGrader
             }
             $value = (float) $log['stats'][$market];
             $line = (float) $r['line'];
-            if (pp_is_push($value, $line)) {
-                $update->execute(['push', $value, null, null, gmdate('Y-m-d H:i:s', $now), $r['id']]);
+            $verdict = self::gradeResult($value, $line);
+            $update->execute([$verdict['status'], $value, $verdict['over'], $verdict['under'], gmdate('Y-m-d H:i:s', $now), $r['id']]);
+            if ($verdict['status'] === 'push') {
                 $out['pushes'] += $update->rowCount();
-                continue;
+            } else {
+                $out['graded'] += $update->rowCount();
             }
-            $over = $value > $line ? 1 : 0;
-            $under = $over === 1 ? 0 : 1;
-            $update->execute(['graded', $value, $over, $under, gmdate('Y-m-d H:i:s', $now), $r['id']]);
-            $out['graded'] += $update->rowCount();
         }
         return $out;
     }
