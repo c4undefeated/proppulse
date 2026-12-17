@@ -2,7 +2,7 @@
   "name": "proppulse",
   "private": true,
   "version": "1.0.0",
-  "description": "PropPulse — sports prop research & analytics (Vite + React + TS + Tailwind, PHP/MySQL API for 20i shared hosting)",
+  "description": "PropPulse \u2014 sports prop research & analytics (Vite + React + TS + Tailwind, PHP/MySQL API for 20i shared hosting)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,8 @@
     "typecheck": "tsc -b --noEmit",
     "serve:php": "php -S 127.0.0.1:8080 -t dist",
     "icons": "node scripts/render-icons.mjs",
-    "seed": "php database/seed-mock.php --reset"
+    "seed": "php database/seed-mock.php --reset",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
@@ -30,6 +31,7 @@
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "vitest": "^3.2.7"
   }
 }

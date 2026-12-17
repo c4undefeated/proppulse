@@ -164,7 +164,10 @@ export interface SlipLeg {
   playerId: string;
   market: StatKey;
   side: Side;
-  /** Over hits at value >= line, under at value < line (the Player Lab threshold rule). */
+  /**
+   * A sportsbook line: over wins above it, under below it, and an exact landing on a whole-number
+   * line pushes. A custom leg (`custom`) is "≥ / <": over wins at or above it and nothing pushes.
+   */
   line: number;
   /** American odds. Null on a custom leg until you type the price your book shows. */
   odds: number | null;
@@ -224,6 +227,8 @@ export interface PickRecord {
   eventId?: string | null;
   /** True when the status was set from the final box score (the user can still change it). */
   autoSettled?: boolean;
+  /** A Player Lab "≥ / <" threshold rather than a sportsbook line: decided at it, never a push. */
+  custom?: boolean;
 }
 
 // ------------------------------------------------------------------------------- games tab

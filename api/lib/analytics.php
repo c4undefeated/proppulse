@@ -32,6 +32,7 @@ function pp_devig(float $over, float $under, string $side): float
     return $side === 'over' ? $po / ($po + $pu) : $pu / ($po + $pu);
 }
 
+/** An exact landing on a whole-number sportsbook line: neither a hit nor a miss (mirrors isPush in src/lib/analytics.ts). */
 function pp_is_push(float $value, float $threshold): bool
 {
     return floor($threshold) === $threshold && $value === $threshold;
@@ -56,7 +57,9 @@ function pp_median(array $vals): float
 
 /**
  * @param array<int, array> $logs most-recent first, each with ['stats' => [...]]
- * @return array{hits:int,total:int,pushes:int,rate:float,avg:float,median:float,streak:int}
+ * total = decided games (the hit-rate denominator); pushes = exact landings on a whole-number line;
+ * games = every recorded game (total + pushes), the sample avg and median use.
+ * @return array{hits:int,total:int,pushes:int,games:int,rate:float,avg:float,median:float,streak:int}
  */
 function pp_summarize(array $logs, string $market, float $threshold, string $side): array
 {
@@ -93,8 +96,9 @@ function pp_summarize(array $logs, string $market, float $threshold, string $sid
         'hits' => $hits,
         'total' => $n,
         'pushes' => $pushes,
+        'games' => count($vals),
         'rate' => $n ? $hits / $n : 0.0,
-        'avg' => $n ? array_sum($vals) / $n : 0.0,
+        'avg' => $vals ? array_sum($vals) / count($vals) : 0.0,
         'median' => pp_median($vals),
         'streak' => $streak,
     ];

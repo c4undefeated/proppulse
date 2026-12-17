@@ -35,12 +35,23 @@ export const devig = (over: number, under: number, side: Side): number => {
 };
 
 // ------------------------------------------------------------------------------- log math
-/** Exact landings on whole-number sportsbook lines are pushes, not wins or losses. */
-export const isPush = (value: number, threshold: number): boolean =>
-  Number.isInteger(threshold) && value === threshold;
+/**
+ * Two threshold rules:
+ * - A sportsbook line (default): an exact landing on a whole-number line is a push — neither a win
+ *   nor a loss — and is left out of hit-rate denominators. Over wins above the line, under below it.
+ * - `inclusive` (a Player Lab research threshold or a custom "≥ / <" leg): over wins at or above
+ *   the threshold, under below it, and nothing pushes.
+ * api/lib/analytics.php (pp_is_push / pp_is_hit) and api/lib/parlays.php mirror these rules.
+ */
+export const isPush = (value: number, threshold: number, inclusive = false): boolean =>
+  !inclusive && Number.isInteger(threshold) && value === threshold;
 
-export const isHit = (value: number, threshold: number, side: Side): boolean =>
-  !isPush(value, threshold) && (side === 'over' ? value > threshold : value < threshold);
+export const isHit = (value: number, threshold: number, side: Side, inclusive = false): boolean =>
+  inclusive
+    ? side === 'over'
+      ? value >= threshold
+      : value < threshold
+    : !isPush(value, threshold) && (side === 'over' ? value > threshold : value < threshold);
 
 export const median = (vals: number[]): number => {
   if (!vals.length) return 0;
@@ -53,9 +64,12 @@ export const mean = (vals: number[]): number => (vals.length ? vals.reduce((a, b
 
 export interface HitSummary {
   hits: number;
-  /** Decided games; pushes are excluded from the hit-rate denominator. */
+  /** Decided games (hits + misses): the hit-rate denominator. Pushes are not in it. */
   total: number;
+  /** Exact landings on a whole-number line. */
   pushes: number;
+  /** Every game with the stat recorded (total + pushes): the sample the average and median use. */
+  games: number;
   rate: number;
   avg: number;
   median: number;
@@ -63,20 +77,22 @@ export interface HitSummary {
 }
 
 /** `logs` must be sorted most-recent first. */
-export const summarize = (logs: GameLog[], market: StatKey, threshold: number, side: Side): HitSummary => {
+export const summarize = (logs: GameLog[], market: StatKey, threshold: number, side: Side, inclusive = false): HitSummary => {
   const vals = logs.map((l) => l.stats[market]).filter((v): v is number => typeof v === 'number');
-  const pushes = vals.filter((v) => isPush(v, threshold)).length;
-  const decided = vals.filter((v) => !isPush(v, threshold));
-  const hits = decided.filter((v) => isHit(v, threshold, side)).length;
+  const pushes = vals.filter((v) => isPush(v, threshold, inclusive)).length;
+  const decided = vals.filter((v) => !isPush(v, threshold, inclusive));
+  const hits = decided.filter((v) => isHit(v, threshold, side, inclusive)).length;
+  // A push neither extends nor breaks the run of hits.
   let streak = 0;
   for (const v of decided) {
-    if (isHit(v, threshold, side)) streak++;
+    if (isHit(v, threshold, side, inclusive)) streak++;
     else break;
   }
   return {
     hits,
     total: decided.length,
     pushes,
+    games: vals.length,
     rate: decided.length ? hits / decided.length : 0,
     avg: mean(vals),
     median: median(vals),
@@ -347,12 +363,16 @@ export const correlationStats = (
   idx: DataIndex,
   pair: CorrelationPair,
   lines?: Partial<Record<string, number>>,
+  /** Per leg ("playerId:market"): true for a custom "≥ / <" threshold (no pushes). */
+  inclusive?: Partial<Record<string, boolean>>,
 ): CorrelationStats => {
   const [a, b] = pair.legs;
   const la = lines?.[`${a.playerId}:${a.market}`] ?? legLine(idx, a.playerId, a.market);
   const lb = lines?.[`${b.playerId}:${b.market}`] ?? legLine(idx, b.playerId, b.market);
   // Without a posted line for either leg there is nothing to measure: report zero shared games
   // (callers hide pairs with too few samples) instead of testing against an invented line.
+  const incA = !!inclusive?.[`${a.playerId}:${a.market}`];
+  const incB = !!inclusive?.[`${b.playerId}:${b.market}`];
   if (la === null || lb === null) return { pair, shared: 0, pushesA: 0, pushesB: 0, paired: 0, coHits: 0, coHitRate: 0, rateA: 0, rateB: 0, lift: 1 };
   const logsA = new Map((idx.logsByPlayer.get(a.playerId) ?? []).map((l) => [l.date, l]));
   const logsB = idx.logsByPlayer.get(b.playerId) ?? [];
@@ -375,21 +395,24 @@ export const correlationStats = (
     const vb = lB.stats[b.market];
     if (va === undefined || vb === undefined) return;
     shared++;
-    const pushA = isPush(va, la);
-    const pushB = isPush(vb, lb);
+    const pushA = isPush(va, la, incA);
+    const pushB = isPush(vb, lb, incB);
+    const hitA = !pushA && isHit(va, la, a.side, incA);
+    const hitB = !pushB && isHit(vb, lb, b.side, incB);
     if (pushA) pushesA++;
     else {
       decidedA++;
-      if (isHit(va, la, a.side)) hitsA++;
+      if (hitA) hitsA++;
     }
     if (pushB) pushesB++;
     else {
       decidedB++;
-      if (isHit(vb, lb, b.side)) hitsB++;
+      if (hitB) hitsB++;
     }
+    // A game where either leg pushed says nothing about both legs hitting together.
     if (!pushA && !pushB) {
       paired++;
-      if (isHit(va, la, a.side) && isHit(vb, lb, b.side)) coHits++;
+      if (hitA && hitB) coHits++;
     }
   });
   const rateA = decidedA ? hitsA / decidedA : 0;
@@ -401,8 +424,8 @@ export const correlationStats = (
 /** Co-hit stats for two arbitrary legs (used by the slip builder). */
 export const legPairStats = (
   idx: DataIndex,
-  a: { playerId: string; market: StatKey; side: Side; line: number },
-  b: { playerId: string; market: StatKey; side: Side; line: number },
+  a: { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean },
+  b: { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean },
 ): CorrelationStats | null => {
   const pair: CorrelationPair = {
     id: 'adhoc',
@@ -413,6 +436,12 @@ export const legPairStats = (
       { playerId: b.playerId, market: b.market, side: b.side },
     ],
   };
-  const s = correlationStats(idx, pair, { [`${a.playerId}:${a.market}`]: a.line, [`${b.playerId}:${b.market}`]: b.line });
-  return s.shared >= 5 ? s : null;
+  const s = correlationStats(
+    idx,
+    pair,
+    { [`${a.playerId}:${a.market}`]: a.line, [`${b.playerId}:${b.market}`]: b.line },
+    { [`${a.playerId}:${a.market}`]: !!a.custom, [`${b.playerId}:${b.market}`]: !!b.custom },
+  );
+  // The co-hit rate is measured on `paired` games (neither leg pushed): gate on that sample.
+  return s.paired >= 5 ? s : null;
 };

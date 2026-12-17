@@ -16,9 +16,11 @@ interface ThresholdControlProps {
   max: number;
   step: number;
   marketShort: string;
+  /** A research threshold ("≥ / <", no pushes); false at the posted line ("O / U", whole numbers push). */
+  inclusive?: boolean;
 }
 
-export function ThresholdControl({ threshold, onThreshold, side, onSide, line, hasLine = true, min, max, step, marketShort }: ThresholdControlProps) {
+export function ThresholdControl({ threshold, onThreshold, side, onSide, line, hasLine = true, min, max, step, marketShort, inclusive = true }: ThresholdControlProps) {
   // − / + and the slider snap onto the `step` grid anchored at `min`; a typed value is kept as typed.
   // No upper cap: the Lab raises `max` to fit the threshold, so + can keep going.
   const set = (v: number) => onThreshold(Math.max(min, +(min + Math.round((v - min) / step) * step).toFixed(2)));
@@ -65,7 +67,7 @@ export function ThresholdControl({ threshold, onThreshold, side, onSide, line, h
 
       <div className="flex shrink-0 items-center gap-2">
         <label className="flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] py-1 pl-3 pr-1">
-          <span className="text-xs font-semibold text-muted">{side === 'over' ? '≥' : '<'}</span>
+          <span className="text-xs font-semibold text-muted">{inclusive ? (side === 'over' ? '≥' : '<') : side === 'over' ? 'O' : 'U'}</span>
           <ThresholdInput value={threshold} min={min} onChange={onThreshold} />
         </label>
         {hasLine && (

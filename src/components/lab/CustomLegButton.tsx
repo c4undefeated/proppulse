@@ -30,7 +30,7 @@ export function CustomLegButton({ player, market, threshold, side, prop, logs }:
     return <p className="text-xs text-muted">This is the sportsbook line: add it with a price from the odds below.</p>;
   }
   // Same sample and formula the slip uses for a custom leg without odds.
-  const l20 = summarize(logs.slice(0, 20), market, threshold, side);
+  const l20 = summarize(logs.slice(0, 20), market, threshold, side, true);
   const est = l20.total ? (l20.hits + 1) / (l20.total + 2) : null;
   const label = `${sign} ${fmtNum(threshold)} ${def.short}`;
 

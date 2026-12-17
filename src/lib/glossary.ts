@@ -10,7 +10,7 @@ export const GLOSSARY = {
   },
   hitRate: {
     title: 'Hit rate',
-    body: 'Share of recent games in which the player cleared the line in the chosen direction (≥ line for overs, < line for unders). Games where the stat wasn’t recorded are left out, not counted as zero.',
+    body: 'Share of recent decided games in which the player beat the sportsbook line in the chosen direction (above it for overs, below it for unders). A game that lands exactly on a whole-number line is a push, as books settle it: shown separately and left out of the hit rate, but still counted in the average, median and games played. A Player Lab threshold you set yourself (≥ / <) has no pushes. Games where the stat wasn’t recorded are left out, not counted as zero.',
   },
   timeframes: {
     title: 'L5 / L10 / L20 / H2H',

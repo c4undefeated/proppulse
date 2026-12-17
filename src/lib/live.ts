@@ -1,5 +1,5 @@
 import type { Side, Sport, StatKey } from '../data/types';
-import { isHit } from './analytics';
+import { isHit, isPush } from './analytics';
 
 /** One game's box score as api/live-stats.php serves it (PropLine /events/{id}/stats, cached). */
 export interface LiveEvent {
@@ -19,7 +19,7 @@ export interface LiveEvent {
 /** A box score that will not change any more. */
 export const isDone = (status: string) => ['final', 'cancelled', 'postponed', 'retired', 'walkover', 'expired'].includes(status);
 
-export type Verdict = 'won' | 'lost' | 'live' | 'pending' | 'void';
+export type Verdict = 'won' | 'lost' | 'push' | 'live' | 'pending' | 'void';
 
 export interface LegLive {
   verdict: Verdict;
@@ -29,23 +29,27 @@ export interface LegLive {
 }
 
 /**
- * Where a leg stands. Over: won as soon as the value reaches the line, lost only at the final.
- * Under: lost as soon as the value reaches the line, won only at the final. A player with no box
- * score at the final (did not play) or a called-off game is void, as books settle it.
+ * Where a leg stands. Over: won as soon as the value passes the line, lost only at the final.
+ * Under: lost as soon as the value passes the line, won only at the final. At the final, an exact
+ * landing on a whole-number sportsbook line is a push. A custom "≥ / <" leg is decided at the
+ * threshold (over wins at it) and never pushes. A player with no box score at the final (did not
+ * play) or a called-off game is void, as books settle it. Mirrors Parlays::legVerdict in PHP.
  */
-export function legVerdict(leg: { playerId: string; market: StatKey; side: Side; line: number }, ev: LiveEvent): LegLive {
+export function legVerdict(leg: { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean }, ev: LiveEvent): LegLive {
   const stats = ev.players[leg.playerId];
   // He is in the box score but has no row for this stat: he recorded none of it.
   const value = stats ? (stats[leg.market] ?? 0) : null;
+  const custom = !!leg.custom;
   if (ev.status === 'cancelled' || ev.status === 'postponed') return { verdict: 'void', value, event: ev };
   if (isDone(ev.status)) {
     if (value === null) return { verdict: 'void', value, event: ev };
-    return { verdict: isHit(value, leg.line, leg.side) ? 'won' : 'lost', value, event: ev };
+    if (isPush(value, leg.line, custom)) return { verdict: 'push', value, event: ev };
+    return { verdict: isHit(value, leg.line, leg.side, custom) ? 'won' : 'lost', value, event: ev };
   }
   if (ev.status === 'in_progress') {
     const v = value ?? 0;
-    if (leg.side === 'over' && v >= leg.line) return { verdict: 'won', value: v, event: ev };
-    if (leg.side === 'under' && v >= leg.line) return { verdict: 'lost', value: v, event: ev };
+    const past = custom ? v >= leg.line : v > leg.line;
+    if (past) return { verdict: leg.side === 'over' ? 'won' : 'lost', value: v, event: ev };
     return { verdict: 'live', value, event: ev };
   }
   return { verdict: 'pending', value: null, event: ev };

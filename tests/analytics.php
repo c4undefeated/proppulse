@@ -18,6 +18,7 @@ $over = pp_summarize($logs([20, 21, 19, 20, 22]), 'reb', 20, 'over');
 $check('whole-number over: pushes excluded from denominator', $over['total'] === 3 && $over['pushes'] === 2);
 $check('whole-number over: only values above line count as hits', $over['hits'] === 2 && abs($over['rate'] - (2 / 3)) < 0.000001);
 $check('whole-number over: averages still include pushes', abs($over['avg'] - 20.4) < 0.000001);
+$check('whole-number over: sample count (games) includes pushes', $over['games'] === 5 && $over['median'] === 20.0);
 
 $under = pp_summarize($logs([20, 19, 21, 20, 18]), 'reb', 20, 'under');
 $check('whole-number under: exact line is a push', $under['total'] === 3 && $under['pushes'] === 2);
@@ -28,6 +29,7 @@ $check('half-point line: no pushes are possible', $half['pushes'] === 0 && $half
 
 $allPush = pp_summarize($logs([20, 20]), 'reb', 20, 'over');
 $check('all pushes: rate safely returns zero with no decided games', $allPush['total'] === 0 && $allPush['pushes'] === 2 && $allPush['rate'] === 0.0);
+$check('all pushes: average and games still reported', $allPush['avg'] === 20.0 && $allPush['games'] === 2 && $allPush['streak'] === 0);
 
 $streak = pp_summarize($logs([20, 22, 21, 18]), 'reb', 20, 'over');
 $check('pushes do not break a decided-outcome hit streak', $streak['streak'] === 2);

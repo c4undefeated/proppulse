@@ -3,7 +3,7 @@ import { americanToProb, devig, legPairStats, sharpBook, summarize, type Correla
 import { gameKey } from './format';
 
 /** The leg fields the hit-chance model reads. */
-export type ModelLeg = Pick<SlipLeg, 'playerId' | 'market' | 'side' | 'line' | 'odds'>;
+export type ModelLeg = Pick<SlipLeg, 'playerId' | 'market' | 'side' | 'line' | 'odds' | 'custom'>;
 
 /**
  * One leg's model probability: its L20 hit rate blended with the market (Pinnacle no-vig at the same
@@ -13,7 +13,8 @@ export function legModel<L extends ModelLeg>(index: DataIndex, leg: L) {
   const player = index.players.get(leg.playerId);
   const prop = index.props.get(`${leg.playerId}:${leg.market}`);
   const logs = index.logsByPlayer.get(leg.playerId) ?? [];
-  const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side);
+  // A posted line pushes on an exact whole-number landing; a custom "≥ / <" leg never does.
+  const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side, !!leg.custom);
   const sharp = prop ? sharpBook(prop) : undefined;
   const sharpFair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : null;
   const implied = leg.odds !== null ? americanToProb(leg.odds) : null;
@@ -41,7 +42,7 @@ export function pairLifts<L extends ModelLeg>(index: DataIndex, legs: L[]) {
         if (pa && pb && gameKey(pa) === gameKey(pb)) thin.push({ a: legs[i], b: legs[j] });
         continue;
       }
-      const shrunk = 1 + ((s.lift || 1) - 1) * (s.shared / (s.shared + 10));
+      const shrunk = 1 + ((s.lift || 1) - 1) * (s.paired / (s.paired + 10));
       pairs.push({ a: legs[i], b: legs[j], stats: s, lift: Math.min(2.5, Math.max(0.4, shrunk)) });
     }
   }

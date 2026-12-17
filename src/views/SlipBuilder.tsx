@@ -94,12 +94,12 @@ export function SlipBuilder() {
   const { legLive } = useLive();
   // "3 hit · 4 live · 1 missed" once any leg's game has started.
   const liveSummary = (() => {
-    const c = { won: 0, lost: 0, live: 0, void: 0 };
+    const c = { won: 0, lost: 0, push: 0, live: 0, void: 0 };
     legs.forEach((l) => {
       const v = legLive(l)?.verdict;
       if (v && v !== 'pending') c[v]++;
     });
-    const parts = [c.won && `${c.won} hit`, c.live && `${c.live} live`, c.lost && `${c.lost} missed`, c.void && `${c.void} void`].filter(Boolean);
+    const parts = [c.won && `${c.won} hit`, c.live && `${c.live} live`, c.lost && `${c.lost} missed`, c.push && `${c.push} push`, c.void && `${c.void} void`].filter(Boolean);
     return parts.length ? parts.join(' · ') : null;
   })();
   const { save, findOpen } = usePicks();
@@ -169,7 +169,7 @@ export function SlipBuilder() {
     const slipPlayers = new Set(legs.map((l) => l.playerId));
     return dataset.correlations
       .map((c) => correlationStats(index, c))
-      .filter((s) => s.shared >= 5 && !s.pair.legs.every((l) => ids.has(legId(l.playerId, l.market, l.side))))
+      .filter((s) => s.paired >= 5 && !s.pair.legs.every((l) => ids.has(legId(l.playerId, l.market, l.side))))
       .filter((s) => s.pair.legs.every((l) => (index.props.get(`${l.playerId}:${l.market}`)?.books.length ?? 0) > 0))
       .sort((a, b) => {
         const rel = (s: CorrelationStats) => (s.pair.legs.some((l) => slipPlayers.has(l.playerId)) ? 1 : 0);
@@ -225,6 +225,7 @@ export function SlipBuilder() {
         gameAt: leg.startsAt ?? (player.nextGame.startsAt || null),
         eventId: leg.eventId ?? player.nextGame.eventId ?? null,
         demo,
+        custom: !!leg.custom,
         status: 'pending',
       });
       n++;
@@ -439,7 +440,7 @@ export function SlipBuilder() {
                     </span>
                     <span className="ml-auto flex items-center gap-1.5">
                       <span className="rounded-full border border-teal/30 bg-teal/10 px-2.5 py-1 font-bold text-teal num">
-                        {fmtPct(stats.coHitRate)} co-hit ({stats.coHits}/{stats.shared})
+                        {fmtPct(stats.coHitRate)} co-hit ({stats.coHits}/{stats.paired}{stats.shared > stats.paired ? `, ${stats.shared - stats.paired} push` : ''})
                       </span>
                       <span className={cn('rounded-full px-2.5 py-1 font-bold num', lift >= 1 ? 'bg-accent/15 text-accent' : 'bg-neg/15 text-neg')} title="Applied (shrunk) lift">
                         {lift.toFixed(2)}×
@@ -531,7 +532,7 @@ export function SlipBuilder() {
             <div className="space-y-2 rounded-2xl bg-white/[0.04] px-3.5 py-3 text-[11px] leading-relaxed text-muted">
               <p>
                 <strong className="text-slate-300">How this is estimated:</strong> each leg's L20 hit rate is blended with Pinnacle's no-vig price (or the leg's own implied price when
-                Pinnacle isn't quoting), then multiplied with the measured, shrunk co-hit lift of linked pairs. Pairs with under 5 shared games get no adjustment.
+                Pinnacle isn't quoting), then multiplied with the measured, shrunk co-hit lift of linked pairs. Pairs with under 5 shared decided games (a game where either leg pushed doesn’t count) get no adjustment.
               </p>
               {legs.some((l) => l.custom) && (
                 <p>
@@ -566,7 +567,7 @@ export function SlipBuilder() {
                         {a.p.lastName} {sideLetter(a.l.side)} {fmtNum(a.prop.line)} {MARKETS[a.l.market].short} + {b.p.lastName} {sideLetter(b.l.side)} {fmtNum(b.prop.line)} {MARKETS[b.l.market].short}
                       </p>
                       <p className="text-[11px] text-slate-500 num">
-                        {s.coHits}/{s.shared} games together
+                        {s.coHits}/{s.paired} games together{s.shared > s.paired ? ` (+${s.shared - s.paired} push)` : ''}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full border border-teal/30 bg-teal/10 px-2 py-1 text-xs font-bold text-teal num">{fmtPct(s.coHitRate)}</span>
