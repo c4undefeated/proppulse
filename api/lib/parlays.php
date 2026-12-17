@@ -32,7 +32,14 @@ final class Parlays
     private const SETTLED = ['won', 'lost', 'push', 'void'];
     private const DONE = ['final', 'cancelled', 'postponed', 'retired', 'walkover', 'expired'];
 
-    public function __construct(private PDO $db, private string $owner)
+    /**
+     * @param ?Closure(string $playerId, string $sport): ?array{name: string, team: string} $directory
+     *        Where submitted players are verified. Null (live data): the canonical `players` table.
+     *        Demo mode passes the mock dataset's players, the only ones its pages can show.
+     * @param bool $demoData True when the server serves demo (mock) data: every leg saved is then a
+     *        demo leg, whatever the client says, and is never settled or counted in the record.
+     */
+    public function __construct(private PDO $db, private string $owner, private ?Closure $directory = null, private bool $demoData = false)
     {
     }
 
@@ -533,20 +540,75 @@ final class Parlays
     }
 
     /**
-     * Resolve a submitted player against the canonical league-wide player table.
-     * Never trust a client-supplied name or team when persisting a leg.
+     * Resolve a submitted leg against canonical data before it is stored. Never trust the client:
+     * - the player must exist in the canonical player list for the submitted league (404-style 422
+     *   for an unknown id, 422 for a real player under another league);
+     * - name and team are always the canonical values, never what the client sent;
+     * - when the game is known (`games`, from the odds sync), the player's team must be one of its
+     *   two teams, and the opponent and start time are taken from it;
+     * - whether the leg is demo data is decided by the server's data mode, not the client.
      */
     private function verifiedPlayer(array $leg): array
     {
-        $q = $this->db->prepare('SELECT full_name, team FROM players WHERE id = ? AND sport = ? LIMIT 1');
-        $q->execute([$leg['player_id'], $leg['sport']]);
-        $player = $q->fetch(PDO::FETCH_ASSOC);
-        if (!$player) {
-            throw new ApiError('That player could not be verified for ' . $leg['sport'] . '. Refresh the player list and try again.', 422);
+        $player = $this->directory !== null ? ($this->directory)($leg['player_id'], $leg['sport']) : $this->canonicalPlayer($leg['player_id'], $leg['sport']);
+        if ($player === null) {
+            $elsewhere = $this->directory === null ? $this->db->prepare('SELECT sport FROM players WHERE id = ? LIMIT 1') : null;
+            $other = null;
+            if ($elsewhere !== null) {
+                $elsewhere->execute([$leg['player_id']]);
+                $other = $elsewhere->fetchColumn() ?: null;
+            }
+            throw new ApiError(
+                $other !== null
+                    ? 'That player is listed under ' . $other . ', not ' . $leg['sport'] . '. Refresh and add the leg again.'
+                    : 'That player could not be verified for ' . $leg['sport'] . '. Refresh the player list and try again.',
+                422
+            );
         }
-        $leg['player_name'] = (string) $player['full_name'];
-        $leg['team'] = (string) $player['team'];
+        $leg['player_name'] = mb_substr($player['name'], 0, 96);
+        $leg['team'] = mb_substr($player['team'], 0, 8);
+        $leg['demo'] = $this->demoData ? 1 : 0;
+        if ($this->demoData || $leg['event_id'] === null) {
+            return $leg;
+        }
+        $g = $this->db->prepare('SELECT home_team, away_team, home_abbr, away_abbr, commence_time FROM games WHERE sport = ? AND event_id = ? LIMIT 1');
+        $g->execute([$leg['sport'], $leg['event_id']]);
+        $game = $g->fetch(PDO::FETCH_ASSOC);
+        if (!$game) {
+            // Not (yet) in the odds feed's game list: keep the leg, but nothing client-sent about
+            // the matchup is stored beyond a short label.
+            return $leg;
+        }
+        $team = strtoupper($leg['team']);
+        $home = strtoupper((string) $game['home_abbr']);
+        $away = strtoupper((string) $game['away_abbr']);
+        if ($team !== '' && $home !== '' && $away !== '' && $leg['sport'] !== 'UFC') {
+            if ($team !== $home && $team !== $away) {
+                throw new ApiError($leg['player_name'] . ' (' . $leg['team'] . ') is not playing in ' . $game['away_team'] . ' @ ' . $game['home_team'] . '. Refresh and add the leg again.', 422);
+            }
+            $leg['opponent'] = mb_substr((string) ($team === $home ? $game['away_team'] : $game['home_team']), 0, 64);
+        }
+        $leg['starts_at'] = (string) $game['commence_time'];
         return $leg;
+    }
+
+    /** @return ?array{name: string, team: string} */
+    private function canonicalPlayer(string $id, string $sport): ?array
+    {
+        $q = $this->db->prepare('SELECT full_name, team FROM players WHERE id = ? AND sport = ? LIMIT 1');
+        $q->execute([$id, $sport]);
+        $p = $q->fetch(PDO::FETCH_ASSOC);
+        return $p ? ['name' => (string) $p['full_name'], 'team' => (string) $p['team']] : null;
+    }
+
+    /** A directory over the demo dataset's players (MockRepository::players()). */
+    public static function directoryOf(array $players): Closure
+    {
+        $byKey = [];
+        foreach ($players as $p) {
+            $byKey[$p['sport'] . ':' . $p['id']] = ['name' => (string) ($p['name'] ?? ''), 'team' => (string) ($p['team'] ?? '')];
+        }
+        return static fn (string $id, string $sport): ?array => $byKey[$sport . ':' . $id] ?? null;
     }
 
     private function insertLeg(int $parlayId, array $l): int

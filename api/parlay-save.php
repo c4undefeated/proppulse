@@ -30,7 +30,12 @@ pp_run(function (): array {
     }
     $in = pp_json_body();
     try {
-        return ['ok' => true] + (new Parlays(pp_db(), $owner))->apply($in);
+        // Legs are verified against the data this server actually serves: the canonical `players`
+        // table when live, the demo dataset (and every leg marked demo) when serving demo data.
+        $repo = pp_repo();
+        $demo = $repo instanceof MockRepository;
+        $parlays = new Parlays(pp_db(), $owner, $demo ? Parlays::directoryOf($repo->players()) : null, $demo);
+        return ['ok' => true] + $parlays->apply($in);
     } catch (ApiError $e) {
         if (str_starts_with($e->getMessage(), 'DUPLICATE:')) {
             pp_json(['ok' => false, 'code' => 'duplicate', 'error' => substr($e->getMessage(), 10)], 409, false);

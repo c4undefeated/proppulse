@@ -89,6 +89,11 @@ $check('owner key: a member is keyed by their Whop user id', Parlays::ownerKey([
 $check('owner key: the site owner', Parlays::ownerKey(['isAdmin' => true, 'uid' => null]) === 'owner');
 $check('owner key: nobody signed in (operator token) has none', Parlays::ownerKey(null) === null && Parlays::ownerKey(['isAdmin' => false, 'uid' => '']) === null);
 
+// Demo-mode directory (the mock dataset's players): canonical name/team, league-scoped.
+$dir = Parlays::directoryOf([['id' => 'chase', 'sport' => 'NFL', 'name' => "Ja'Marr Chase", 'team' => 'CIN'], ['id' => 'wemby', 'sport' => 'NBA', 'name' => 'Victor Wembanyama', 'team' => 'SAS']]);
+$check('demo directory: known player resolves to canonical name and team', $dir('wemby', 'NBA') === ['name' => 'Victor Wembanyama', 'team' => 'SAS']);
+$check('demo directory: same id under another league is unknown', $dir('wemby', 'NFL') === null && $dir('ghost', 'NBA') === null);
+
 // ------------------------------------------------------------------------------- database
 $db = null;
 try {
@@ -102,7 +107,7 @@ if ($db !== null) {
     $B = new Parlays($db, $tag . ':b');
     $past = gmdate('Y-m-d\TH:i:s\Z', time() - 3 * 3600);
     $future = gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 3600);
-    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1'];
+    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1','g1','g2','c1'];
     $playerId = fn (string $id) => $tag . '-' . $id;
     $mk = fn (string $id, string $market, string $side, float $line, string $event, string $at = '') => [
         'playerId' => $playerId($id), 'playerName' => 'Forged ' . ucfirst($id), 'sport' => 'NBA', 'team' => 'FAKE', 'opponent' => 'CLE', 'market' => $market,
@@ -137,7 +142,32 @@ if ($db !== null) {
         $wrongLeague = $mk('p1', 'pts', 'over', 9.5, $ev1);
         $wrongLeague['sport'] = 'NFL';
         $wrongLeague['market'] = 'pass_yds';
-        $check('db: a real player submitted under the wrong league is rejected', str_starts_with($err(fn () => $A->apply(['action' => 'create', 'name' => 'Wrong league', 'legs' => [$wrongLeague]])), '422'));
+        $wl = $err(fn () => $A->apply(['action' => 'create', 'name' => 'Wrong league', 'legs' => [$wrongLeague]]));
+        $check('db: a real player submitted under the wrong league is rejected', str_starts_with($wl, '422') && str_contains($wl, 'listed under NBA'));
+        $check('db: rejected creates leave no parlay behind', count($A->list(false)['parlays']) === 0);
+
+        // Canonical game data: opponent and start come from `games`, and the player must be in it.
+        $evG = 't' . random_int(100000, 999999);
+        $evX = 't' . random_int(100000, 999999);
+        $gIns = $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES ('NBA', ?, ?, ?, ?, ?, ?, 'upcoming')");
+        $gIns->execute([$evG, 'San Antonio Spurs', 'Cleveland Cavaliers', 'SAS', 'CLE', gmdate('Y-m-d H:i:s', time() + 7200)]);
+        $gIns->execute([$evX, 'Boston Celtics', 'Los Angeles Lakers', 'BOS', 'LAL', gmdate('Y-m-d H:i:s', time() + 7200)]);
+        $mis = $err(fn () => $B->apply(['action' => 'create', 'name' => 'Wrong game', 'legs' => [$mk('g1', 'pts', 'over', 9.5, $evX, $future)]]));
+        $check('db: a player whose team is not in the submitted game is rejected', str_starts_with($mis, '422') && str_contains($mis, 'is not playing in'));
+        $forged = $mk('g2', 'pts', 'over', 9.5, $evG, $future);
+        $forged['opponent'] = 'Forged Opponent';
+        $forged['demo'] = true;
+        $gp = $B->apply(['action' => 'create', 'name' => 'Canonical', 'legs' => [$forged]])['id'];
+        $gl = $find($B->list(false), $gp);
+        $check('db: opponent and start time come from the canonical game, not the client', $gl['legs'][0]['opponent'] === 'Cleveland Cavaliers' && $gl['legs'][0]['playerName'] === 'G2' && $gl['legs'][0]['team'] === 'SAS');
+        $check('db: a client "demo" flag is ignored on a live-data server', $gl['demo'] === false && $gl['legs'][0]['demo'] === false);
+        $B->apply(['action' => 'delete', 'id' => $gp]);
+        $Bd = new Parlays($db, $tag . ':b', Parlays::directoryOf([['id' => $playerId('c1'), 'sport' => 'NBA', 'name' => 'Demo C1', 'team' => 'DEM']]), true);
+        $check('db: demo mode rejects a player outside the demo dataset', str_starts_with($err(fn () => $Bd->apply(['action' => 'create', 'name' => 'x', 'legs' => [$mk('p1', 'pts', 'over', 9.5, $ev1)]])), '422'));
+        $dp = $Bd->apply(['action' => 'create', 'name' => 'Demo mode', 'legs' => [$mk('c1', 'pts', 'over', 9.5, $ev1)]])['id'];
+        $dl = $find($B->list(false), $dp);
+        $check('db: demo mode stores demo legs with the demo dataset\'s canonical name', $dl['demo'] === true && $dl['legs'][0]['playerName'] === 'Demo C1' && $dl['legs'][0]['team'] === 'DEM');
+        $B->apply(['action' => 'delete', 'id' => $dp]);
         // 1. Two separate three-leg parlays from six players.
         $sunday = $A->apply(['action' => 'create', 'name' => 'Sunday Money', 'legs' => [
             $mk('p1', 'reb', 'over', 2.5, $ev1), $mk('p2', 'pts', 'under', 6.5, $ev1), $mk('p3', 'reb', 'under', 4.5, $ev1),
@@ -222,7 +252,7 @@ if ($db !== null) {
         $check('db: did-not-play leg void + whole-number line landed on → push parlay (not a win)', $vp['legs'][0]['result'] === 'void' && $vp['legs'][1]['result'] === 'push' && $vp['status'] === 'push');
         $ev5 = 't' . random_int(100000, 999999);
         $w = $A->apply(['action' => 'create', 'name' => 'Void and win', 'legs' => [$mk('s1', 'pts', 'over', 9.5, $ev5), $mk('s2', 'pts', 'over', 9.5, $ev5)]])['id'];
-        $db->prepare('REPLACE INTO live_event_stats (sport, event_id, status, players, fetched_at) VALUES (?,?,?,?,?)')->execute(['NBA', $ev5, 'final', json_encode(['s2' => ['pts' => 14]]), gmdate('Y-m-d H:i:s')]);
+        $db->prepare('REPLACE INTO live_event_stats (sport, event_id, status, players, fetched_at) VALUES (?,?,?,?,?)')->execute(['NBA', $ev5, 'final', json_encode([$playerId('s2') => ['pts' => 14]]), gmdate('Y-m-d H:i:s')]);
         $check('db: a void leg does not cost the parlay: void + won → won', $find($A->list(true), $w)['status'] === 'won');
         $ev6 = 't' . random_int(100000, 999999);
         $x = $A->apply(['action' => 'create', 'name' => 'Postponed', 'legs' => [$mk('u1', 'pts', 'over', 9.5, $ev6), $mk('u2', 'pts', 'under', 9.5, $ev6)]])['id'];
@@ -246,7 +276,8 @@ if ($db !== null) {
 
         // Demo legs never auto-settle and stay out of the record.
         $ev8 = 't' . random_int(100000, 999999);
-        $d = $A->apply(['action' => 'create', 'name' => 'Demo', 'legs' => [['demo' => true] + $mk('d1', 'pts', 'over', 9.5, $ev8)]])['id'];
+        $Ademo = new Parlays($db, $tag . ':a', null, true);
+        $d = $Ademo->apply(['action' => 'create', 'name' => 'Demo', 'legs' => [$mk('d1', 'pts', 'over', 9.5, $ev8)]])['id'];
         $box($ev8, 'final', ['d1' => ['pts' => 30]]);
         $l = $A->list(true);
         $check('db: a demo leg is never settled from a box score', $find($l, $d)['legs'][0]['result'] === 'pending' && $find($l, $d)['demo'] === true);
@@ -267,6 +298,9 @@ if ($db !== null) {
         $db->prepare('DELETE FROM parlays WHERE owner LIKE ?')->execute([$tag . ':%']);
         $db->prepare("DELETE FROM live_event_stats WHERE sport = 'NBA' AND event_id LIKE 't%' AND players IS NOT NULL AND home_team IN ('San Antonio Spurs', '')")->execute();
         $db->prepare('DELETE FROM players WHERE id LIKE ?')->execute([$tag . '-%']);
+        foreach (array_filter([$evG ?? null, $evX ?? null]) as $e) {
+            $db->prepare("DELETE FROM games WHERE sport = 'NBA' AND event_id = ?")->execute([$e]);
+        }
     }
 }
 
