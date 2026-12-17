@@ -544,9 +544,10 @@ final class Parlays
      * - the player must exist in the canonical player list for the submitted league (404-style 422
      *   for an unknown id, 422 for a real player under another league);
      * - name and team are always the canonical values, never what the client sent;
-     * - when the game is known (`games`, from the odds sync), the player's team must be one of its
-     *   two teams, and the opponent and start time are taken from it;
-     * - whether the leg is demo data is decided by the server's data mode, not the client.
+     * - whether the leg is demo data is decided by the server's data mode, not the client;
+     * - on a live-data server the game must be verified, and event id, opponent and start time are
+     *   always the server's (see verifiedGame). A leg whose game cannot be verified is rejected:
+     *   nothing the client says about the matchup or its time is ever stored.
      */
     private function verifiedPlayer(array $leg): array
     {
@@ -568,28 +569,89 @@ final class Parlays
         $leg['player_name'] = mb_substr($player['name'], 0, 96);
         $leg['team'] = mb_substr($player['team'], 0, 8);
         $leg['demo'] = $this->demoData ? 1 : 0;
-        if ($this->demoData || $leg['event_id'] === null) {
+        if ($this->demoData) {
+            // Demo data has no canonical games table; demo legs never settle against real results.
             return $leg;
         }
-        $g = $this->db->prepare('SELECT home_team, away_team, home_abbr, away_abbr, commence_time FROM games WHERE sport = ? AND event_id = ? LIMIT 1');
-        $g->execute([$leg['sport'], $leg['event_id']]);
-        $game = $g->fetch(PDO::FETCH_ASSOC);
-        if (!$game) {
-            // Not (yet) in the odds feed's game list: keep the leg, but nothing client-sent about
-            // the matchup is stored beyond a short label.
-            return $leg;
+        return $this->verifiedGame($leg, $player);
+    }
+
+    /**
+     * The leg's game, from the server's own data. Two canonical sources, both written by the odds sync:
+     *  1. `games` (event id → teams, start): the player's team must be one of the two teams (fighter
+     *     name for UFC); the opponent and start come from it.
+     *  2. the player's own next game (`players.next_event_id`, `next_game_at`, `next_opponent`) when
+     *     `games` does not list the event (yet).
+     * A leg without an event id is accepted only when the player's next game on the server starts
+     * within 3 hours of the submitted time; the server's event id, opponent and start are then used.
+     * Anything else is refused with 422, so a client cannot attach a leg to an invented game, move its
+     * start time (which decides when a parlay locks) or label it with another opponent.
+     */
+    private function verifiedGame(array $leg, array $player): array
+    {
+        $clientStart = $leg['starts_at'];
+        $leg['opponent'] = '';
+        $leg['starts_at'] = null;
+        $next = $this->nextGame($leg['player_id'], $leg['sport']);
+        $game = null;
+        if ($leg['event_id'] !== null) {
+            $g = $this->db->prepare('SELECT home_team, away_team, home_abbr, away_abbr, commence_time FROM games WHERE sport = ? AND event_id = ? LIMIT 1');
+            $g->execute([$leg['sport'], $leg['event_id']]);
+            $game = $g->fetch(PDO::FETCH_ASSOC) ?: null;
+        } elseif ($next !== null && $clientStart !== null && abs(strtotime($next['at'] . ' UTC') - strtotime($clientStart . ' UTC')) <= 3 * 3600) {
+            $leg['event_id'] = $next['eventId'];
         }
-        $team = strtoupper($leg['team']);
-        $home = strtoupper((string) $game['home_abbr']);
-        $away = strtoupper((string) $game['away_abbr']);
-        if ($team !== '' && $home !== '' && $away !== '' && $leg['sport'] !== 'UFC') {
-            if ($team !== $home && $team !== $away) {
-                throw new ApiError($leg['player_name'] . ' (' . $leg['team'] . ') is not playing in ' . $game['away_team'] . ' @ ' . $game['home_team'] . '. Refresh and add the leg again.', 422);
+        $sameAsNext = $next !== null && $leg['event_id'] !== null && $next['eventId'] === $leg['event_id'];
+        if ($game !== null) {
+            $leg['starts_at'] = (string) $game['commence_time'];
+            if ($leg['sport'] === 'UFC') {
+                $name = mb_strtolower(trim($player['name']));
+                $home = mb_strtolower(trim((string) $game['home_team']));
+                $away = mb_strtolower(trim((string) $game['away_team']));
+                if ($name !== '' && ($name === $home || $name === $away)) {
+                    $leg['opponent'] = mb_substr((string) ($name === $home ? $game['away_team'] : $game['home_team']), 0, 64);
+                } elseif ($sameAsNext) {
+                    $leg['opponent'] = $next['opponent'];
+                } else {
+                    throw new ApiError($leg['player_name'] . ' is not on the card for ' . $game['away_team'] . ' vs ' . $game['home_team'] . '. Refresh and add the leg again.', 422);
+                }
+                return $leg;
             }
-            $leg['opponent'] = mb_substr((string) ($team === $home ? $game['away_team'] : $game['home_team']), 0, 64);
+            $team = strtoupper($leg['team']);
+            $home = strtoupper((string) $game['home_abbr']);
+            $away = strtoupper((string) $game['away_abbr']);
+            if ($team !== '' && $home !== '' && $away !== '') {
+                if ($team !== $home && $team !== $away) {
+                    throw new ApiError($leg['player_name'] . ' (' . $leg['team'] . ') is not playing in ' . $game['away_team'] . ' @ ' . $game['home_team'] . '. Refresh and add the leg again.', 422);
+                }
+                $leg['opponent'] = mb_substr((string) ($team === $home ? $game['away_team'] : $game['home_team']), 0, 64);
+            } elseif ($sameAsNext) {
+                // Team abbreviation unknown for this game: the sync's own record of the player's game decides.
+                $leg['opponent'] = $next['opponent'];
+            } else {
+                throw new ApiError('Could not confirm that ' . $leg['player_name'] . ' plays in ' . $game['away_team'] . ' @ ' . $game['home_team'] . '. Refresh and add the leg again.', 422);
+            }
+            return $leg;
         }
-        $leg['starts_at'] = (string) $game['commence_time'];
-        return $leg;
+        if ($sameAsNext) {
+            $leg['starts_at'] = $next['at'];
+            $leg['opponent'] = $next['opponent'];
+            return $leg;
+        }
+        throw new ApiError($leg['player_name'] . "'s game could not be verified yet. Refresh the board and add the leg again once the game is listed.", 422);
+    }
+
+    /** @return ?array{eventId: string, at: string, opponent: string} the player's next game as the odds sync stored it */
+    private function nextGame(string $id, string $sport): ?array
+    {
+        $q = $this->db->prepare('SELECT next_event_id, next_game_at, next_opponent, next_opponent_name FROM players WHERE id = ? AND sport = ? LIMIT 1');
+        $q->execute([$id, $sport]);
+        $r = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$r || empty($r['next_event_id']) || empty($r['next_game_at'])) {
+            return null;
+        }
+        $opp = (string) ($r['next_opponent_name'] ?: $r['next_opponent'] ?: '');
+        return ['eventId' => (string) $r['next_event_id'], 'at' => (string) $r['next_game_at'], 'opponent' => mb_substr($opp, 0, 64)];
     }
 
     /** @return ?array{name: string, team: string} */
