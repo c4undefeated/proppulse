@@ -68,6 +68,8 @@ jobs:
         run: php tests/parlays.php
       - name: Closing-line archive and end-to-end backtest against MySQL
         run: php tests/backtest.php
+      - name: Data-quality audit and served props against MySQL
+        run: php tests/data-quality.php
 
   deploy:
     name: Build, upload & migrate
@@ -109,6 +111,7 @@ jobs:
           php tests/auth.php
           php tests/analytics.php
           php tests/backtest.php
+          php tests/data-quality.php
           php tests/parlays.php
 
       - name: Assemble deploy_bundle/

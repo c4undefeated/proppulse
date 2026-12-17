@@ -7,7 +7,9 @@
  * returns credentials, hostnames or error details that could leak configuration.
  *
  * 200 → { ok, mode: "mock"|"mysql", latestSnapshotAt: ISO|null, oddsStaleMinutes,
- *         providers: [{ key, label, role, state, lastSuccessAt, lastRunAt, lastStatus, note }] }
+ *         providers: [{ key, label, role, state, lastSuccessAt, lastRunAt, lastStatus, note }],
+ *         dataQuality: null (demo) | { checkedAt, level: ok|warn|error|unknown,
+ *                       issues: [{ code, severity, sport, count, title }] } }
  */
 declare(strict_types=1);
 
@@ -24,7 +26,7 @@ pp_run(function (): array {
             $db = pp_db();
             $stmt = $db->query(
                 "SELECT provider,
-                        MAX(CASE WHEN status = 'ok' THEN finished_at END) AS last_ok,
+                        MAX(CASE WHEN status IN ('ok', 'partial') THEN finished_at END) AS last_ok,
                         MAX(started_at) AS last_run
                  FROM sync_runs GROUP BY provider"
             );
@@ -93,9 +95,21 @@ pp_run(function (): array {
         (SPORTSDATAIO_NFL_KEY !== '' || SPORTSDATAIO_NBA_KEY !== '') ? 'integrated' : 'not-configured'
     );
 
+    // Data reliability (live mode): which leagues' numbers are not trustworthy right now.
+    $quality = null;
+    if (!USE_MOCK_DATA) {
+        try {
+            $quality = DataQuality::publicSummary((new DataQuality(pp_db()))->audit());
+        } catch (Throwable $e) {
+            error_log('[PropPulse] data quality: ' . $e->getMessage());
+            $quality = ['checkedAt' => gmdate('Y-m-d\TH:i:s\Z'), 'level' => 'unknown', 'issues' => []];
+        }
+    }
+
     return [
         'ok' => true,
         'mode' => USE_MOCK_DATA ? 'mock' : 'mysql',
+        'dataQuality' => $quality,
         'latestSnapshotAt' => USE_MOCK_DATA ? null : $iso($latest),
         'oddsStaleMinutes' => (int) ODDS_STALE_MINUTES,
         'providers' => $providers,

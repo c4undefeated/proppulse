@@ -12,6 +12,7 @@ import { Bento } from '../components/ui/Bento';
 import { EdgeRing } from '../components/ui/EdgeRing';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DemoTag, FreshBadge } from '../components/ui/Freshness';
+import { PropWarnings } from '../components/ui/PropWarnings';
 import { InfoTip } from '../components/ui/InfoTip';
 import { PillGroup } from '../components/ui/Pill';
 import { PlayerAvatar } from '../components/ui/PlayerAvatar';
@@ -451,6 +452,7 @@ export function PropBoard() {
                       </td>
                       <td className="px-2">
                         <FreshBadge at={r.prop.updatedAt} compact />
+                        <PropWarnings prop={r.prop} className="mt-1" />
                       </td>
                       <td className="py-2.5 pl-2 pr-5">
                         <div className="flex justify-end gap-1.5">
@@ -502,6 +504,7 @@ export function PropBoard() {
                       <PriceTag book={r.price.book} odds={r.price.odds} />
                       {r.ev !== null && <span className={cn('text-xs font-semibold num', r.ev >= 0 ? 'text-pos' : 'text-slate-400')}>EV {r.ev >= 0 ? '+' : ''}{fmtPct(r.ev, 1)}</span>}
                       <FreshBadge at={r.prop.updatedAt} compact />
+                      <PropWarnings prop={r.prop} />
                     </div>
                     <div className="flex gap-1.5">
                       <SaveButton player={r.player} market={r.prop.market} side={r.side} line={r.price.line} odds={r.price.odds} book={r.price.book} />

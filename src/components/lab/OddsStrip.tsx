@@ -10,6 +10,7 @@ import { legId, useSlip } from '../../context/SlipContext';
 import { Bento } from '../ui/Bento';
 import { BookDot } from '../ui/BookBadge';
 import { FreshBadge } from '../ui/Freshness';
+import { PropWarnings } from '../ui/PropWarnings';
 import { InfoTip } from '../ui/InfoTip';
 
 export function OddsStrip({ player, prop, side, marketLabel }: { player: Player; prop: PropLine; side: Side; marketLabel: string }) {
@@ -39,7 +40,12 @@ export function OddsStrip({ player, prop, side, marketLabel }: { player: Player;
       subtitle={`${marketLabel} · ${side === 'over' ? 'Over' : 'Under'} prices at every book · tap a price to add it to your slip`}
       icon={<LineIcon size={15} />}
       info="bestPrice"
-      action={<FreshBadge at={prop.updatedAt} />}
+      action={
+        <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <PropWarnings prop={prop} showPulled />
+          <FreshBadge at={prop.updatedAt} />
+        </span>
+      }
     >
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {/* ------------------------------------------------------------ book table */}

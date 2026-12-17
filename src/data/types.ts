@@ -125,7 +125,16 @@ export interface PropLine {
   movement: LinePoint[];
   /** When the newest price in `books` was captured (ISO-8601). */
   updatedAt: string;
+  /**
+   * Live data only: books whose quote was dropped (it stopped refreshing — the book pulled the
+   * prop — or had an impossible price). They are not in `books` and never feed any number.
+   */
+  pulledBooks?: BookKey[];
+  /** Live data only. team-mismatch: the player's team is not in the game this prop is priced for. */
+  warnings?: PropWarning[];
 }
+
+export type PropWarning = 'team-mismatch';
 
 export interface DefenseRanking {
   sport: Sport;
@@ -194,12 +203,22 @@ export interface ProviderStatus {
   note?: string;
 }
 
+export interface DataQualityIssue {
+  code: string;
+  severity: 'error' | 'warn' | 'info';
+  sport: Sport | null;
+  count: number;
+  title: string;
+}
+
 export interface ApiStatus {
   ok: boolean;
   mode: 'mock' | 'mysql';
   latestSnapshotAt: string | null;
   oddsStaleMinutes: number;
   providers: ProviderStatus[];
+  /** Live mode: the server's data-reliability audit (api/lib/data-quality.php). Null in demo mode. */
+  dataQuality?: { checkedAt: string; level: 'ok' | 'warn' | 'error' | 'unknown'; issues: DataQualityIssue[] } | null;
 }
 
 export interface PickRecord {

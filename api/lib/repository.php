@@ -324,12 +324,14 @@ final class MysqlRepository implements Repository
         // prop_odds_current holds each book's latest quote per event. For each player/market keep
         // only the soonest event that hasn't gone stale (never mixes two different games).
         $sql = "
-            SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at
+            SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at, sport, team, home_abbr, away_abbr
             FROM (
                 SELECT s.player_id, s.market, s.book, s.event_id, s.line, s.over_odds, s.under_odds, s.captured_at, s.commence_time,
+                       p.sport, p.team, g.home_abbr, g.away_abbr,
                        MIN(s.commence_time) OVER (PARTITION BY s.player_id, s.market) AS first_commence
                 FROM prop_odds_current s
                 JOIN players p ON p.id = s.player_id AND p.is_tracked = 1
+                LEFT JOIN games g ON g.sport = p.sport AND g.event_id = s.event_id
                 WHERE s.commence_time >= UTC_TIMESTAMP() - INTERVAL ? HOUR $filter
             ) t
             WHERE commence_time = first_commence
@@ -343,13 +345,28 @@ final class MysqlRepository implements Repository
             $grouped[$key]['playerId'] = $r['player_id'];
             $grouped[$key]['market'] = $r['market'];
             $grouped[$key]['eventId'] = $r['event_id'];
-            $grouped[$key]['updatedAt'] = max($grouped[$key]['updatedAt'] ?? '', $r['captured_at']);
-            $grouped[$key]['books'][] = [
+            // The player's team must be one of the game's two teams (when the game is known).
+            $teams = array_filter([(string) $r['home_abbr'], (string) $r['away_abbr']]);
+            $grouped[$key]['teamMismatch'] = $r['sport'] !== 'UFC' && count($teams) === 2 && (string) $r['team'] !== '' && !in_array((string) $r['team'], $teams, true);
+            $grouped[$key]['quotes'][] = [
                 'book' => $r['book'],
                 'line' => (float) $r['line'],
                 'over' => (int) $r['over_odds'],
                 'under' => (int) $r['under_odds'],
+                'captured_at' => (string) $r['captured_at'],
             ];
+        }
+        // Drop quotes a book stopped refreshing (it pulled the prop) or with an impossible price,
+        // so they never become the best price or move the consensus (api/lib/data-quality.php).
+        foreach ($grouped as $key => $g) {
+            $f = pp_quote_filter($g['quotes'], (int) ODDS_STALE_MINUTES);
+            if (!$f['kept']) {
+                unset($grouped[$key]);
+                continue;
+            }
+            $grouped[$key]['books'] = array_map(fn ($q) => ['book' => $q['book'], 'line' => $q['line'], 'over' => $q['over'], 'under' => $q['under']], $f['kept']);
+            $grouped[$key]['updatedAt'] = max(array_column($f['kept'], 'captured_at'));
+            $grouped[$key]['pulledBooks'] = array_values(array_unique(array_merge($f['pulled'], $f['invalid'])));
         }
 
         // Line history for every listed prop in one query (the events are few; filter in PHP).
@@ -385,6 +402,8 @@ final class MysqlRepository implements Repository
                 'books' => $g['books'],
                 'movement' => $movement,
                 'updatedAt' => self::isoUtc($g['updatedAt']),
+                'pulledBooks' => $g['pulledBooks'],
+                'warnings' => $g['teamMismatch'] ? ['team-mismatch'] : [],
             ];
         }
         return $out;

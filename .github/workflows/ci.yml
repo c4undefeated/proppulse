@@ -42,6 +42,7 @@ jobs:
           php tests/auth.php
           php tests/analytics.php
           php tests/backtest.php
+          php tests/data-quality.php
 
   database:
     name: Database integration tests (disposable MySQL)
@@ -87,3 +88,6 @@ jobs:
 
       - name: Closing-line archive and end-to-end backtest against MySQL
         run: php tests/backtest.php
+
+      - name: Data-quality audit and served props against MySQL
+        run: php tests/data-quality.php
