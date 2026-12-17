@@ -149,7 +149,8 @@ Order for the first Milestone 1 deploy:
 ### Scheduled work: one CLI cron
 
 HTTP sync triggers are off (`SYNC_ALLOW_HTTP` is written as `false`). StackCP → Scheduled Tasks
-must run `php <site folder>/api/sync-props.php` every 15 minutes. Each full run also does:
+must run `php <site folder>/api/sync-props.php --propline --quiet` (the command the deploy prints) or
+`php <site folder>/api/sync-props.php` every 15 minutes. Either one also runs these jobs:
 
 - **membership-reconcile** (once a day): rechecks with Whop every membership ending within 48 h,
   ended within 72 h, or past due, so a missed webhook never locks out a paying member.
