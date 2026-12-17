@@ -85,6 +85,8 @@ jobs:
         run: php tests/monitor.php
       - name: Prediction record against MySQL
         run: php tests/predictions.php
+      - name: Prediction outcome grading against MySQL
+        run: php tests/prediction-grading.php
       - name: HTTP endpoints end to end against MySQL
         run: php tests/http-integration.php
 
