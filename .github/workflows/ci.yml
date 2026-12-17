@@ -30,12 +30,56 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
+      - name: TypeScript unit tests (hit rates, pushes, live settlement, TS↔PHP parity)
+        run: npm test
+
       - name: Lint PHP
         run: find api database tests -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Run offline regression tests
+      - name: Offline regression tests
         run: |
           php tests/propline-parse.php
           php tests/auth.php
           php tests/analytics.php
-          php tests/parlays.php
+
+  database:
+    name: Database integration tests (disposable MySQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A throwaway MySQL server that lives only for this job. Nothing here touches production:
+    # no repository secret is read, and tests/setup-db.php refuses any non-local host.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: proppulse_test
+          MYSQL_USER: proppulse
+          MYSQL_PASSWORD: ci-disposable
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-only"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      PP_DB_HOST: 127.0.0.1
+      PP_DB_PORT: '3306'
+      PP_DB_NAME: proppulse_test
+      PP_DB_USER: proppulse
+      PP_DB_PASS: ci-disposable
+      PP_DB_DISPOSABLE: '1'
+      PP_USE_MOCK_DATA: 'false'
+      # Fail (never silently skip) if the database tests cannot run.
+      PP_REQUIRE_DB_TESTS: '1'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: PHP and PDO MySQL available
+        run: php -m | grep -qi pdo_mysql
+
+      - name: Create the schema in the disposable database
+        run: php tests/setup-db.php
+
+      - name: Parlay ownership, persistence, validation and settlement against MySQL
+        run: php tests/parlays.php

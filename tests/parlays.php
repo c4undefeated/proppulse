@@ -6,6 +6,10 @@
  *   php tests/parlays.php                          rules only
  *   PP_DB_HOST=… PP_DB_NAME=… PP_DB_USER=… PP_DB_PASS=… php tests/parlays.php
  *                                                  + database tests in throwaway owners (cleaned up)
+ *
+ * Without a database the database tests are SKIPPED, and the output says so. CI sets
+ * PP_REQUIRE_DB_TESTS=1 (against a disposable MySQL service, see tests/setup-db.php): then a
+ * missing or unreachable database fails the run instead of skipping.
  */
 declare(strict_types=1);
 
@@ -96,12 +100,30 @@ $check('demo directory: same id under another league is unknown', $dir('wemby', 
 
 // ------------------------------------------------------------------------------- database
 $db = null;
+$requireDb = getenv('PP_REQUIRE_DB_TESTS') === '1';
+$dbSkip = null;
 try {
     $db = getenv('PP_DB_NAME') ? pp_db() : null;
+    if ($db === null) {
+        $dbSkip = 'PP_DB_NAME is not set';
+    }
 } catch (Throwable $e) {
-    echo "skip database tests: " . $e->getMessage() . "\n";
+    $dbSkip = 'database unreachable: ' . $e->getMessage();
+}
+$dbChecks = 0;
+if ($dbSkip !== null) {
+    echo "\nSKIPPED database tests (ownership, persistence, transactions, settlement): {$dbSkip}\n";
+    if ($requireDb) {
+        echo "FAIL PP_REQUIRE_DB_TESTS=1 but the database tests could not run\n";
+        $fails++;
+    }
 }
 if ($db !== null) {
+    $inner = $check;
+    $check = function (string $name, bool $ok) use ($inner, &$dbChecks): void {
+        $dbChecks++;
+        $inner($name, $ok);
+    };
     $tag = 'test' . bin2hex(random_bytes(4));
     $A = new Parlays($db, $tag . ':a');
     $B = new Parlays($db, $tag . ':b');
@@ -304,5 +326,6 @@ if ($db !== null) {
     }
 }
 
-echo $fails ? "\n$fails FAILED\n" : "\nall passed\n";
+echo $db !== null ? "\ndatabase tests: {$dbChecks} ran\n" : "\ndatabase tests: 0 ran (skipped)\n";
+echo $fails ? "\n$fails FAILED\n" : ($db !== null ? "\nall passed\n" : "\nall rule tests passed (database tests skipped)\n");
 exit($fails ? 1 : 0);
