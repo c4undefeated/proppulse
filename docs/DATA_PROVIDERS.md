@@ -81,7 +81,7 @@ Prices are only stored for tracked players. `database/tracked-players.json` list
 
 **Every other priced player is added automatically** (`PROPLINE_AUTO_TRACK`, `api/lib/providers/propline-players.php`):
 
-* **Identity:** each PropLine outcome carries `player_id` (e.g. `nba:1641709`) and `player_team`. Quotes are matched by PropLine id first, then by name, but only when the team agrees, so two players who share a name are never merged.
+* **Identity:** each PropLine outcome carries `player_id` (e.g. `nba:1641709`) and `player_team`. Quotes are matched by PropLine id first. A stable-ID match also refreshes the player's team, including curated roster entries, so trades do not leave stale team assignments. Name fallback requires a unique eligible player or a unique team match; when the feed omits the team and multiple players share the name, the quote is left unresolved rather than assigned to the first match.
 * **What's stored for a new player:** `auto_tracked = 1`, `propline_id`, the team (a city-only `player_team`, as seen on NHL props, is resolved against the event's two teams), colours copied from a hand-picked player on the same team, and the markets he's priced on.
 * **Positions:**
   * NBA, NFL and NHL: from `GET /v1/sports/{sport}/lineups`, one request per league every `PROPLINE_LINEUP_HOURS` (6). Lineups only list today's and tomorrow's games.
@@ -118,7 +118,7 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
 
 * **Cost:** one request per listed player, each refreshed at most every `PROPLINE_STATS_HOURS` (12), tracked per player in `players.logs_synced_at`.
 * **Batching:** at most `PROPLINE_LOGS_PER_RUN` (40) players per league per cron run (10 when the sync is triggered over HTTP). Players with a game in the next 36 hours go first, then those never fetched, then the stalest.
-* **Daily volume:** with about 900 priced players this is roughly 1,800 requests a day, plus about 400 for odds. That needs PropLine's Hobby plan (5,000 a day). On the free plan (1,000 a day), set `PROPLINE_AUTO_TRACK = false`.
+* **Daily volume:** with about 900 priced players this is roughly 1,800 requests a day, plus about 400 for odds. That needs PropLine's Hobby plan (5,000 a day). On the free plan (1,000 a day), set `PROPLINE_AUTO_TRACK = false` in `api/config.local.php` to keep game-log refreshes focused on the curated roster. The production config defaults auto-tracking to `true`; if the free plan is used, the quota guard will pause refreshes at its reserve rather than exceed the quota, but the remaining players' histories will stay queued / stale until capacity is available.
 * **Backfill:** the first import pulls the last 50 games per player and spreads over the first few hours of cron runs. Later runs pull 10.
 * **Unknown team:** a player whose team is unknown takes it from his latest game.
 * **Which games:** only `final` games are stored, and preseason and All-Star games are skipped.
