@@ -72,6 +72,20 @@ $check('player id carried from the outcome', ($makar['plId'] ?? null) === 'nhl:8
 $check('city-only team resolved against the event', ($makar['plTeam'] ?? null) === 'Colorado Avalanche' && pp_team_abbr('NHL', $makar['plTeam']) === 'COL');
 $check('missing id / team stay null', array_key_exists('plId', $keller) && $keller['plId'] === null && $keller['plTeam'] === null);
 
+// Two players can share a display name. Their stable PropLine ids must keep the quote pairs apart.
+$duplicateNames = PropLineProvider::parse('NHL', [[
+    'id' => '9002', 'commence_time' => '2026-12-16T00:00:00Z', 'home_team' => 'Toronto Maple Leafs', 'away_team' => 'Utah Mammoth',
+    'bookmakers' => [['key' => 'fanduel', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
+        ['name' => 'Over', 'description' => 'Alex Smith', 'price' => -120, 'point' => 2.5, 'player_id' => 'nhl:1001', 'player_team' => 'Toronto Maple Leafs'],
+        ['name' => 'Under', 'description' => 'Alex Smith', 'price' => -110, 'point' => 2.5, 'player_id' => 'nhl:1001', 'player_team' => 'Toronto Maple Leafs'],
+        ['name' => 'Over', 'description' => 'Alex Smith', 'price' => 105, 'point' => 3.5, 'player_id' => 'nhl:2002', 'player_team' => 'Utah Mammoth'],
+        ['name' => 'Under', 'description' => 'Alex Smith', 'price' => -125, 'point' => 3.5, 'player_id' => 'nhl:2002', 'player_team' => 'Utah Mammoth'],
+    ]]]]],
+]]);
+$check('same-name players remain separate by PropLine id', count($duplicateNames) === 2
+    && array_column($duplicateNames, 'plId') === ['nhl:1001', 'nhl:2002']
+    && array_column($duplicateNames, 'line') === [2.5, 3.5]);
+
 $cz = PropLineProvider::parse('NHL', [array_merge($ev[0], ['bookmakers' => [['key' => 'caesars', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
     ['name' => 'Over', 'description' => 'Cale Makar', 'price' => -125, 'point' => 2.5], ['name' => 'Under', 'description' => 'Cale Makar', 'price' => -105, 'point' => 2.5]]]]]]])]);
 $check('props: Caesars quote kept as caesars', count($cz) === 1 && ($cz[0]['book'] ?? null) === 'caesars' && ($cz[0]['over'] ?? null) === -125);
