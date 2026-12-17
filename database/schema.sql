@@ -555,9 +555,11 @@ CREATE TABLE IF NOT EXISTS predictions (
   outcome_over      TINYINT(1)        NULL,                    -- 1 win / 0 loss; NULL for push or pending
   outcome_under     TINYINT(1)        NULL,
   graded_at         DATETIME          NULL,                    -- UTC; original prediction fields remain immutable
-  grade_note        VARCHAR(32)       NULL,                    -- ambiguous | adjacentDate | teamsUnknown | doubleheader | stat_missing
+  grade_note        VARCHAR(32)       NULL,                    -- ambiguous | adjacentDate | teamsUnknown | doubleheader | stat_missing | no_box_score
+  grade_checked_at  DATETIME          NULL,                    -- UTC; retry unresolved matches at most every six hours
   PRIMARY KEY (id),
   UNIQUE KEY ux_prediction (sport, event_id, player_id, market, line, model_version),
   KEY ix_pred_player (player_id, market, captured_at),
-  KEY ix_pred_commence (commence_time)
+  KEY ix_pred_commence (commence_time),
+  KEY ix_pred_grade (grade_status, commence_time, grade_checked_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
