@@ -33,9 +33,10 @@ final class PredictionGrader
              JOIN players p ON p.id = pr.player_id
              LEFT JOIN games g ON g.sport = pr.sport AND g.event_id = pr.event_id
              WHERE pr.grade_status = 'pending' AND pr.commence_time <= ?
+               AND (pr.grade_checked_at IS NULL OR pr.grade_checked_at <= ?)
              ORDER BY pr.commence_time ASC, pr.id ASC LIMIT $limit"
         );
-        $q->execute([$cutoff]);
+        $q->execute([$cutoff, gmdate('Y-m-d H:i:s', $now - 6 * 3600)]);
         $rows = $q->fetchAll(PDO::FETCH_ASSOC);
         $out = ['checked' => count($rows), 'graded' => 0, 'pushes' => 0, 'uncertain' => 0, 'waiting' => 0];
         if (!$rows) {
@@ -88,32 +89,34 @@ final class PredictionGrader
 
         $matcher = new Backtest();
         $update = $db->prepare("UPDATE predictions
-            SET grade_status = ?, outcome_value = ?, outcome_over = ?, outcome_under = ?, graded_at = ?, grade_note = NULL
+            SET grade_status = ?, outcome_value = ?, outcome_over = ?, outcome_under = ?, graded_at = ?, grade_checked_at = ?, grade_note = NULL
             WHERE id = ? AND grade_status = 'pending'");
-        $note = $db->prepare("UPDATE predictions SET grade_note = ? WHERE id = ? AND grade_status = 'pending'");
+        $note = $db->prepare("UPDATE predictions SET grade_note = ?, grade_checked_at = ? WHERE id = ? AND grade_status = 'pending'");
+        $checkedAt = gmdate('Y-m-d H:i:s', $now);
         foreach ($rows as $r) {
             $logs = $logsByPlayer[$r['player_id']] ?? [];
             $match = $matcher->matchOutcome($r, $logs, $teamDay);
             if ($match['status'] === 'uncertain') {
-                $note->execute([$match['reason'], $r['id']]);
+                $note->execute([$match['reason'], $checkedAt, $r['id']]);
                 $out['uncertain']++;
                 continue;
             }
             if ($match['index'] === null) {
+                $note->execute(['no_box_score', $checkedAt, $r['id']]);
                 $out['waiting']++;
                 continue;
             }
             $log = $logs[$match['index']];
             $market = (string) $r['market'];
             if (!array_key_exists($market, $log['stats'])) {
-                $note->execute(['stat_missing', $r['id']]);
+                $note->execute(['stat_missing', $checkedAt, $r['id']]);
                 $out['waiting']++;
                 continue;
             }
             $value = (float) $log['stats'][$market];
             $line = (float) $r['line'];
             $verdict = self::gradeResult($value, $line);
-            $update->execute([$verdict['status'], $value, $verdict['over'], $verdict['under'], gmdate('Y-m-d H:i:s', $now), $r['id']]);
+            $update->execute([$verdict['status'], $value, $verdict['over'], $verdict['under'], $checkedAt, $checkedAt, $r['id']]);
             if ($verdict['status'] === 'push') {
                 $out['pushes'] += $update->rowCount();
             } else {
