@@ -162,6 +162,9 @@ final class PropLineProvider implements OddsProvider
         $quotes = self::parse($sport, $json);
         $this->events = self::upcoming($json);
         $this->games = self::gameLines($sport, $json);
+        // Keep only the normalized data needed by the sync pipeline, not the full upstream
+        // event/bookmaker/outcome tree, while database writes and game-log work continue.
+        unset($json);
         $this->log->info('  PropLine: ' . count($quotes) . " normalized $sport quotes"
             . ($this->quotaRemaining !== null ? " · {$this->quotaRemaining} requests left today" : ''));
         return $quotes;
