@@ -83,6 +83,8 @@ try {
     $bad = $q->fetch(PDO::FETCH_ASSOC);
     $check('mismatched team outcome remains ungraded and marked ambiguous', $bad['grade_status'] === 'pending'
         && $bad['grade_note'] === 'ambiguous');
+    $again = PredictionGrader::run($db, $now + 3600);
+    $check('unresolved matches are not retried every cron run', $again['checked'] === 0);
 
     $report = PredictionGrader::report($db, 'NBA');
     $check('accuracy report includes graded results and push count', count($report['groups']) >= 1
