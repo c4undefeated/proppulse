@@ -171,7 +171,7 @@ function pp_co_hit(array $pair, array $logsByPlayer, array $lines): array
     foreach ($logsByPlayer[$a['playerId']] ?? [] as $l) {
         $byDate[$l['date']] = $l;
     }
-    $shared = $co = $ha = $hb = 0;
+    $shared = $pushA = $pushB = $paired = $co = $ha = $hb = $decidedA = $decidedB = 0;
     if ($la !== null && $lb !== null) {
         foreach ($logsByPlayer[$b['playerId']] ?? [] as $lB) {
             $lA = $byDate[$lB['date']] ?? null;
@@ -179,18 +179,30 @@ function pp_co_hit(array $pair, array $logsByPlayer, array $lines): array
                 continue;
             }
             $shared++;
-            $hitA = pp_is_hit((float) $lA['stats'][$a['market']], $la, $a['side']);
-            $hitB = pp_is_hit((float) $lB['stats'][$b['market']], $lb, $b['side']);
-            $ha += $hitA ? 1 : 0;
-            $hb += $hitB ? 1 : 0;
-            $co += ($hitA && $hitB) ? 1 : 0;
+            $va = (float) $lA['stats'][$a['market']];
+            $vb = (float) $lB['stats'][$b['market']];
+            $isPushA = pp_is_push($va, $la);
+            $isPushB = pp_is_push($vb, $lb);
+            $pushA += $isPushA ? 1 : 0;
+            $pushB += $isPushB ? 1 : 0;
+            $hitA = !$isPushA && pp_is_hit($va, $la, $a['side']);
+            $hitB = !$isPushB && pp_is_hit($vb, $lb, $b['side']);
+            if (!$isPushA) { $decidedA++; $ha += $hitA ? 1 : 0; }
+            if (!$isPushB) { $decidedB++; $hb += $hitB ? 1 : 0; }
+            if (!$isPushA && !$isPushB) {
+                $paired++;
+                $co += ($hitA && $hitB) ? 1 : 0;
+            }
         }
     }
-    $rateA = $shared ? $ha / $shared : 0;
-    $rateB = $shared ? $hb / $shared : 0;
-    $coRate = $shared ? $co / $shared : 0;
+    $rateA = $decidedA ? $ha / $decidedA : 0;
+    $rateB = $decidedB ? $hb / $decidedB : 0;
+    $coRate = $paired ? $co / $paired : 0;
     return [
         'shared' => $shared,
+        'pushesA' => $pushA,
+        'pushesB' => $pushB,
+        'paired' => $paired,
         'coHits' => $co,
         'coHitRate' => round($coRate, 4),
         'rateA' => round($rateA, 4),
