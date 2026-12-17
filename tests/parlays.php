@@ -134,6 +134,10 @@ if ($db !== null) {
             $insertPlayer->execute([$playerId($id), $canonical, $canonical]);
         }
         $check('db: a player id not present in the canonical player table is rejected', str_starts_with($err(fn () => $A->apply(['action' => 'create', 'name' => 'Unknown player', 'legs' => [$mk('ghost', 'pts', 'over', 9.5, $ev1)]])), '422'));
+        $wrongLeague = $mk('p1', 'pts', 'over', 9.5, $ev1);
+        $wrongLeague['sport'] = 'NFL';
+        $wrongLeague['market'] = 'pass_yds';
+        $check('db: a real player submitted under the wrong league is rejected', str_starts_with($err(fn () => $A->apply(['action' => 'create', 'name' => 'Wrong league', 'legs' => [$wrongLeague]])), '422'));
         // 1. Two separate three-leg parlays from six players.
         $sunday = $A->apply(['action' => 'create', 'name' => 'Sunday Money', 'legs' => [
             $mk('p1', 'reb', 'over', 2.5, $ev1), $mk('p2', 'pts', 'under', 6.5, $ev1), $mk('p3', 'reb', 'under', 4.5, $ev1),
