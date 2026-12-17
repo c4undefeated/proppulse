@@ -32,5 +32,22 @@ $check('all pushes: rate safely returns zero with no decided games', $allPush['t
 $streak = pp_summarize($logs([20, 22, 21, 18]), 'reb', 20, 'over');
 $check('pushes do not break a decided-outcome hit streak', $streak['streak'] === 2);
 
-echo $fails ? "\\n{$fails} FAILED\\n" : "\\nall passed\\n";
+$pair = [
+    'legs' => [
+        ['playerId' => 'a', 'market' => 'reb', 'side' => 'over'],
+        ['playerId' => 'b', 'market' => 'reb', 'side' => 'over'],
+    ],
+];
+$game = static fn (string $date, string $team, string $opponent, float $reb) => [
+    'date' => $date, 'team' => $team, 'opponent' => $opponent, 'stats' => ['reb' => $reb],
+];
+$correlation = pp_co_hit($pair, [
+    'a' => [$game('2026-01-01', 'AAA', 'BBB', 20), $game('2026-01-02', 'AAA', 'BBB', 22), $game('2026-01-03', 'AAA', 'BBB', 18)],
+    'b' => [$game('2026-01-01', 'BBB', 'AAA', 21), $game('2026-01-02', 'BBB', 'AAA', 20), $game('2026-01-03', 'BBB', 'AAA', 25)],
+], ['a:reb' => 20, 'b:reb' => 20]);
+$check('correlation: each leg counts its own pushes', $correlation['pushesA'] === 1 && $correlation['pushesB'] === 1);
+$check('correlation: co-hit denominator excludes either-leg pushes', $correlation['shared'] === 3 && $correlation['paired'] === 1 && $correlation['coHits'] === 0);
+$check('correlation: individual rates exclude their own pushes', abs($correlation['rateA'] - 0.5) < 0.000001 && $correlation['rateB'] === 1.0);
+
+echo $fails ? "\n{$fails} FAILED\n" : "\nall passed\n";
 exit($fails ? 1 : 0);
