@@ -56,7 +56,7 @@ final class PropLinePlayers
         // One entry per player in this feed: PropLine id (or name), team, markets.
         $seen = [];
         foreach ($rows as $r) {
-            $key = $r['plId'] ?? ('name:' . pp_normalize_name($r['player']));
+            $key = $r['plId'] ?? ('name:' . pp_normalize_name($r['player']) . '|team:' . pp_normalize_name((string) ($r['plTeam'] ?? '')));
             $seen[$key] ??= ['plId' => $r['plId'] ?? null, 'name' => $r['player'], 'team' => $r['plTeam'] ?? null, 'markets' => []];
             $seen[$key]['markets'][$r['market']] = true;
         }
@@ -102,7 +102,8 @@ final class PropLinePlayers
         }
 
         foreach ($rows as &$r) {
-            $r['playerId'] = $ids[$r['plId'] ?? ('name:' . pp_normalize_name($r['player']))] ?? null;
+            $key = $r['plId'] ?? ('name:' . pp_normalize_name($r['player']) . '|team:' . pp_normalize_name((string) ($r['plTeam'] ?? '')));
+            $r['playerId'] = $ids[$key] ?? null;
         }
         unset($r);
         return ['rows' => $rows, 'added' => $added];
