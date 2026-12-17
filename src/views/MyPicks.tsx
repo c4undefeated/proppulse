@@ -285,7 +285,7 @@ function SinglesView() {
       <p className="order-3 flex items-start gap-2 px-1 text-xs text-muted">
         <Lock size={13} className="mt-0.5 shrink-0 text-teal" aria-hidden />
         <span>
-          Picks are saved only on this device (no account, nothing sent to our server). Export a backup before clearing browser data.
+          Single picks are saved only on this device (not sent to our server). Export a backup before clearing browser data. Named parlays are different: they are saved to your account and settle on the server.
           {!storageOk && <span className="text-warn"> Browser storage is unavailable, so picks will be lost when you close this tab.</span>}
         </span>
       </p>

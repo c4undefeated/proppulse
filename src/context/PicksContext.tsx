@@ -2,12 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { PickRecord } from '../data/types';
 
 /**
- * My Picks storage.
+ * Single-pick storage (My Picks → Single picks).
  *
- * PropPulse has no user accounts, so picks live only in this browser's localStorage: they are
- * never sent to the server and nobody else can see them. A live-data pick with a known game
- * settles itself from PropLine's box score once its result is certain (see LiveContext); demo
- * data never decides whether a real bet won, and the user can always change a status.
+ * Single picks live only in this browser's localStorage: they are never sent to the server and
+ * nobody else can see them. A live-data pick with a known game settles itself in the browser from
+ * PropLine's box score once its result is certain, including pushes (see LiveContext); demo data
+ * never decides whether a real bet won, and the user can always change a status.
+ *
+ * Named parlays are different: they are stored on the server against the signed-in account and
+ * settled there (ParlaysContext, api/parlays.php, api/lib/parlays.php).
  */
 const STORAGE_KEY = 'proppulse.picks.v1';
 
