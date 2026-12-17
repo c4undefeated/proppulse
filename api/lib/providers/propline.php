@@ -204,11 +204,11 @@ final class PropLineProvider implements OddsProvider
                     if (isset($mk['line_type']) && $mk['line_type'] !== 'main') {
                         continue;
                     }
-                    foreach (self::pairs($market, $mk['outcomes']) as $player => $pair) {
+                    foreach (self::pairs($market, $mk['outcomes']) as $pair) {
                         $quotes[] = [
                             'eventId' => $eventId,
                             'commence' => $commence,
-                            'player' => $player,
+                            'player' => $pair['player'],
                             'market' => $market,
                             'book' => $book,
                             'line' => $pair['line'],
@@ -409,13 +409,13 @@ final class PropLineProvider implements OddsProvider
      * One main over/under pair per player for one book + market.
      *
      * @param array<int, mixed> $outcomes
-     * @return array<string, array{line:float, over:int, under:int, plId:?string, plTeam:?string}>
+     * @return array<int, array{player:string, line:float, over:int, under:int, plId:?string, plTeam:?string}>
      */
     private static function pairs(string $market, array $outcomes): array
     {
         $yesNo = in_array($market, self::YES_NO_MARKETS, true);
-        /** @var array<string, array<string, array{over?:int, under?:int}>> $byPlayer player → point → sides */
-        $byPlayer = [];
+        /** @var array<string, array<string, array{over?:int, under?:int}>> $byIdentity identity → point → sides */
+        $byIdentity = [];
         $meta = [];
         foreach ($outcomes as $o) {
             if (!is_array($o) || !empty($o['suspended_at']) || !is_numeric($o['price'] ?? null)) {
@@ -453,17 +453,22 @@ final class PropLineProvider implements OddsProvider
             if ($side === null || $player === '') {
                 continue;
             }
-            $byPlayer[$player][$pointKey][$side] = $price;
-            if (is_string($o['player_id'] ?? null) && $o['player_id'] !== '') {
-                $meta[$player]['plId'] ??= $o['player_id'];
-            }
-            if (is_string($o['player_team'] ?? null) && $o['player_team'] !== '') {
-                $meta[$player]['plTeam'] ??= $o['player_team'];
-            }
+            // Names are display labels, not unique player identifiers. Prefer PropLine's stable
+            // player id; when it is absent, include the team in the fallback identity so same-name
+            // players on opposing teams cannot have their prices combined.
+            $plId = is_string($o['player_id'] ?? null) && $o['player_id'] !== '' ? $o['player_id'] : null;
+            $plTeam = is_string($o['player_team'] ?? null) && $o['player_team'] !== '' ? $o['player_team'] : null;
+            $identity = $plId !== null
+                ? 'id:' . $plId
+                : 'name:' . pp_normalize_name($player) . '|team:' . pp_normalize_name($plTeam ?? '');
+            $byIdentity[$identity][$pointKey][$side] = $price;
+            $meta[$identity]['player'] = $player;
+            $meta[$identity]['plId'] ??= $plId;
+            $meta[$identity]['plTeam'] ??= $plTeam;
         }
 
         $out = [];
-        foreach ($byPlayer as $player => $points) {
+        foreach ($byIdentity as $identity => $points) {
             $best = null;
             foreach ($points as $pointKey => $sides) {
                 if (!isset($sides['over'])) {
@@ -482,7 +487,11 @@ final class PropLineProvider implements OddsProvider
             }
             if ($best !== null) {
                 unset($best['gap']);
-                $out[$player] = $best + ['plId' => $meta[$player]['plId'] ?? null, 'plTeam' => $meta[$player]['plTeam'] ?? null];
+                $out[] = $best + [
+                    'player' => $meta[$identity]['player'],
+                    'plId' => $meta[$identity]['plId'] ?? null,
+                    'plTeam' => $meta[$identity]['plTeam'] ?? null,
+                ];
             }
         }
         return $out;
