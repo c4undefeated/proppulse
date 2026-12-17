@@ -252,8 +252,8 @@ export function PlayerLab() {
                 sub={summary.total ? `${summary.hits}/${summary.total}${summary.pushes ? ` · ${summary.pushes} push` : ''}` : summary.pushes ? `${summary.pushes} push` : undefined}
                 tone={!summary.total ? 'plain' : summary.rate >= 0.6 ? 'pos' : summary.rate <= 0.4 ? 'neg' : 'plain'}
               />
-              <StatTile label="Average" info="average" value={summary.total ? fmtNum(summary.avg) : '—'} sub={summary.total ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.total ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
-              <StatTile label="Median" info="average" value={summary.total ? fmtNum(summary.median) : '—'} sub={summary.streak > 1 ? `${summary.streak} straight` : undefined} />
+              <StatTile label="Average" info="average" value={summary.total + summary.pushes ? fmtNum(summary.avg) : '—'} sub={summary.total + summary.pushes ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.total && !summary.pushes ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
+              <StatTile label="Median" info="average" value={summary.total + summary.pushes ? fmtNum(summary.median) : '—'} sub={summary.streak > 1 ? `${summary.streak} straight` : undefined} />
               <div className="bento-inset px-4 py-3">
                 <p className="eyebrow flex items-center gap-1">
                   Trend <InfoTip term="trend" />
