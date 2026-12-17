@@ -62,6 +62,10 @@ $id = (string) ($_SERVER['HTTP_WEBHOOK_ID'] ?? '');
 $check = pp_webhook_verify((string) WHOP_WEBHOOK_SECRET, $id, (string) ($_SERVER['HTTP_WEBHOOK_TIMESTAMP'] ?? ''), (string) ($_SERVER['HTTP_WEBHOOK_SIGNATURE'] ?? ''), $raw, time());
 if ($check !== true) {
     error_log('[PropPulse] whop-webhook refused: ' . $check);
+    try {
+        pp_ops_event(pp_db(), 'webhook_refused', (string) $check);
+    } catch (Throwable) {
+    }
     $respond(401, ['ok' => false, 'error' => 'Invalid signature']);
 }
 
@@ -119,5 +123,10 @@ try {
     $respond(200, ['ok' => true, 'type' => $type, 'handled' => $handled]);
 } catch (Throwable $e) {
     error_log('[PropPulse] whop-webhook ' . $type . ': ' . $e->getMessage());
+    // Counted for the alerts (api/lib/monitor.php); event type and error class only, no payload.
+    try {
+        pp_ops_event(pp_db(), 'webhook_failed', $type . ': ' . $e::class);
+    } catch (Throwable) {
+    }
     $respond(500, ['ok' => false, 'error' => 'Processing failed; Whop will retry']);
 }

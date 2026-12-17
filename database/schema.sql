@@ -391,11 +391,14 @@ CREATE TABLE IF NOT EXISTS whop_memberships (
   cancel_at_period_end  TINYINT(1)    NOT NULL DEFAULT 0,
   trial_ends_at         DATETIME      NULL,                      -- UTC
   current_period_end    DATETIME      NULL,                      -- UTC: renewal, or end of access once canceled
+  refreshed_at          DATETIME      NULL,                      -- UTC: last time Whop's API was asked (rate limit: 10 min per user)
+  refresh_error         VARCHAR(160)  NULL,                      -- why the last Whop check failed (no secrets); NULL after a good one
   created_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at            TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY ux_whop_user (whop_user_id),
-  KEY ix_whop_membership (membership_id)
+  KEY ix_whop_membership (membership_id),
+  KEY ix_whop_period (current_period_end)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS whop_webhook_events (
@@ -465,4 +468,27 @@ CREATE TABLE IF NOT EXISTS parlay_legs (
   UNIQUE KEY ux_leg_prop (parlay_id, player_id, market),
   KEY ix_leg_event (sport, event_id),
   CONSTRAINT fk_leg_parlay FOREIGN KEY (parlay_id) REFERENCES parlays (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------------------------
+-- Operations (api/lib/monitor.php). ops_state: small key/value store for scheduled jobs (when the
+-- daily membership reconciliation last ran, when an alert was last sent, so alerts are throttled).
+-- ops_events: an append-only log of operational failures the alerts read (Whop webhook failures,
+-- membership reconciliation errors, settlement runs). Neither holds secrets or customer details:
+-- detail is a short technical message, never an email, name or token.
+-- ------------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ops_state (
+  k           VARCHAR(64)   NOT NULL,
+  v           VARCHAR(255)  NOT NULL DEFAULT '',
+  updated_at  DATETIME      NOT NULL,                        -- UTC
+  PRIMARY KEY (k)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ops_events (
+  id          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  kind        VARCHAR(32)   NOT NULL,                        -- webhook_failed | reconcile_failed | settle_run | …
+  detail      VARCHAR(255)  NOT NULL DEFAULT '',
+  created_at  DATETIME      NOT NULL,                        -- UTC
+  PRIMARY KEY (id),
+  KEY ix_ops_events_kind (kind, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

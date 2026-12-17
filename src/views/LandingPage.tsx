@@ -6,7 +6,8 @@ import { MiniBars } from '../components/ui/MiniBars';
 import { useAuth } from '../context/AuthContext';
 import { LEAGUES } from '../data/constants';
 import type { Sport } from '../data/types';
-import { signInUrl, signOut, statusLabel } from '../lib/auth';
+import { MembershipRecovery } from '../components/account/MembershipRecovery';
+import { membershipAction, signInUrl, signOut } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { API_BASE } from '../lib/dataSource';
 import { loadSample, type Sample } from '../lib/landingSample';
@@ -164,10 +165,13 @@ export function LandingPage() {
     if (pricingRef.current) io.observe(pricingRef.current);
     return () => io.disconnect();
   }, []);
-  const showSticky = !!checkoutUrl && !heroVisible && !pricingVisible && !(signedIn && me?.status === 'past_due');
+  const showSticky = !!checkoutUrl && (!(signedIn && me && !me.active) || membershipAction(me).primary === 'checkout') && !heroVisible && !pricingVisible && !(signedIn && me?.status === 'past_due');
 
+  // A signed-in member without access sees checkout only once Whop has confirmed there is no
+  // membership (MembershipRecovery offers Refresh membership first): never straight to checkout.
+  const checkoutAllowed = !(signedIn && me && !me.active) || membershipAction(me).showCheckout;
   const trialCta = (big = false) =>
-    checkoutUrl ? (
+    !checkoutAllowed ? null : checkoutUrl ? (
       <a className={cn('pill pill-volt', big && 'h-12 px-6 text-base')} href={checkoutUrl} target="_blank" rel="noopener noreferrer">
         Start 3-day free trial <ArrowRight size={big ? 18 : 15} />
       </a>
@@ -220,25 +224,8 @@ export function LandingPage() {
         ) : null}
 
         {signedIn && me && !me.active && (
-          <div role="status" className="bento mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="eyebrow">Signed in{me.email ? ` as ${me.email}` : ''}</p>
-              <p className="mt-1 font-display text-base font-semibold">Membership: {statusLabel(me)}</p>
-              <p className="mt-1 text-sm text-muted">
-                {me.status === 'past_due'
-                  ? 'Your last payment did not go through. Update your payment method on Whop to get back in.'
-                  : 'Start the free trial (or renew) with the same Whop account and your dashboard opens right away.'}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              {me.status === 'past_due' ? (
-                <a className="pill pill-volt" href={me.manageUrl} target="_blank" rel="noopener noreferrer">
-                  Update payment
-                </a>
-              ) : (
-                trialCta()
-              )}
-            </div>
+          <div role="status" className="bento mt-6">
+            <MembershipRecovery me={me} layout="inline" checkoutLabel="Start free trial or renew" />
           </div>
         )}
 

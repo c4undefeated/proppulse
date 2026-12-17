@@ -386,6 +386,15 @@ if (!$dryRun && ($want('propline') || $want('odds'))) {
     }
 }
 
+// ------------------------------------------------------------ scheduled jobs (api/lib/jobs.php)
+// Membership reconciliation, parlay settlement, prediction capture and monitoring. Only on a full
+// cron run (no task flags, not a dry run); never allowed to fail the sync.
+if (!$dryRun && !$explicit) {
+    $log->info('== jobs ==');
+    require_once __DIR__ . '/lib/jobs.php';
+    pp_run_jobs($db, $log, pp_default_jobs());
+}
+
 $log->info("Done · {$http->requests} HTTP request(s)");
 flock($lock, LOCK_UN);
 exit($exit);
