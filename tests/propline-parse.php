@@ -86,6 +86,19 @@ $check('same-name players remain separate by PropLine id', count($duplicateNames
     && array_column($duplicateNames, 'plId') === ['nhl:1001', 'nhl:2002']
     && array_column($duplicateNames, 'line') === [2.5, 3.5]);
 
+$duplicateNamesNoId = PropLineProvider::parse('NHL', [[
+    'id' => '9003', 'commence_time' => '2026-12-16T00:00:00Z', 'home_team' => 'Toronto Maple Leafs', 'away_team' => 'Utah Mammoth',
+    'bookmakers' => [['key' => 'draftkings', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
+        ['name' => 'Over', 'description' => 'Alex Smith', 'price' => -115, 'point' => 1.5, 'player_team' => 'Toronto Maple Leafs'],
+        ['name' => 'Under', 'description' => 'Alex Smith', 'price' => -105, 'point' => 1.5, 'player_team' => 'Toronto Maple Leafs'],
+        ['name' => 'Over', 'description' => 'Alex Smith', 'price' => 110, 'point' => 3.5, 'player_team' => 'Utah Mammoth'],
+        ['name' => 'Under', 'description' => 'Alex Smith', 'price' => -130, 'point' => 3.5, 'player_team' => 'Utah Mammoth'],
+    ]]]]],
+]]);
+$check('same-name players without ids remain separate by team', count($duplicateNamesNoId) === 2
+    && array_column($duplicateNamesNoId, 'line') === [1.5, 3.5]
+    && array_column($duplicateNamesNoId, 'plTeam') === ['Toronto Maple Leafs', 'Utah Mammoth']);
+
 $cz = PropLineProvider::parse('NHL', [array_merge($ev[0], ['bookmakers' => [['key' => 'caesars', 'markets' => [['key' => 'player_shots_on_goal', 'outcomes' => [
     ['name' => 'Over', 'description' => 'Cale Makar', 'price' => -125, 'point' => 2.5], ['name' => 'Under', 'description' => 'Cale Makar', 'price' => -105, 'point' => 2.5]]]]]]])]);
 $check('props: Caesars quote kept as caesars', count($cz) === 1 && ($cz[0]['book'] ?? null) === 'caesars' && ($cz[0]['over'] ?? null) === -125);
