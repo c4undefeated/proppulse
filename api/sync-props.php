@@ -291,7 +291,7 @@ foreach ($sports as $sport) {
                 $plState['history'][$sport] = $hist['state'];
                 if ($hist['requests']) {
                     $log->info("  results: {$hist['finals']} final games read ({$hist['requests']} request(s))"
-                        . (($hist['state']['next'] ?? '') <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
+                        . (($hist['state']['next'] ?? '') !== '' && $hist['state']['next'] <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
                 }
             }
 
