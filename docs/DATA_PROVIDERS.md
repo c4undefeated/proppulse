@@ -51,6 +51,7 @@ One sportsbook price for one player prop:
 
 `api/lib/providers/propline.php`, built from PropLine's official reference (https://prop-line.com/llms-full.txt):
 
+* **CLI memory:** the scheduled CLI worker raises PHP's memory limit to 512 MB before loading the app because bulk odds JSON expands substantially when decoded into PHP arrays. This adds no provider requests and does not change web-request limits. The HTTP client releases the raw response buffer after decoding, and the PropLine adapter releases the upstream event tree after normalization.
 * **Request:** one call per league and sync run: `GET https://api.prop-line.com/v1/sports/{sport_key}/odds?markets=…&bookmakers=fanduel,draftkings,betmgm,fanatics,bet365,pinnacle`, with the key in the `X-API-Key` header and gzip on. Six leagues means six requests per run; the free plan allows 1,000 a day, so a sync every 15 minutes (576 a day) fits. The remaining daily quota (`X-Daily-Remaining`) is saved in `sync_runs.quota_remaining`.
 * **Leagues:** `football_nfl`, `basketball_nba`, `baseball_mlb`, `hockey_nhl`, `soccer_epl`, `mma_ufc`.
 * **Markets:** the same keys as The Odds API for NFL, NBA, MLB and NHL, plus `anytime_goal_scorer` (EPL), `player_significant_strikes` and `player_takedowns` (UFC). PropLine has no player-level shots or shots-on-target markets for soccer, so those EPL props stay empty.

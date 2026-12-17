@@ -88,7 +88,11 @@ final class HttpClient
             if ($status < 200 || $status >= 300) {
                 throw new RuntimeException("HTTP $status for " . self::redact($url) . ': ' . substr((string) $body, 0, 300));
             }
-            return json_decode((string) $body, true, 512, JSON_THROW_ON_ERROR);
+            // Release the raw response buffer as soon as decoding completes. The decoded
+            // structure is what callers need; retaining both wastes memory during large feeds.
+            $decoded = json_decode((string) $body, true, 512, JSON_THROW_ON_ERROR);
+            unset($body);
+            return $decoded;
         }
     }
 

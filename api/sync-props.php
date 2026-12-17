@@ -36,6 +36,12 @@
  */
 declare(strict_types=1);
 
+// PropLine's bulk odds payloads can decode into a much larger PHP array than their wire size.
+// Raise the CLI worker limit before loading the application; leave web requests unchanged.
+if (PHP_SAPI === 'cli') {
+    @ini_set('memory_limit', '512M');
+}
+
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/sync.php';
 
@@ -102,7 +108,7 @@ try {
 
 $http = new HttpClient();
 $exit = 0;
-$log->info('PropPulse sync · ' . (realpath(__FILE__) ?: __FILE__) . ' · PHP ' . PHP_VERSION . ($dryRun ? ' · DRY RUN: nothing is written' : ''));
+$log->info('PropPulse sync · ' . (realpath(__FILE__) ?: __FILE__) . ' · PHP ' . PHP_VERSION . ' · memory ' . (ini_get('memory_limit') ?: 'unknown') . ($dryRun ? ' · DRY RUN: nothing is written' : ''));
 
 // ------------------------------------------------------------ tracked roster (once per run)
 // PropLine prices are matched to tracked players by name, so make sure the roster exists first.
