@@ -14,9 +14,13 @@ $check = function (string $name, bool $ok) use (&$fails, &$ran): void {
     $fails += $ok ? 0 : 1;
 };
 
-$check('over/under outcomes are complementary for a non-push', 22 > 20.5 && (22 > 20.5 ? 0 : 1) === 0);
-$check('whole-number exact line is treated as a push', pp_is_push(22, 22.0));
-$check('half-point line cannot push', !pp_is_push(22, 20.5));
+$over = PredictionGrader::gradeResult(22, 20.5);
+$under = PredictionGrader::gradeResult(15, 20.5);
+$push = PredictionGrader::gradeResult(22, 22.0);
+$check('over win and under loss are complementary', $over === ['status' => 'graded', 'over' => 1, 'under' => 0]
+    && $under === ['status' => 'graded', 'over' => 0, 'under' => 1]);
+$check('whole-number exact line is recorded as a push', $push === ['status' => 'push', 'over' => null, 'under' => null]);
+$check('half-point line cannot push', PredictionGrader::gradeResult(22, 20.5)['status'] === 'graded');
 
 try {
     $db = getenv('PP_DB_NAME') ? pp_db() : null;
