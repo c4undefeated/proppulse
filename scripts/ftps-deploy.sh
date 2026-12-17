@@ -42,6 +42,7 @@ run_lftp() {
   fi
   lftp -c "
     set cmd:fail-exit true
+    set cmd:verbose true
     set ftp:ssl-force true
     set ftp:ssl-protect-data true
     set ftp:ssl-protect-list true
@@ -65,11 +66,32 @@ if [ -n "$CAT_FILE" ]; then
   exit $?
 fi
 
+# Run one upload attempt and show lftp's own output (including the server's error, e.g. a refused
+# login or connection), with the password, username and host masked so they never reach the log.
+upload_attempt() {
+  local log status=0 line
+  log=$(mktemp)
+  run_lftp "$1" >"$log" 2>&1 || status=$?
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line//"$FTP_PASSWORD"/***}
+    line=${line//"$FTP_USERNAME"/***}
+    line=${line//"$host"/***}
+    printf '%s\n' "$line"
+  done <"$log"
+  rm -f "$log"
+  if [ "$status" -ne 0 ]; then echo "lftp exited with status $status"; fi
+  return "$status"
+}
+
 echo "Uploading $LOCAL_DIR → $REMOTE_DIR over FTPS (explicit TLS, port $FTP_PORT)"
-if run_lftp ""; then
+if upload_attempt ""; then
   echo "Upload complete."
   exit 0
 fi
 echo "::warning::FTPS upload failed with default TLS settings; retrying with TLS 1.2 only"
-run_lftp "NORMAL:-VERS-TLS1.3"
-echo "Upload complete (TLS 1.2)."
+if upload_attempt "NORMAL:-VERS-TLS1.3"; then
+  echo "Upload complete (TLS 1.2)."
+  exit 0
+fi
+echo "::error::FTPS upload failed on both attempts; see the lftp messages above (check the FTP login in 20i StackCP and that FTP access is not locked)."
+exit 1
