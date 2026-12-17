@@ -9,7 +9,8 @@
  * 200 → { ok, mode: "mock"|"mysql", latestSnapshotAt: ISO|null, oddsStaleMinutes,
  *         providers: [{ key, label, role, state, lastSuccessAt, lastRunAt, lastStatus, note }],
  *         dataQuality: null (demo) | { checkedAt, level: ok|warn|error|unknown,
- *                       issues: [{ code, severity, sport, count, title }] } }
+ *                       issues: [{ code, severity, sport, count, title }] },
+ *         cron: null (demo) | { lastRunAt: ISO|null, overdue: bool } }  (overdue: no cron run in 45 min)
  */
 declare(strict_types=1);
 
@@ -106,9 +107,21 @@ pp_run(function (): array {
         }
     }
 
+    // When the cron's scheduled jobs last ran (api/lib/jobs.php). An external uptime monitor can
+    // alert on cron.overdue = true (a keyword check), as a second net behind HEARTBEAT_URL.
+    $cron = null;
+    if (!USE_MOCK_DATA) {
+        try {
+            $last = pp_db()->query("SELECT v FROM ops_state WHERE k = 'cron:last'")->fetchColumn() ?: null;
+            $cron = ['lastRunAt' => $last, 'overdue' => $last === null || strtotime((string) $last) < time() - 45 * 60];
+        } catch (Throwable) {
+            $cron = null;
+        }
+    }
     return [
         'ok' => true,
         'mode' => USE_MOCK_DATA ? 'mock' : 'mysql',
+        'cron' => $cron,
         'dataQuality' => $quality,
         'latestSnapshotAt' => USE_MOCK_DATA ? null : $iso($latest),
         'oddsStaleMinutes' => (int) ODDS_STALE_MINUTES,

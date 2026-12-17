@@ -15,6 +15,7 @@ if (getenv('PP_USE_MOCK_DATA') === false) {
 $secret = str_repeat('s', 64);
 putenv('PP_SESSION_SECRET=' . $secret);
 require __DIR__ . '/../api/lib/bootstrap.php';
+require_once __DIR__ . '/../api/lib/ops.php';
 
 $fails = 0;
 $ran = 0;
@@ -50,6 +51,7 @@ $env = [
     'PP_WHOP_API_KEY' => 'fake-whop-key',
     'PP_WHOP_CLIENT_ID' => 'app_test',
     'PP_WHOP_CHECKOUT_URL' => 'https://whop.com/checkout/test',
+    'PP_WHOP_WEBHOOK_SECRET' => 'ws_test_webhook_secret_0123456789',
 ];
 foreach (['PP_DB_HOST', 'PP_DB_PORT', 'PP_DB_NAME', 'PP_DB_USER', 'PP_DB_PASS'] as $k) {
     $env[$k] = (string) getenv($k);
@@ -126,6 +128,33 @@ try {
     [, $r] = $req('POST', 'api/membership-refresh.php', $json, '{}');
     $check('http: Refresh after renewing → active', ($r['result'] ?? null) === 'updated' && ($r['active'] ?? null) === true);
 
+    // Whop webhook while Whop's API is down: 500 so Whop retries, failure recorded for the alerts;
+    // the retry (same webhook id) succeeds once Whop is back; a duplicate is acknowledged only.
+    $hookUser = 'user_w' . bin2hex(random_bytes(4));
+    $hook = function (string $id) use ($req, $hookUser): array {
+        $body = json_encode(['id' => $id, 'type' => 'membership.went_valid', 'data' => ['id' => 'mem_w', 'user_id' => $hookUser, 'status' => 'active']]);
+        $ts = (string) time();
+        $sig = base64_encode(hash_hmac('sha256', "$id.$ts.$body", 'ws_test_webhook_secret_0123456789', true));
+        return $req('POST', 'api/whop-webhook.php', ['Content-Type: application/json', "webhook-id: $id", "webhook-timestamp: $ts", "webhook-signature: v1,$sig"], $body);
+    };
+    $before = pp_ops_count($db, 'webhook_failed', 3600);
+    $setWhop('down', []);
+    $hid = 'msg_' . bin2hex(random_bytes(6));
+    [$code] = $hook($hid);
+    $check('http: webhook with Whop down → 500 (Whop retries)', $code === 500);
+    $check('http: webhook failure recorded for the alerts', pp_ops_count($db, 'webhook_failed', 3600) === $before + 1);
+    $setWhop('ok', [$hookUser => [['id' => 'mem_w', 'status' => 'active', 'current_period_end' => $iso(time() + 30 * 86400)]]]);
+    [$code] = $hook($hid);
+    $q = $db->prepare('SELECT status FROM whop_memberships WHERE whop_user_id = ?');
+    $q->execute([$hookUser]);
+    $check('http: the retried webhook stores the membership', $code === 200 && $q->fetchColumn() === 'active');
+    [$code, $dup] = $hook($hid);
+    $check('http: a duplicate delivery is acknowledged without reprocessing', $code === 200 && ($dup['duplicate'] ?? false) === true);
+    [$code] = $req('POST', 'api/whop-webhook.php', ['Content-Type: application/json', 'webhook-id: x', 'webhook-timestamp: ' . time(), 'webhook-signature: v1,AAAA'], '{}');
+    $check('http: a forged webhook is refused', $code === 401);
+    $db->prepare('DELETE FROM whop_memberships WHERE whop_user_id = ?')->execute([$hookUser]);
+    $db->prepare('DELETE FROM whop_webhook_events WHERE webhook_id = ?')->execute([$hid]);
+
     // D5: a started game is served flagged "started" (lines closed) and never ranked.
     $op = 'X-Sync-Token: ' . str_repeat('y', 64);
     $pidS = 'hs' . bin2hex(random_bytes(3));
@@ -166,6 +195,7 @@ try {
         proc_terminate($p);
     }
     @unlink($state);
+    $db->exec("DELETE FROM ops_events WHERE kind IN ('webhook_failed', 'webhook_refused', 'reconcile_failed') AND created_at >= UTC_TIMESTAMP() - INTERVAL 1 HOUR");
 }
 
 echo "\nhttp integration tests: $ran ran\n";

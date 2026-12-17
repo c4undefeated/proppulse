@@ -110,6 +110,10 @@ $__defaults = [
     'ADMIN_SEED_EMAIL' => '',
     'ADMIN_SEED_HASH' => '',
 
+    // ---------------------------------------------------------------- monitoring (api/lib/monitor.php)
+    'HEARTBEAT_URL' => '',           // pinged on every cron run (dead-man's switch: alerts when pings stop)
+    'ALERT_WEBHOOK_URL' => '',       // Slack / Discord / generic incoming webhook for alerts ('' = PHP error log only)
+
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,
     'PROPS_STALE_HOURS' => 6,          // hide props whose event started more than N hours ago

@@ -61,5 +61,20 @@ function pp_default_jobs(): array
             }
             return $r['legs'] === 0 ? 'nothing pending' : "{$r['legs']} started leg(s) · {$r['settled']} settled ({$r['fromLogs']} from game logs) · {$r['waiting']} waiting · {$r['missing']} awaiting box score" . ($r['quotaBlocked'] ? ' · PropLine quota reserve reached' : '');
         },
+        'monitor' => function (PDO $db): string {
+            require_once __DIR__ . '/monitor.php';
+            pp_ops_set($db, 'cron:last', gmdate('Y-m-d\TH:i:s\Z'));
+            $audit = (new DataQuality($db))->audit();
+            $events = [];
+            foreach (['webhook_failed', 'reconcile_failed', 'settle_quota', 'job_failed'] as $kind) {
+                $events[$kind] = pp_ops_count($db, $kind, 3600);
+            }
+            $r = pp_alerts_dispatch($db, pp_alerts_evaluate($audit, $events), pp_alert_webhook_sender());
+            // Old operational events are not needed after a month.
+            $db->exec('DELETE FROM ops_events WHERE created_at < UTC_TIMESTAMP() - INTERVAL 30 DAY LIMIT 5000');
+            $hb = pp_heartbeat_ping();
+            return "{$r['firing']} alert(s) active · {$r['sent']} sent · {$r['resolved']} resolved"
+                . ($hb === 0 ? ' · no HEARTBEAT_URL' : " · heartbeat HTTP $hb");
+        },
     ];
 }
