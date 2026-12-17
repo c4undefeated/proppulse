@@ -50,7 +50,7 @@ try {
     $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status)
         VALUES ('NBA', ?, 'Los Angeles Lakers', 'Golden State Warriors', 'LAL', 'GSW', ?, 'final')")->execute([$ev, $at($start)]);
     $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status)
-        VALUES ('NBA', ?, 'Los Angeles Lakers', 'Golden State Warriors', 'LAL', 'GSW', ?, 'final')")->execute([$evBad, $at($start)]);
+        VALUES ('NBA', ?, 'Boston Celtics', 'Toronto Raptors', 'BOS', 'TOR', ?, 'final')")->execute([$evBad, $at($start)]);
     $db->prepare("INSERT INTO player_game_logs (player_id, sport, season, game_date, team, opponent, position, pts, source)
         VALUES (?, 'NBA', 2026, ?, 'LAL', 'GSW', 'PG', 22, 'test')")->execute([$pid, $day]);
 
