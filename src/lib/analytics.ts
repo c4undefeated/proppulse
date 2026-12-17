@@ -35,8 +35,12 @@ export const devig = (over: number, under: number, side: Side): number => {
 };
 
 // ------------------------------------------------------------------------------- log math
+/** Exact landings on whole-number sportsbook lines are pushes, not wins or losses. */
+export const isPush = (value: number, threshold: number): boolean =>
+  Number.isInteger(threshold) && value === threshold;
+
 export const isHit = (value: number, threshold: number, side: Side): boolean =>
-  side === 'over' ? value >= threshold : value < threshold;
+  !isPush(value, threshold) && (side === 'over' ? value > threshold : value < threshold);
 
 export const median = (vals: number[]): number => {
   if (!vals.length) return 0;
@@ -49,26 +53,31 @@ export const mean = (vals: number[]): number => (vals.length ? vals.reduce((a, b
 
 export interface HitSummary {
   hits: number;
+  /** Decided games; pushes are excluded from the hit-rate denominator. */
   total: number;
+  pushes: number;
   rate: number;
   avg: number;
   median: number;
-  streak: number; // consecutive hits from most recent game
+  streak: number; // consecutive decided hits from most recent game (pushes are neutral)
 }
 
 /** `logs` must be sorted most-recent first. */
 export const summarize = (logs: GameLog[], market: StatKey, threshold: number, side: Side): HitSummary => {
   const vals = logs.map((l) => l.stats[market]).filter((v): v is number => typeof v === 'number');
-  const hits = vals.filter((v) => isHit(v, threshold, side)).length;
+  const pushes = vals.filter((v) => isPush(v, threshold)).length;
+  const decided = vals.filter((v) => !isPush(v, threshold));
+  const hits = decided.filter((v) => isHit(v, threshold, side)).length;
   let streak = 0;
-  for (const v of vals) {
+  for (const v of decided) {
     if (isHit(v, threshold, side)) streak++;
     else break;
   }
   return {
     hits,
-    total: vals.length,
-    rate: vals.length ? hits / vals.length : 0,
+    total: decided.length,
+    pushes,
+    rate: decided.length ? hits / decided.length : 0,
     avg: mean(vals),
     median: median(vals),
     streak,
@@ -313,6 +322,9 @@ export const evRows = (idx: DataIndex, props: PropLine[]): EvRow[] => {
 export interface CorrelationStats {
   pair: CorrelationPair;
   shared: number; // games where both legs have a value
+  pushesA: number;
+  pushesB: number;
+  paired: number; // games where neither leg pushed; denominator for co-hit rate
   coHits: number;
   coHitRate: number;
   rateA: number;
@@ -341,15 +353,20 @@ export const correlationStats = (
   const lb = lines?.[`${b.playerId}:${b.market}`] ?? legLine(idx, b.playerId, b.market);
   // Without a posted line for either leg there is nothing to measure: report zero shared games
   // (callers hide pairs with too few samples) instead of testing against an invented line.
-  if (la === null || lb === null) return { pair, shared: 0, coHits: 0, coHitRate: 0, rateA: 0, rateB: 0, lift: 1 };
+  if (la === null || lb === null) return { pair, shared: 0, pushesA: 0, pushesB: 0, paired: 0, coHits: 0, coHitRate: 0, rateA: 0, rateB: 0, lift: 1 };
   const logsA = new Map((idx.logsByPlayer.get(a.playerId) ?? []).map((l) => [l.date, l]));
   const logsB = idx.logsByPlayer.get(b.playerId) ?? [];
   const teamA = idx.players.get(a.playerId)?.team ?? '';
   const teamB = idx.players.get(b.playerId)?.team ?? '';
   let shared = 0;
+  let pushesA = 0;
+  let pushesB = 0;
+  let paired = 0;
   let coHits = 0;
   let hitsA = 0;
   let hitsB = 0;
+  let decidedA = 0;
+  let decidedB = 0;
   logsB.forEach((lB) => {
     const lA = logsA.get(lB.date);
     // Only games the two played in together (teammates or opponents), not two games on one date.
@@ -358,16 +375,27 @@ export const correlationStats = (
     const vb = lB.stats[b.market];
     if (va === undefined || vb === undefined) return;
     shared++;
-    const ha = isHit(va, la, a.side);
-    const hb = isHit(vb, lb, b.side);
-    if (ha) hitsA++;
-    if (hb) hitsB++;
-    if (ha && hb) coHits++;
+    const pushA = isPush(va, la);
+    const pushB = isPush(vb, lb);
+    if (pushA) pushesA++;
+    else {
+      decidedA++;
+      if (isHit(va, la, a.side)) hitsA++;
+    }
+    if (pushB) pushesB++;
+    else {
+      decidedB++;
+      if (isHit(vb, lb, b.side)) hitsB++;
+    }
+    if (!pushA && !pushB) {
+      paired++;
+      if (isHit(va, la, a.side) && isHit(vb, lb, b.side)) coHits++;
+    }
   });
-  const rateA = shared ? hitsA / shared : 0;
-  const rateB = shared ? hitsB / shared : 0;
-  const coHitRate = shared ? coHits / shared : 0;
-  return { pair, shared, coHits, coHitRate, rateA, rateB, lift: rateA && rateB ? coHitRate / (rateA * rateB) : 1 };
+  const rateA = decidedA ? hitsA / decidedA : 0;
+  const rateB = decidedB ? hitsB / decidedB : 0;
+  const coHitRate = paired ? coHits / paired : 0;
+  return { pair, shared, pushesA, pushesB, paired, coHits, coHitRate, rateA, rateB, lift: rateA && rateB ? coHitRate / (rateA * rateB) : 1 };
 };
 
 /** Co-hit stats for two arbitrary legs (used by the slip builder). */
