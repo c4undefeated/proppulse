@@ -56,7 +56,7 @@ try {
     $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status)
         VALUES ('NBA', ?, 'Boston Celtics', 'Toronto Raptors', 'BOS', 'TOR', ?, 'final')")->execute([$evBad, $at($start)]);
     $db->prepare("INSERT INTO player_game_logs (player_id, sport, season, game_date, team, opponent, position, pts, source)
-        VALUES (?, 'NBA', 2026, ?, 'LAL', 'GSW', 'PG', 22, 'test')")->execute([$pid, $day]);
+        VALUES (?, 'NBA', 2026, ?, 'LAL', 'GSW', 'PG', 22, 'manual')")->execute([$pid, $day]);
 
     // Two outcomes for the same game: one winning over and one exact-line push.
     $digest = hash('sha256', '{}');
