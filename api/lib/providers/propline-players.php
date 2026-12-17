@@ -48,7 +48,7 @@ final class PropLinePlayers
             if ($p['propline_id']) {
                 $byPl[$p['propline_id']] = $p;
             }
-            foreach (array_filter([$p['full_name'], $p['odds_api_name']]) as $n) {
+            foreach (array_unique(array_filter([$p['full_name'], $p['odds_api_name']])) as $n) {
                 $byName[pp_normalize_name((string) $n)][] = $p;
             }
         }
@@ -64,6 +64,7 @@ final class PropLinePlayers
         $ids = [];
         $added = 0;
         $setPl = $this->db->prepare('UPDATE players SET propline_id = ? WHERE id = ? AND propline_id IS NULL');
+        $refreshTeam = $this->db->prepare('UPDATE players SET team = ?, team_name = ? WHERE id = ?');
         $relist = $this->db->prepare('UPDATE players SET is_tracked = 1, markets = ?, team = IF(? = \'\', team, ?), team_name = IF(? = \'\', team_name, ?) WHERE id = ?');
         foreach ($seen as $key => $s) {
             $team = $s['team'] !== null ? (pp_team_abbr($sport, $s['team']) ?? '') : '';
@@ -71,22 +72,55 @@ final class PropLinePlayers
                 $team = pp_dst_team($s['name']) ?? ''; // PropLine sends no team for "SF 49ers D/ST"
             }
             $p = $s['plId'] !== null ? ($byPl[$s['plId']] ?? null) : null;
+            $ambiguous = false;
             if ($p === null) {
-                // Same name, and the team agrees (or one side does not know it), and not already
-                // claimed by a different PropLine id.
+                // Name is only a fallback identity. Prefer one exact team match; if the feed omits
+                // the team, accept a name only when it identifies exactly one eligible player.
+                // De-duplicate aliases (full_name / odds_api_name) by PropPulse player id.
+                $eligible = [];
                 foreach ($byName[pp_normalize_name($s['name'])] ?? [] as $cand) {
-                    $teamOk = $team === '' || $cand['team'] === '' || $cand['team'] === $team;
-                    $idOk = !$cand['propline_id'] || $cand['propline_id'] === $s['plId'];
-                    if ($teamOk && $idOk) {
-                        $p = $cand;
-                        break;
+                    $idOk = !$cand['propline_id'] || ($s['plId'] !== null && $cand['propline_id'] === $s['plId']);
+                    if ($idOk) {
+                        $eligible[$cand['id']] = $cand;
                     }
+                }
+                $exact = [];
+                $unknown = [];
+                if ($team !== '') {
+                    foreach ($eligible as $cand) {
+                        if ($cand['team'] === $team) {
+                            $exact[$cand['id']] = $cand;
+                        } elseif ($cand['team'] === '') {
+                            $unknown[$cand['id']] = $cand;
+                        }
+                    }
+                    if (count($exact) === 1) {
+                        $p = reset($exact);
+                    } elseif (count($exact) > 1) {
+                        $ambiguous = true;
+                    } elseif (count($unknown) === 1) {
+                        $p = reset($unknown);
+                    } elseif (count($unknown) > 1) {
+                        $ambiguous = true;
+                    }
+                } elseif (count($eligible) === 1) {
+                    $p = reset($eligible);
+                } elseif (count($eligible) > 1) {
+                    $ambiguous = true;
                 }
                 if ($p !== null && $s['plId'] !== null && !$p['propline_id'] && $add) {
                     $setPl->execute([$s['plId'], $p['id']]);
+                    $p['propline_id'] = $s['plId'];
                 }
             }
-            if ($p === null && $add && PROPLINE_AUTO_TRACK) {
+            // A stable provider id is authoritative across trades. Refresh the roster team even
+            // for curated players; previously only auto-tracked players received team updates.
+            if ($p !== null && $add && $s['plId'] !== null && ($p['propline_id'] ?? null) === $s['plId'] && $team !== '') {
+                $teamName = PP_TEAMS[$sport][$team] ?? (string) $s['team'];
+                $refreshTeam->execute([$team, $teamName, $p['id']]);
+                $p['team'] = $team;
+            }
+            if ($p === null && !$ambiguous && $add && PROPLINE_AUTO_TRACK) {
                 $p = $this->insert($sport, $s, $team);
                 $added++;
             } elseif ($p !== null && $add && (int) $p['auto_tracked'] === 1) {
