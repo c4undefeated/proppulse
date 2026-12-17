@@ -550,6 +550,12 @@ CREATE TABLE IF NOT EXISTS predictions (
   warnings          VARCHAR(64)       NOT NULL DEFAULT '',     -- CSV of the prop's data warnings when captured
   inputs            MEDIUMTEXT        NOT NULL,                -- JSON, exact model inputs
   inputs_sha256     CHAR(64)          NOT NULL,
+  grade_status      VARCHAR(16)       NOT NULL DEFAULT 'pending', -- pending | graded | push
+  outcome_value     DECIMAL(8,2)      NULL,                    -- verified final box-score value
+  outcome_over      TINYINT(1)        NULL,                    -- 1 win / 0 loss; NULL for push or pending
+  outcome_under     TINYINT(1)        NULL,
+  graded_at         DATETIME          NULL,                    -- UTC; original prediction fields remain immutable
+  grade_note        VARCHAR(32)       NULL,                    -- ambiguous | adjacentDate | teamsUnknown | doubleheader | stat_missing
   PRIMARY KEY (id),
   UNIQUE KEY ux_prediction (sport, event_id, player_id, market, line, model_version),
   KEY ix_pred_player (player_id, market, captured_at),

@@ -46,6 +46,7 @@ jobs:
           php tests/membership.php
           php tests/monitor.php
           php tests/predictions.php
+          php tests/prediction-grading.php
 
   database:
     name: Database integration tests (disposable MySQL)

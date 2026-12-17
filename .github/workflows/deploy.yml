@@ -133,6 +133,7 @@ jobs:
           php tests/membership.php
           php tests/monitor.php
           php tests/predictions.php
+          php tests/prediction-grading.php
 
       - name: Assemble deploy_bundle/
         run: |
