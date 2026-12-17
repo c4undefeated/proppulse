@@ -32,9 +32,15 @@ function pp_devig(float $over, float $under, string $side): float
     return $side === 'over' ? $po / ($po + $pu) : $pu / ($po + $pu);
 }
 
+function pp_is_push(float $value, float $threshold): bool
+{
+    return floor($threshold) === $threshold && $value === $threshold;
+}
+
 function pp_is_hit(float $value, float $threshold, string $side): bool
 {
-    return $side === 'over' ? $value >= $threshold : $value < $threshold;
+    return !pp_is_push($value, $threshold)
+        && ($side === 'over' ? $value > $threshold : $value < $threshold);
 }
 
 function pp_median(array $vals): float
@@ -50,7 +56,7 @@ function pp_median(array $vals): float
 
 /**
  * @param array<int, array> $logs most-recent first, each with ['stats' => [...]]
- * @return array{hits:int,total:int,rate:float,avg:float,median:float,streak:int}
+ * @return array{hits:int,total:int,pushes:int,rate:float,avg:float,median:float,streak:int}
  */
 function pp_summarize(array $logs, string $market, float $threshold, string $side): array
 {
@@ -60,23 +66,33 @@ function pp_summarize(array $logs, string $market, float $threshold, string $sid
             $vals[] = (float) $l['stats'][$market];
         }
     }
-    $hits = 0;
+    $pushes = 0;
+    $decided = [];
     foreach ($vals as $v) {
+        if (pp_is_push($v, $threshold)) {
+            $pushes++;
+        } else {
+            $decided[] = $v;
+        }
+    }
+    $hits = 0;
+    foreach ($decided as $v) {
         if (pp_is_hit($v, $threshold, $side)) {
             $hits++;
         }
     }
     $streak = 0;
-    foreach ($vals as $v) {
+    foreach ($decided as $v) {
         if (!pp_is_hit($v, $threshold, $side)) {
             break;
         }
         $streak++;
     }
-    $n = count($vals);
+    $n = count($decided);
     return [
         'hits' => $hits,
         'total' => $n,
+        'pushes' => $pushes,
         'rate' => $n ? $hits / $n : 0.0,
         'avg' => $n ? array_sum($vals) / $n : 0.0,
         'median' => pp_median($vals),
