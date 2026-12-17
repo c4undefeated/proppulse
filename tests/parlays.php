@@ -97,16 +97,21 @@ try {
     echo "skip database tests: " . $e->getMessage() . "\n";
 }
 if ($db !== null) {
-    $tag = 'test:' . bin2hex(random_bytes(4));
+    $tag = 'test' . bin2hex(random_bytes(4));
     $A = new Parlays($db, $tag . ':a');
     $B = new Parlays($db, $tag . ':b');
     $past = gmdate('Y-m-d\TH:i:s\Z', time() - 3 * 3600);
     $future = gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 3600);
+    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1'];
+    $playerId = fn (string $id) => $tag . '-' . $id;
     $mk = fn (string $id, string $market, string $side, float $line, string $event, string $at = '') => [
-        'playerId' => $id, 'playerName' => ucfirst($id), 'sport' => 'NBA', 'team' => 'SAS', 'opponent' => 'CLE', 'market' => $market,
+        'playerId' => $playerId($id), 'playerName' => 'Forged ' . ucfirst($id), 'sport' => 'NBA', 'team' => 'FAKE', 'opponent' => 'CLE', 'market' => $market,
         'side' => $side, 'line' => $line, 'odds' => -110, 'book' => 'fanduel', 'eventId' => $event, 'startsAt' => $at ?: $past,
     ];
-    $box = function (string $event, string $status, array $players) use ($db): void {
+    $box = function (string $event, string $status, array $players) use ($db, $tag): void {
+        $mapped = [];
+        foreach ($players as $id => $stats) { $mapped[$tag . '-' . $id] = $stats; }
+        $players = $mapped;
         $db->prepare('REPLACE INTO live_event_stats (sport, event_id, status, home_team, away_team, home_score, away_score, players, fetched_at) VALUES (?,?,?,?,?,?,?,?,?)')
             ->execute(['NBA', $event, $status, 'San Antonio Spurs', 'Cleveland Cavaliers', 117, 113, json_encode($players), gmdate('Y-m-d H:i:s')]);
     };
@@ -123,6 +128,12 @@ if ($db !== null) {
     };
 
     try {
+        $insertPlayer = $db->prepare("INSERT INTO players (id, sport, first_name, last_name, full_name, team, position) VALUES (?, 'NBA', ?, '', ?, 'SAS', 'G')");
+        foreach ($testPlayerIds as $id) {
+            $canonical = ucfirst($id);
+            $insertPlayer->execute([$playerId($id), $canonical, $canonical]);
+        }
+        $check('db: a player id not present in the canonical player table is rejected', str_starts_with($err(fn () => $A->apply(['action' => 'create', 'name' => 'Unknown player', 'legs' => [$mk('ghost', 'pts', 'over', 9.5, $ev1)]])), '422'));
         // 1. Two separate three-leg parlays from six players.
         $sunday = $A->apply(['action' => 'create', 'name' => 'Sunday Money', 'legs' => [
             $mk('p1', 'reb', 'over', 2.5, $ev1), $mk('p2', 'pts', 'under', 6.5, $ev1), $mk('p3', 'reb', 'under', 4.5, $ev1),
@@ -134,6 +145,7 @@ if ($db !== null) {
         $check('db: two parlays saved, three legs each', count($list['parlays']) === 2 && count($find($list, $sunday)['legs']) === 3 && count($find($list, $evening)['legs']) === 3);
         $check('db: both pending (games started), nothing settled yet', $find($list, $sunday)['status'] === 'pending' && $list['stats']['pending'] === 2 && $list['stats']['won'] === 0);
         $check('db: saved parlays read back in a fresh instance (persist)', count((new Parlays($db, $tag . ':a'))->list(false)['parlays']) === 2);
+        $check('db: saved player name and team come from canonical player data', $find($list, $sunday)['legs'][0]['playerName'] === 'P1' && $find($list, $sunday)['legs'][0]['team'] === 'SAS');
 
         // 7. Another account sees and touches nothing.
         $check('db: another account lists none of them', count($B->list(true)['parlays']) === 0);
@@ -154,7 +166,7 @@ if ($db !== null) {
         $check('db: … and is allowed when explicitly confirmed', count($find($A->list(false), $evening)['legs']) === 4);
         $A->apply(['action' => 'removeLeg', 'legId' => $extra]);
         $check('db: remove a leg', count($find($A->list(false), $evening)['legs']) === 3);
-        $p6 = array_values(array_filter($find($A->list(false), $evening)['legs'], fn ($l) => $l['playerId'] === 'p6'))[0]['id'];
+        $p6 = array_values(array_filter($find($A->list(false), $evening)['legs'], fn ($l) => $l['playerId'] === $playerId('p6')))[0]['id'];
         $A->apply(['action' => 'moveLeg', 'legId' => $p6, 'toParlayId' => $sunday]);
         $l = $A->list(false);
         $check('db: move a leg between parlays (4 + 2)', count($find($l, $sunday)['legs']) === 4 && count($find($l, $evening)['legs']) === 2);
@@ -250,6 +262,7 @@ if ($db !== null) {
         $db->prepare('DELETE l FROM parlay_legs l JOIN parlays p ON p.id = l.parlay_id WHERE p.owner LIKE ?')->execute([$tag . ':%']);
         $db->prepare('DELETE FROM parlays WHERE owner LIKE ?')->execute([$tag . ':%']);
         $db->prepare("DELETE FROM live_event_stats WHERE sport = 'NBA' AND event_id LIKE 't%' AND players IS NOT NULL AND home_team IN ('San Antonio Spurs', '')")->execute();
+        $db->prepare('DELETE FROM players WHERE id LIKE ?')->execute([$tag . '-%']);
     }
 }
 
