@@ -147,12 +147,41 @@ function pp_bt_closing_row(array $quotes): ?array
     ];
 }
 
+/**
+ * The quotes of one prop that may form its closing line: captured strictly before the game's start
+ * (the earliest start known, so a quote taken after a moved-up start is never used), with a valid
+ * price, and not a book that had stopped updating the prop (pulled: more than $staleMinutes behind
+ * the freshest pre-game quote), using the same pp_quote_filter() the live app applies.
+ * @param array<int, array{book: string, line: mixed, over_odds: mixed, under_odds: mixed, captured_at: string, commence_time: string, game_commence?: ?string}> $quotes
+ * @return array<int, array> the usable quotes (input shape)
+ */
+function pp_bt_closing_quotes(array $quotes, int $staleMinutes): array
+{
+    $pre = [];
+    foreach ($quotes as $q) {
+        $start = strtotime((string) $q['commence_time'] . ' UTC');
+        if (!empty($q['game_commence'])) {
+            $start = min($start, strtotime((string) $q['game_commence'] . ' UTC'));
+        }
+        if (strtotime((string) $q['captured_at'] . ' UTC') < $start) {
+            $pre[] = $q + ['over' => $q['over_odds'], 'under' => $q['under_odds']];
+        }
+    }
+    $f = pp_quote_filter($pre, $staleMinutes);
+    return array_map(function (array $q): array {
+        unset($q['over'], $q['under']);
+        return $q;
+    }, $f['kept']);
+}
+
 // ------------------------------------------------------------------------- closing-line archive
 
 /**
- * Copies the last pre-game quotes of each prop into prop_closing_lines. Only quotes captured at or
- * before the game's start are used (an in-play price would leak the result into the backtest);
- * a later pre-game capture replaces an earlier one.
+ * Copies the last pre-game quotes of each prop into prop_closing_lines. Only quotes captured strictly
+ * before the game's start are used (an in-play price would leak the result into the backtest), pulled
+ * books and invalid prices are dropped (pp_bt_closing_quotes), and a stored row is replaced only by a
+ * strictly newer capture, so a later run that sees fewer books (the rest already in-play) never
+ * overwrites a fuller closing line. The game's two teams are kept for outcome matching.
  */
 final class ClosingLineArchive
 {
@@ -164,43 +193,49 @@ final class ClosingLineArchive
     public function run(int $daysBack = 6): int
     {
         $q = $this->db->prepare(
-            "SELECT c.player_id, c.market, c.book, c.event_id, c.commence_time, c.line, c.over_odds, c.under_odds, c.captured_at, p.sport
+            "SELECT c.player_id, c.market, c.book, c.event_id, c.commence_time, c.line, c.over_odds, c.under_odds, c.captured_at, p.sport,
+                    g.commence_time AS game_commence, g.home_abbr, g.away_abbr
              FROM prop_odds_current c JOIN players p ON p.id = c.player_id
-             WHERE c.captured_at <= c.commence_time
+             LEFT JOIN games g ON g.sport = p.sport AND g.event_id = c.event_id
+             WHERE c.captured_at < c.commence_time
                AND c.commence_time >= UTC_TIMESTAMP() - INTERVAL ? DAY
                AND c.commence_time <= UTC_TIMESTAMP() + INTERVAL 45 MINUTE
              ORDER BY c.player_id, c.market, c.event_id"
         );
         $q->execute([$daysBack]);
+        $stale = defined('ODDS_STALE_MINUTES') ? (int) ODDS_STALE_MINUTES : 90;
         $groups = [];
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $groups[$r['player_id'] . "\x1f" . $r['market'] . "\x1f" . $r['event_id']][] = $r;
         }
         $up = $this->db->prepare(
-            'INSERT INTO prop_closing_lines (player_id, sport, market, event_id, commence_time, line, sharp_line, sharp_over, sharp_under,
+            'INSERT INTO prop_closing_lines (player_id, sport, market, event_id, commence_time, home_abbr, away_abbr, line, sharp_line, sharp_over, sharp_under,
                                              best_over, best_over_book, best_under, best_under_book, books, captured_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
-               line = IF(VALUES(captured_at) >= captured_at, VALUES(line), line),
-               sharp_line = IF(VALUES(captured_at) >= captured_at, VALUES(sharp_line), sharp_line),
-               sharp_over = IF(VALUES(captured_at) >= captured_at, VALUES(sharp_over), sharp_over),
-               sharp_under = IF(VALUES(captured_at) >= captured_at, VALUES(sharp_under), sharp_under),
-               best_over = IF(VALUES(captured_at) >= captured_at, VALUES(best_over), best_over),
-               best_over_book = IF(VALUES(captured_at) >= captured_at, VALUES(best_over_book), best_over_book),
-               best_under = IF(VALUES(captured_at) >= captured_at, VALUES(best_under), best_under),
-               best_under_book = IF(VALUES(captured_at) >= captured_at, VALUES(best_under_book), best_under_book),
-               books = IF(VALUES(captured_at) >= captured_at, VALUES(books), books),
-               commence_time = VALUES(commence_time),
+               line = IF(VALUES(captured_at) > captured_at, VALUES(line), line),
+               sharp_line = IF(VALUES(captured_at) > captured_at, VALUES(sharp_line), sharp_line),
+               sharp_over = IF(VALUES(captured_at) > captured_at, VALUES(sharp_over), sharp_over),
+               sharp_under = IF(VALUES(captured_at) > captured_at, VALUES(sharp_under), sharp_under),
+               best_over = IF(VALUES(captured_at) > captured_at, VALUES(best_over), best_over),
+               best_over_book = IF(VALUES(captured_at) > captured_at, VALUES(best_over_book), best_over_book),
+               best_under = IF(VALUES(captured_at) > captured_at, VALUES(best_under), best_under),
+               best_under_book = IF(VALUES(captured_at) > captured_at, VALUES(best_under_book), best_under_book),
+               books = IF(VALUES(captured_at) > captured_at, VALUES(books), books),
+               commence_time = IF(VALUES(captured_at) > captured_at, VALUES(commence_time), commence_time),
+               home_abbr = COALESCE(VALUES(home_abbr), home_abbr),
+               away_abbr = COALESCE(VALUES(away_abbr), away_abbr),
                captured_at = GREATEST(captured_at, VALUES(captured_at))'
         );
         $n = 0;
         foreach ($groups as $rows) {
-            $c = pp_bt_closing_row($rows);
+            $c = pp_bt_closing_row(pp_bt_closing_quotes($rows, $stale));
             if ($c === null) {
                 continue;
             }
             $f = $rows[0];
-            $up->execute([$f['player_id'], $f['sport'], $f['market'], $f['event_id'], $f['commence_time'], $c['line'], $c['sharp_line'], $c['sharp_over'], $c['sharp_under'],
+            $start = $f['game_commence'] !== null && strtotime($f['game_commence'] . ' UTC') < strtotime($f['commence_time'] . ' UTC') ? $f['game_commence'] : $f['commence_time'];
+            $up->execute([$f['player_id'], $f['sport'], $f['market'], $f['event_id'], $start, $f['home_abbr'] ?: null, $f['away_abbr'] ?: null, $c['line'], $c['sharp_line'], $c['sharp_over'], $c['sharp_under'],
                 $c['best_over'], $c['best_over_book'], $c['best_under'], $c['best_under_book'], $c['books'], $c['captured_at']]);
             $n++;
         }
@@ -213,9 +248,6 @@ final class ClosingLineArchive
 
 final class Backtest
 {
-    /** Games are matched to the box score on this "local" date: commence time minus 10 h. */
-    private const LOCAL_OFFSET_HOURS = 10;
-
     /** $db is only needed by run(); evaluate() is pure. */
     public function __construct(private ?PDO $db = null)
     {
@@ -238,7 +270,8 @@ final class Backtest
         }
         // Only games that should be over (started 6 h+ ago).
         $q = $this->db->prepare(
-            "SELECT c.*, p.position, p.team AS player_team, g.home_abbr, g.away_abbr
+            "SELECT c.*, p.position, p.team AS player_team,
+                    COALESCE(NULLIF(c.home_abbr, ''), g.home_abbr) AS home_abbr, COALESCE(NULLIF(c.away_abbr, ''), g.away_abbr) AS away_abbr
              FROM prop_closing_lines c
              JOIN players p ON p.id = c.player_id
              LEFT JOIN games g ON g.sport = c.sport AND g.event_id = c.event_id
@@ -248,90 +281,138 @@ final class Backtest
         );
         $q->execute($params);
         $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-        return $this->evaluate($rows, $this->logsFor($rows), $this->ranks());
+        $sched = $this->db->prepare("SELECT sport, event_id, home_abbr, away_abbr, commence_time FROM games
+            WHERE commence_time BETWEEN ? - INTERVAL 1 DAY AND ? + INTERVAL 1 DAY" . ($sport !== null ? ' AND sport = ?' : ''));
+        $sched->execute($sport !== null ? [$params[0], $params[1], $sport] : [$params[0], $params[1]]);
+        return $this->evaluate($rows, $this->logsFor($rows), $this->ranks(), $sched->fetchAll(PDO::FETCH_ASSOC),
+            defined('ODDS_STALE_MINUTES') ? (int) ODDS_STALE_MINUTES : 90);
     }
 
     /**
      * Pure evaluation over archive rows and box scores (tests call this directly).
+     *
+     * Both sides of every prop are scored with side-specific numbers: P(over) against "went over"
+     * and P(under) against "went under", each from that side's own market price (Pinnacle no-vig at
+     * the line, else that side's best price), its own hit history and the slip's blend for that side.
+     * `models` / `commonSample` pool both sides; `bySide` has over and under separately.
+     *
+     * Only VERIFIED outcome matches are scored (see matchOutcome); uncertain ones are counted under
+     * counts.uncertain by reason and left out, never treated as results.
+     *
      * @param array<int, array> $rows prop_closing_lines rows (+ position, player_team, home_abbr, away_abbr)
      * @param array<string, array<int, array>> $logsByPlayer most recent first: date, team, opponent, stats
      * @param array<string, int> $ranks "sport:team:position:market" → defense rank (1 = toughest)
+     * @param array<int, array{sport: string, event_id: string, home_abbr: ?string, away_abbr: ?string, commence_time: string}> $schedule
+     *        other known games (for doubleheader detection); the rows' own events are always included
      */
-    public function evaluate(array $rows, array $logsByPlayer, array $ranks = []): array
+    public function evaluate(array $rows, array $logsByPlayer, array $ranks = [], array $schedule = [], int $staleCloseMinutes = 90): array
     {
-        $models = ['market' => [], 'pinnacle' => [], 'l20' => [], 'laplace' => [], 'app' => []];
-        $common = ['market' => [], 'l20' => [], 'laplace' => [], 'app' => []];
+        $sides = ['over', 'under'];
+        $blank = fn (array $keys) => array_fill_keys($keys, []);
+        $models = ['over' => $blank(['market', 'pinnacle', 'l20', 'laplace', 'app']), 'under' => $blank(['market', 'pinnacle', 'l20', 'laplace', 'app'])];
+        $common = ['over' => $blank(['market', 'l20', 'laplace', 'app']), 'under' => $blank(['market', 'l20', 'laplace', 'app'])];
         $edge = [];
-        $counts = ['props' => count($rows), 'noOutcome' => 0, 'pushes' => 0, 'noHistory' => 0, 'scored' => 0];
+        $counts = ['props' => count($rows), 'noOutcome' => 0, 'pushes' => 0, 'noHistory' => 0, 'scored' => 0, 'verified' => 0,
+            'uncertain' => ['adjacentDate' => 0, 'teamsUnknown' => 0, 'doubleheader' => 0, 'ambiguous' => 0], 'staleClose' => 0];
         $byEvent = [];
+        $teamDay = $this->teamDays(array_merge($schedule, $rows));
         foreach ($rows as $r) {
             $market = (string) $r['market'];
             $line = (float) $r['line'];
-            $logs = $logsByPlayer[$r['player_id']] ?? [];
-            $out = $this->outcomeIndex($r, $logs);
-            if ($out === null || !isset($logs[$out]['stats'][$market])) {
-                $counts['noOutcome']++;
+            // A closing price captured long before the start is a prop the books pulled: not a closing line.
+            $closeAge = strtotime((string) $r['commence_time'] . ' UTC') - strtotime((string) $r['captured_at'] . ' UTC');
+            if ($closeAge > $staleCloseMinutes * 60) {
+                $counts['staleClose']++;
                 continue;
             }
+            $logs = $logsByPlayer[$r['player_id']] ?? [];
+            $m = $this->matchOutcome($r, $logs, $teamDay);
+            if ($m['index'] === null || !isset($logs[$m['index']]['stats'][$market])) {
+                if ($m['status'] === 'uncertain') {
+                    $counts['uncertain'][$m['reason']]++;
+                } else {
+                    $counts['noOutcome']++;
+                }
+                continue;
+            }
+            if ($m['status'] === 'uncertain') {
+                $counts['uncertain'][$m['reason']]++;
+                continue;
+            }
+            $counts['verified']++;
+            $out = $m['index'];
             $value = (float) $logs[$out]['stats'][$market];
             $prior = array_slice($logs, $out + 1, 20); // strictly before this game
-            $over = pp_summarize($prior, $market, $line, 'over');
-            $under = pp_summarize($prior, $market, $line, 'under');
-            $l10o = pp_summarize(array_slice($prior, 0, 10), $market, $line, 'over');
-            $l10u = pp_summarize(array_slice($prior, 0, 10), $market, $line, 'under');
-
-            $sharpFair = $r['sharp_line'] !== null && abs((float) $r['sharp_line'] - $line) < 1e-9 && $r['sharp_over'] !== null
-                ? pp_devig((float) $r['sharp_over'], (float) $r['sharp_under'], 'over') : null;
-            $fair = $sharpFair ?? pp_american_to_prob((float) $r['best_over']);
-            $app = pp_bt_leg_probability($over['hits'], $over['total'], $fair);
-
+            $p = [];
+            foreach ($sides as $side) {
+                $hist = pp_summarize($prior, $market, $line, $side);
+                $l10 = pp_summarize(array_slice($prior, 0, 10), $market, $line, $side);
+                $sharpFair = $r['sharp_line'] !== null && abs((float) $r['sharp_line'] - $line) < 1e-9 && $r['sharp_over'] !== null && $r['sharp_under'] !== null
+                    ? pp_devig((float) $r['sharp_over'], (float) $r['sharp_under'], $side) : null;
+                $best = (float) ($side === 'over' ? $r['best_over'] : $r['best_under']);
+                $fair = $sharpFair ?? pp_american_to_prob($best);
+                $p[$side] = [
+                    'hist' => $hist, 'l10' => $l10, 'sharp' => $sharpFair, 'fair' => $fair, 'best' => $best,
+                    'app' => pp_bt_leg_probability($hist['hits'], $hist['total'], $fair),
+                ];
+            }
             // Edge Score for the side the Board would show (propRow), against its best price.
-            $side = $l10o['rate'] + $over['rate'] * 0.5 >= $l10u['rate'] + $under['rate'] * 0.5 ? 'over' : 'under';
-            $l10 = $side === 'over' ? $l10o : $l10u;
-            $sideOdds = (float) ($side === 'over' ? $r['best_over'] : $r['best_under']);
+            $boardSide = $p['over']['l10']['rate'] + $p['over']['hist']['rate'] * 0.5 >= $p['under']['l10']['rate'] + $p['under']['hist']['rate'] * 0.5 ? 'over' : 'under';
             $opp = (string) ($logs[$out]['opponent'] ?? '');
             $rank = $ranks[$r['sport'] . ':' . $opp . ':' . $r['position'] . ':' . $market] ?? null;
+            $bs = $p[$boardSide];
 
             if (pp_is_push($value, $line)) {
                 $counts['pushes']++;
-                if ($l10['total'] > 0) {
-                    $e = pp_edge_score($l10['rate'], $rank, PP_TEAM_COUNT[$r['sport']] ?? 30, $side, $sideOdds);
-                    $edge[pp_bt_edge_label($e['score'])][] = ['y' => null, 'implied' => $e['impliedProb'], 'odds' => $sideOdds];
+                if ($bs['l10']['total'] > 0) {
+                    $e = pp_edge_score($bs['l10']['rate'], $rank, PP_TEAM_COUNT[$r['sport']] ?? 30, $boardSide, $bs['best']);
+                    $edge[pp_bt_edge_label($e['score'])][] = ['y' => null, 'implied' => $e['impliedProb'], 'odds' => $bs['best']];
                 }
                 continue;
             }
-            $y = $value > $line ? 1 : 0;
-            $models['market'][] = ['p' => $fair, 'y' => $y];
-            if ($sharpFair !== null) {
-                $models['pinnacle'][] = ['p' => $sharpFair, 'y' => $y];
-            }
-            if ($over['total'] > 0) {
-                $models['l20'][] = ['p' => $over['rate'], 'y' => $y];
-                $models['laplace'][] = ['p' => ($over['hits'] + 1) / ($over['total'] + 2), 'y' => $y];
-                foreach (['market' => $fair, 'l20' => $over['rate'], 'laplace' => ($over['hits'] + 1) / ($over['total'] + 2), 'app' => $app] as $k => $p) {
-                    $common[$k][] = ['p' => $p, 'y' => $y];
+            $y = ['over' => pp_is_hit($value, $line, 'over') ? 1 : 0, 'under' => pp_is_hit($value, $line, 'under') ? 1 : 0];
+            foreach ($sides as $side) {
+                $s = $p[$side];
+                $models[$side]['market'][] = ['p' => $s['fair'], 'y' => $y[$side]];
+                if ($s['sharp'] !== null) {
+                    $models[$side]['pinnacle'][] = ['p' => $s['sharp'], 'y' => $y[$side]];
                 }
-            } else {
+                if ($s['hist']['total'] > 0) {
+                    $lap = ($s['hist']['hits'] + 1) / ($s['hist']['total'] + 2);
+                    $models[$side]['l20'][] = ['p' => $s['hist']['rate'], 'y' => $y[$side]];
+                    $models[$side]['laplace'][] = ['p' => $lap, 'y' => $y[$side]];
+                    foreach (['market' => $s['fair'], 'l20' => $s['hist']['rate'], 'laplace' => $lap, 'app' => $s['app']] as $k => $pk) {
+                        $common[$side][$k][] = ['p' => $pk, 'y' => $y[$side]];
+                    }
+                }
+                if ($s['app'] !== null) {
+                    $models[$side]['app'][] = ['p' => $s['app'], 'y' => $y[$side]];
+                }
+            }
+            if ($p['over']['hist']['total'] === 0) {
                 $counts['noHistory']++;
             }
-            if ($app !== null) {
-                $models['app'][] = ['p' => $app, 'y' => $y];
-            }
-            if ($l10['total'] > 0) {
-                $e = pp_edge_score($l10['rate'], $rank, PP_TEAM_COUNT[$r['sport']] ?? 30, $side, $sideOdds);
-                $edge[pp_bt_edge_label($e['score'])][] = ['y' => $side === 'over' ? $y : 1 - $y, 'implied' => $e['impliedProb'], 'odds' => $sideOdds];
+            if ($bs['l10']['total'] > 0) {
+                $e = pp_edge_score($bs['l10']['rate'], $rank, PP_TEAM_COUNT[$r['sport']] ?? 30, $boardSide, $bs['best']);
+                $edge[pp_bt_edge_label($e['score'])][] = ['y' => $y[$boardSide], 'implied' => $e['impliedProb'], 'odds' => $bs['best']];
             }
             $counts['scored']++;
             $byEvent[$r['sport'] . ':' . $r['event_id']][] = [
-                'playerId' => $r['player_id'], 'market' => $market, 'line' => $line, 'p' => $app, 'y' => $y,
+                'playerId' => $r['player_id'], 'market' => $market, 'line' => $line,
+                'p' => ['over' => $p['over']['app'], 'under' => $p['under']['app']], 'y' => $y,
                 'date' => $logs[$out]['date'], 'logs' => $logs,
             ];
         }
 
+        $pool = fn (array $bySide) => array_map(fn ($k) => pp_bt_metrics(array_merge($bySide['over'][$k], $bySide['under'][$k])), array_combine(array_keys($bySide['over']), array_keys($bySide['over'])));
         $report = [
             'counts' => $counts,
-            'models' => array_map(fn ($o) => pp_bt_metrics($o), $models),
-            'commonSample' => array_map(fn ($o) => pp_bt_metrics($o), $common),
+            'models' => $pool($models),
+            'commonSample' => $pool($common),
+            'bySide' => [
+                'over' => ['models' => array_map(fn ($o) => pp_bt_metrics($o), $models['over']), 'commonSample' => array_map(fn ($o) => pp_bt_metrics($o), $common['over'])],
+                'under' => ['models' => array_map(fn ($o) => pp_bt_metrics($o), $models['under']), 'commonSample' => array_map(fn ($o) => pp_bt_metrics($o), $common['under'])],
+            ],
             'edge' => $this->edgeBuckets($edge),
             'correlation' => $this->correlation($byEvent),
         ];
@@ -339,31 +420,110 @@ final class Backtest
             'Prices are the last pre-game capture (closing line), not the price at the time a pick was made.',
             'Matchup ranks are the current season\'s defense rankings, not the rankings as of each game.',
             'Hit rates use only games before each game; pushes on whole-number lines are excluded from scoring and counted separately.',
+            'Both sides are scored with their own prices and outcomes; "both sides" pools the over and the under of each prop, so its sample is twice the number of props and the two halves are not independent.',
+            'Only outcomes matched to the right game are scored. Box scores carry no game id, so a game is matched by date in the league\'s home time zone and checked against the archived teams; doubleheaders, neighbouring-date matches and games with unknown teams are counted as uncertain and left out.',
+            'Closing prices captured more than ' . $staleCloseMinutes . ' minutes before the start (props the books had pulled) are left out.',
             'Small samples: treat differences smaller than about two standard errors of the Brier score as noise.',
         ];
         return $report;
     }
 
-    /** Index into $logs (most recent first) of this prop's game, or null. */
-    private function outcomeIndex(array $r, array $logs): ?int
+    /** The box-score date of a game: its start in the league's home time zone (as PropLine game logs are dated). */
+    public static function localDate(string $sport, string $commenceUtc): string
     {
-        $t = strtotime((string) $r['commence_time'] . ' UTC');
-        $local = gmdate('Y-m-d', $t - self::LOCAL_OFFSET_HOURS * 3600);
-        $dates = [$local, gmdate('Y-m-d', $t), gmdate('Y-m-d', $t - 86400)];
-        $teams = array_filter([(string) ($r['home_abbr'] ?? ''), (string) ($r['away_abbr'] ?? '')]);
-        foreach ($dates as $d) {
-            foreach ($logs as $i => $l) {
-                if ($l['date'] !== $d) {
-                    continue;
+        $tz = new DateTimeZone($sport === 'EPL' ? 'Europe/London' : 'America/New_York');
+        return (new DateTimeImmutable($commenceUtc, new DateTimeZone('UTC')))->setTimezone($tz)->format('Y-m-d');
+    }
+
+    /** "sport|TEAM|date" → distinct event ids, from every known game (doubleheader detection). */
+    private function teamDays(array $games): array
+    {
+        $out = [];
+        foreach ($games as $g) {
+            if (empty($g['event_id']) || empty($g['commence_time'])) {
+                continue;
+            }
+            $d = self::localDate((string) $g['sport'], (string) $g['commence_time']);
+            foreach ([(string) ($g['home_abbr'] ?? ''), (string) ($g['away_abbr'] ?? '')] as $t) {
+                if ($t !== '') {
+                    $out[$g['sport'] . '|' . strtoupper($t) . '|' . $d][(string) $g['event_id']] = true;
                 }
-                // With the game's two teams known, the log must be against one of them.
-                if (count($teams) === 2 && $l['opponent'] !== '' && !in_array($l['opponent'], $teams, true)) {
-                    continue;
-                }
-                return $i;
             }
         }
-        return null;
+        return $out;
+    }
+
+    /**
+     * The box score of this prop's game, with how sure the match is.
+     *  verified   the log is dated the game's local date, and its team and opponent are the game's two
+     *             teams (UFC: one bout per card date, so the date alone identifies it);
+     *  uncertain  adjacentDate (only a log a day either side exists), teamsUnknown (the game's teams
+     *             were not recorded, so the log cannot be checked), doubleheader (the team played two
+     *             games that date and logs keep one row per date), ambiguous (teams match neither way);
+     *  none       no log near the date.
+     * @return array{index: ?int, status: string, reason: ?string}
+     */
+    public function matchOutcome(array $r, array $logs, array $teamDay = []): array
+    {
+        $sport = (string) $r['sport'];
+        $day = self::localDate($sport, (string) $r['commence_time']);
+        $home = strtoupper((string) ($r['home_abbr'] ?? ''));
+        $away = strtoupper((string) ($r['away_abbr'] ?? ''));
+        $teamsKnown = $home !== '' && $away !== '' && $sport !== 'UFC';
+        $exact = $near = null;
+        foreach ($logs as $i => $l) {
+            if ($l['date'] === $day) {
+                $exact = $i;
+                break;
+            }
+        }
+        if ($exact === null) {
+            $t = strtotime($day . ' 12:00:00 UTC');
+            foreach ($logs as $i => $l) {
+                if ($l['date'] === gmdate('Y-m-d', $t - 86400) || $l['date'] === gmdate('Y-m-d', $t + 86400)) {
+                    if (!$teamsKnown || $this->teamsMatch($l, $home, $away)) {
+                        $near = $i;
+                        break;
+                    }
+                }
+            }
+            return $near === null
+                ? ['index' => null, 'status' => 'none', 'reason' => null]
+                : ['index' => $near, 'status' => 'uncertain', 'reason' => 'adjacentDate'];
+        }
+        $log = $logs[$exact];
+        if ($sport === 'UFC') {
+            return ['index' => $exact, 'status' => 'verified', 'reason' => null];
+        }
+        if (!$teamsKnown) {
+            return ['index' => $exact, 'status' => 'uncertain', 'reason' => 'teamsUnknown'];
+        }
+        if (!$this->teamsMatch($log, $home, $away)) {
+            // The player's game that date was a different one: not this prop's outcome.
+            return ['index' => null, 'status' => 'uncertain', 'reason' => 'ambiguous'];
+        }
+        $team = strtoupper((string) ($log['team'] ?? ''));
+        if ($team === '') {
+            $team = strtoupper((string) $log['opponent']) === $home ? $away : $home;
+        }
+        if (count($teamDay[$sport . '|' . $team . '|' . $day] ?? []) > 1) {
+            return ['index' => $exact, 'status' => 'uncertain', 'reason' => 'doubleheader'];
+        }
+        return ['index' => $exact, 'status' => 'verified', 'reason' => null];
+    }
+
+    /** The log's team and opponent are this game's two teams (either may be blank in older logs, not both). */
+    private function teamsMatch(array $log, string $home, string $away): bool
+    {
+        $team = strtoupper((string) ($log['team'] ?? ''));
+        $opp = strtoupper((string) ($log['opponent'] ?? ''));
+        if ($team === '' && $opp === '') {
+            return false;
+        }
+        if ($team !== '' && $opp !== '') {
+            return ($team === $home && $opp === $away) || ($team === $away && $opp === $home);
+        }
+        return in_array($team !== '' ? $team : $opp, [$home, $away], true);
     }
 
     private function edgeBuckets(array $edge): array
@@ -393,39 +553,67 @@ final class Backtest
         return $out;
     }
 
-    /** Joint "both overs hit" for same-game prop pairs: independence vs. the slip's co-hit lift. */
+    /**
+     * Same-game prop pairs, for every side combination (over+over, under+under, over+under): the joint
+     * "both legs hit" probability as independent legs vs. with the slip's co-hit lift, each leg's
+     * probability and outcome taken for its own side. Top-level metrics pool all combinations.
+     */
     private function correlation(array $byEvent, int $maxPairs = 20000): array
     {
-        $indep = $adj = [];
+        $combos = ['over+over' => ['over', 'over'], 'under+under' => ['under', 'under'], 'over+under' => ['over', 'under'], 'under+over' => ['under', 'over']];
+        $acc = [];
+        foreach (['over+over', 'under+under', 'over+under'] as $k) {
+            $acc[$k] = ['pairs' => 0, 'independent' => [], 'withLift' => []];
+        }
         $pairs = 0;
         foreach ($byEvent as $legs) {
             for ($i = 0; $i < count($legs); $i++) {
                 for ($j = $i + 1; $j < count($legs); $j++) {
                     $a = $legs[$i];
                     $b = $legs[$j];
-                    if ($a['playerId'] === $b['playerId'] || $a['p'] === null || $b['p'] === null || $pairs >= $maxPairs) {
+                    if ($a['playerId'] === $b['playerId'] || $pairs >= $maxPairs) {
                         continue;
                     }
                     $priorA = array_values(array_filter($a['logs'], fn ($l) => $l['date'] < $a['date']));
                     $priorB = array_values(array_filter($b['logs'], fn ($l) => $l['date'] < $b['date']));
-                    $pair = ['legs' => [
-                        ['playerId' => 'a', 'market' => $a['market'], 'side' => 'over'],
-                        ['playerId' => 'b', 'market' => $b['market'], 'side' => 'over'],
-                    ]];
-                    $s = pp_co_hit($pair, ['a' => $priorA, 'b' => $priorB], ['a:' . $a['market'] => $a['line'], 'b:' . $b['market'] => $b['line']]);
-                    if ($s['paired'] < 5) {
-                        continue; // the slip applies no adjustment below 5 decided shared games
+                    $counted = false;
+                    foreach ($combos as $name => [$sa, $sb]) {
+                        $pa = $a['p'][$sa];
+                        $pb = $b['p'][$sb];
+                        if ($pa === null || $pb === null) {
+                            continue;
+                        }
+                        $pair = ['legs' => [
+                            ['playerId' => 'a', 'market' => $a['market'], 'side' => $sa],
+                            ['playerId' => 'b', 'market' => $b['market'], 'side' => $sb],
+                        ]];
+                        $s = pp_co_hit($pair, ['a' => $priorA, 'b' => $priorB], ['a:' . $a['market'] => $a['line'], 'b:' . $b['market'] => $b['line']]);
+                        if ($s['paired'] < 5) {
+                            continue; // the slip applies no adjustment below 5 decided shared games
+                        }
+                        $bucket = $name === 'under+over' ? 'over+under' : $name;
+                        $y = $a['y'][$sa] && $b['y'][$sb] ? 1 : 0;
+                        $p0 = $pa * $pb;
+                        $lift = pp_bt_shrink_lift((float) $s['lift'], (int) $s['paired']);
+                        $acc[$bucket]['pairs']++;
+                        $acc[$bucket]['independent'][] = ['p' => $p0, 'y' => $y];
+                        $acc[$bucket]['withLift'][] = ['p' => min(min($pa, $pb), $p0 * $lift), 'y' => $y];
+                        $counted = true;
                     }
-                    $pairs++;
-                    $y = $a['y'] && $b['y'] ? 1 : 0;
-                    $p0 = $a['p'] * $b['p'];
-                    $lift = pp_bt_shrink_lift((float) $s['lift'], (int) $s['paired']);
-                    $indep[] = ['p' => $p0, 'y' => $y];
-                    $adj[] = ['p' => min(min($a['p'], $b['p']), $p0 * $lift), 'y' => $y];
+                    if ($counted) {
+                        $pairs++;
+                    }
                 }
             }
         }
-        return ['pairs' => $pairs, 'independent' => pp_bt_metrics($indep), 'withLift' => pp_bt_metrics($adj)];
+        $all = ['independent' => [], 'withLift' => []];
+        $bySides = [];
+        foreach ($acc as $k => $v) {
+            $all['independent'] = array_merge($all['independent'], $v['independent']);
+            $all['withLift'] = array_merge($all['withLift'], $v['withLift']);
+            $bySides[$k] = ['pairs' => $v['pairs'], 'independent' => pp_bt_metrics($v['independent']), 'withLift' => pp_bt_metrics($v['withLift'])];
+        }
+        return ['pairs' => $pairs, 'independent' => pp_bt_metrics($all['independent']), 'withLift' => pp_bt_metrics($all['withLift']), 'bySides' => $bySides];
     }
 
     /** @return array<string, array<int, array>> */
