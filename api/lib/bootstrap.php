@@ -7,6 +7,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/search.php';
+require_once __DIR__ . '/data-quality.php';
 require_once __DIR__ . '/repository.php';
 require_once __DIR__ . '/auto-migrate.php';
 require_once __DIR__ . '/auth.php';

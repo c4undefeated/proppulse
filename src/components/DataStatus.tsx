@@ -20,11 +20,20 @@ const STATE_STYLE: Record<ProviderStatus['state'], { label: string; cls: string;
 
 /** Compact top-bar chip: demo / live / stale. Opens the full status sheet. */
 export function DataStatusChip() {
-  const { demo, fallbackReason, dataset, fresh } = useData();
+  const { demo, fallbackReason, dataset, fresh, status } = useData();
   const [open, setOpen] = useState(false);
   const f = fresh(dataset.generatedAt);
-  const tone = fallbackReason ? 'border-neg/40 bg-neg/10 text-neg' : demo ? 'border-warn/35 bg-warn/10 text-warn' : f.kind === 'stale' || f.kind === 'unknown' ? 'border-neg/40 bg-neg/10 text-neg' : 'border-pos/35 bg-pos/10 text-pos';
-  const Icon = demo ? FlaskConical : f.kind === 'stale' ? AlertTriangle : Radio;
+  const dq = !demo ? status?.dataQuality?.level : undefined;
+  const tone = fallbackReason
+    ? 'border-neg/40 bg-neg/10 text-neg'
+    : demo
+      ? 'border-warn/35 bg-warn/10 text-warn'
+      : f.kind === 'stale' || f.kind === 'unknown' || dq === 'error'
+        ? 'border-neg/40 bg-neg/10 text-neg'
+        : dq === 'warn'
+          ? 'border-warn/35 bg-warn/10 text-warn'
+          : 'border-pos/35 bg-pos/10 text-pos';
+  const Icon = demo ? FlaskConical : f.kind === 'stale' || dq === 'error' || dq === 'warn' ? AlertTriangle : Radio;
   const text = fallbackReason ? 'Offline · Demo' : demo ? 'Demo data' : dataset.generatedAt ? `Live · ${relTime(dataset.generatedAt)}` : 'Live · no data';
   return (
     <>
@@ -33,7 +42,7 @@ export function DataStatusChip() {
         onClick={() => setOpen(true)}
         className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors hover:brightness-110 sm:px-3', tone)}
         aria-haspopup="dialog"
-        aria-label={`Data status: ${text}. Open details`}
+        aria-label={`Data status: ${text}${dq === 'error' || dq === 'warn' ? ', data issues detected' : ''}. Open details`}
       >
         <Icon size={13} strokeWidth={2.4} aria-hidden />
         <span className="hidden sm:inline">{text}</span>
@@ -97,6 +106,32 @@ export function DataStatusSheet({ onClose }: { onClose: () => void }) {
               <dd className="text-xs text-muted">Older prices are flagged</dd>
             </div>
           </dl>
+        )}
+
+        {!demo && status?.dataQuality && (
+          <div className="mt-5">
+            <p className="eyebrow mb-2">Data checks</p>
+            {status.dataQuality.issues.length ? (
+              <ul className="space-y-1.5">
+                {status.dataQuality.issues.map((i) => (
+                  <li key={`${i.code}:${i.sport ?? ''}`} className={cn('flex items-start gap-2 rounded-2xl px-3 py-2 text-sm', i.severity === 'error' ? 'bg-neg/10 text-rose-100' : 'bg-warn/[0.08] text-amber-100/90')}>
+                    <AlertTriangle size={14} className={cn('mt-0.5 shrink-0', i.severity === 'error' ? 'text-neg' : 'text-warn')} aria-hidden />
+                    <span>
+                      <span className="font-semibold">{i.sport ? `${i.sport}: ` : ''}{i.title}</span>
+                      {i.count > 0 && <span className="text-xs opacity-80 num"> · {i.count}</span>}
+                    </span>
+                  </li>
+                ))}
+                <li className="px-1 text-xs text-muted">Props with stale prices or a player/game mismatch are flagged and left out of Edge and EV rankings.</li>
+              </ul>
+            ) : status.dataQuality.level === 'unknown' ? (
+              <p className="text-sm text-muted">The data checks could not run just now.</p>
+            ) : (
+              <p className="inline-flex items-center gap-1.5 text-sm text-pos">
+                <CheckCircle2 size={14} aria-hidden /> No missing or stale data detected.
+              </p>
+            )}
+          </div>
         )}
 
         <div className="mt-5">

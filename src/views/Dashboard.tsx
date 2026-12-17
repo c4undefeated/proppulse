@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from 'react';
 import { BOOKS, LEAGUES, LEAGUE_META, MARKETS } from '../data/constants';
 import type { BookKey, Player, Sport } from '../data/types';
 import { useData } from '../context/DataContext';
+import { excludedNote, splitReliable } from '../lib/quality';
 import { useNav } from '../context/NavContext';
 import { useSearch } from '../context/SearchContext';
 import { americanToProb, fmtNum, propRow, type PropRow, edgeOf } from '../lib/analytics';
@@ -46,18 +47,21 @@ const diversified = (rows: PropRow[], n: number, perLeague = 2): PropRow[] => {
 };
 
 export function Dashboard() {
-  const { dataset, index, demo, dataset: { generatedAt } } = useData();
+  const { dataset, index, demo, fresh, dataset: { generatedAt } } = useData();
   const { go, openPlayer } = useNav();
   const { openSearch } = useSearch();
 
+  // Featured edges come only from props whose prices are current and whose player/game match.
+  const reliable = useMemo(() => splitReliable(dataset.props, fresh), [dataset.props, fresh]);
   const rows = useMemo(
     () =>
-      dataset.props
+      reliable.ok
         .map((p) => propRow(index, p))
         .filter((r): r is PropRow => !!r)
         .sort((a, b) => edgeOf(b) - edgeOf(a)),
-    [dataset.props, index],
+    [reliable, index],
   );
+  const leftOut = excludedNote(reliable.excluded, reliable.left);
 
   const featured = useMemo(() => diversified(rows, 6), [rows]);
 
@@ -197,6 +201,7 @@ export function Dashboard() {
               <Sparkles size={17} className="text-accent" /> Featured edges <InfoTip term="edgeScore" />
             </h2>
             <p className="text-xs text-muted">Highest Edge Scores, at most two per league. A high score is a reason to research, not a guaranteed result.</p>
+            {leftOut && <p className="mt-1 text-xs text-warn">{leftOut}</p>}
           </div>
           <button className="pill pill-ghost pill-sm shrink-0" onClick={() => go({ view: 'board', params: { sort: 'edge' } })}>
             All props <ArrowRight size={13} />

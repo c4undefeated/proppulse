@@ -6,6 +6,7 @@ import { gameTime, oppShort, sideWord } from '../../lib/format';
 import { rankText } from '../lab/MatchupMatrix';
 import { EdgeRing } from '../ui/EdgeRing';
 import { FreshBadge } from '../ui/Freshness';
+import { PropWarnings } from '../ui/PropWarnings';
 import { MiniBars } from '../ui/MiniBars';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { MoveTag, PriceTag, SaveButton, SlipButton } from './PropBits';
@@ -75,6 +76,7 @@ export function PropCard({ r, rank }: { r: PropRow; rank?: number }) {
           <PriceTag book={r.best.book} odds={r.best.odds} />
           <MoveTag prop={r.prop} />
           <FreshBadge at={r.prop.updatedAt} compact />
+          <PropWarnings prop={r.prop} />
         </div>
         <div className="flex items-center gap-1.5">
           <SaveButton player={r.player} market={r.prop.market} side={r.side} line={r.best.line} odds={r.best.odds} book={r.best.book} />

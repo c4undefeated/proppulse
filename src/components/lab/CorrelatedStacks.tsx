@@ -13,7 +13,7 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
   const pairs = dataset.correlations
     .filter((c) => c.legs.some((l) => l.playerId === player.id))
     .map((c) => correlationStats(index, c))
-    .filter((s) => s.shared >= 5) // below 5 shared games the co-hit rate is noise
+    .filter((s) => s.paired >= 5) // below 5 decided shared games the co-hit rate is noise
     .filter((s) => s.pair.legs.every((l) => (index.props.get(`${l.playerId}:${l.market}`)?.books.length ?? 0) > 0))
     .sort((a, b) => b.coHitRate - a.coHitRate)
     .slice(0, 3);
@@ -65,7 +65,7 @@ export function CorrelatedStacks({ player, dataset, index }: { player: Player; d
 
               <div className="flex items-center justify-between gap-2 text-xs text-muted">
                 <span className="num">
-                  {s.coHits}/{s.shared} games · {(s.lift || 1).toFixed(2)}× lift · {fmtPct(independent)} if independent
+                  {s.coHits}/{s.paired} games{s.shared > s.paired ? ` (+${s.shared - s.paired} push)` : ''} · {(s.lift || 1).toFixed(2)}× lift · {fmtPct(independent)} if independent
                 </span>
               </div>
               <button

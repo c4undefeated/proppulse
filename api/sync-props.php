@@ -194,6 +194,8 @@ foreach ($sports as $sport) {
             $log->info("  propline: skipped ($reason)");
         } elseif ($remaining !== null && $remainingDay === gmdate('Y-m-d') && $remaining <= (int) PROPLINE_DAILY_RESERVE) {
             $log->warn("  propline: skipped (only $remaining requests left today; keeping " . PROPLINE_DAILY_RESERVE . ' in reserve)');
+            // Recorded, so the owner panel and the data-quality audit see that odds stopped updating.
+            (new SyncRun($db, $sport, 'propline', $dryRun))->finish('skipped', 0, 0, "quota reserve: only $remaining requests left today", (int) $remaining);
         } elseif (!$explicitSport && $idle && time() - $idle < (int) PROPLINE_IDLE_MINUTES * 60) {
             $log->info('  propline: skipped (no upcoming ' . $sport . ' events at ' . gmdate('H:i', $idle) . ' UTC; rechecking every ' . PROPLINE_IDLE_MINUTES . ' min)');
         } else {
@@ -345,7 +347,8 @@ foreach ($sports as $sport) {
                         $log->info('    first row: ' . json_encode(array_filter((array) $gl->sample['first_row'], fn ($v) => $v !== null && $v !== '')));
                     }
                     $run = new SyncRun($db, $sport, 'propline-logs', $dryRun);
-                    $status = $res['failed'] && !$res['players'] ? 'error' : 'ok';
+                    // Some players failing is an incomplete run, not a clean one.
+                    $status = $res['failed'] ? ($res['players'] ? 'partial' : 'error') : 'ok';
                     $run->finish($status, $http->requests - $before, $res['games'], $res['failed'] ? "{$res['failed']} player(s) failed" : null, $gl->quotaRemaining);
                     if ($status === 'error') {
                         $exit = 1;
@@ -367,6 +370,14 @@ foreach ($sports as $sport) {
 
 // ------------------------------------------------------------ retention
 if (!$dryRun && ($want('propline') || $want('odds'))) {
+    // Keep each prop's last pre-game prices for backtesting before raw quotes are pruned.
+    // Never allowed to fail the sync.
+    try {
+        require_once __DIR__ . '/lib/backtest.php';
+        (new ClosingLineArchive($db, $log))->run();
+    } catch (Throwable $e) {
+        $log->warn('  closing-line archive failed: ' . $e->getMessage());
+    }
     try {
         (new OddsPruner($db, $log))->run();
     } catch (Throwable $e) {

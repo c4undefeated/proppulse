@@ -32,9 +32,16 @@ function pp_devig(float $over, float $under, string $side): float
     return $side === 'over' ? $po / ($po + $pu) : $pu / ($po + $pu);
 }
 
+/** An exact landing on a whole-number sportsbook line: neither a hit nor a miss (mirrors isPush in src/lib/analytics.ts). */
+function pp_is_push(float $value, float $threshold): bool
+{
+    return floor($threshold) === $threshold && $value === $threshold;
+}
+
 function pp_is_hit(float $value, float $threshold, string $side): bool
 {
-    return $side === 'over' ? $value >= $threshold : $value < $threshold;
+    return !pp_is_push($value, $threshold)
+        && ($side === 'over' ? $value > $threshold : $value < $threshold);
 }
 
 function pp_median(array $vals): float
@@ -50,7 +57,9 @@ function pp_median(array $vals): float
 
 /**
  * @param array<int, array> $logs most-recent first, each with ['stats' => [...]]
- * @return array{hits:int,total:int,rate:float,avg:float,median:float,streak:int}
+ * total = decided games (the hit-rate denominator); pushes = exact landings on a whole-number line;
+ * games = every recorded game (total + pushes), the sample avg and median use.
+ * @return array{hits:int,total:int,pushes:int,games:int,rate:float,avg:float,median:float,streak:int}
  */
 function pp_summarize(array $logs, string $market, float $threshold, string $side): array
 {
@@ -60,25 +69,36 @@ function pp_summarize(array $logs, string $market, float $threshold, string $sid
             $vals[] = (float) $l['stats'][$market];
         }
     }
-    $hits = 0;
+    $pushes = 0;
+    $decided = [];
     foreach ($vals as $v) {
+        if (pp_is_push($v, $threshold)) {
+            $pushes++;
+        } else {
+            $decided[] = $v;
+        }
+    }
+    $hits = 0;
+    foreach ($decided as $v) {
         if (pp_is_hit($v, $threshold, $side)) {
             $hits++;
         }
     }
     $streak = 0;
-    foreach ($vals as $v) {
+    foreach ($decided as $v) {
         if (!pp_is_hit($v, $threshold, $side)) {
             break;
         }
         $streak++;
     }
-    $n = count($vals);
+    $n = count($decided);
     return [
         'hits' => $hits,
         'total' => $n,
+        'pushes' => $pushes,
+        'games' => count($vals),
         'rate' => $n ? $hits / $n : 0.0,
-        'avg' => $n ? array_sum($vals) / $n : 0.0,
+        'avg' => $vals ? array_sum($vals) / count($vals) : 0.0,
         'median' => pp_median($vals),
         'streak' => $streak,
     ];
@@ -155,7 +175,7 @@ function pp_co_hit(array $pair, array $logsByPlayer, array $lines): array
     foreach ($logsByPlayer[$a['playerId']] ?? [] as $l) {
         $byDate[$l['date']] = $l;
     }
-    $shared = $co = $ha = $hb = 0;
+    $shared = $pushA = $pushB = $paired = $co = $ha = $hb = $decidedA = $decidedB = 0;
     if ($la !== null && $lb !== null) {
         foreach ($logsByPlayer[$b['playerId']] ?? [] as $lB) {
             $lA = $byDate[$lB['date']] ?? null;
@@ -163,18 +183,30 @@ function pp_co_hit(array $pair, array $logsByPlayer, array $lines): array
                 continue;
             }
             $shared++;
-            $hitA = pp_is_hit((float) $lA['stats'][$a['market']], $la, $a['side']);
-            $hitB = pp_is_hit((float) $lB['stats'][$b['market']], $lb, $b['side']);
-            $ha += $hitA ? 1 : 0;
-            $hb += $hitB ? 1 : 0;
-            $co += ($hitA && $hitB) ? 1 : 0;
+            $va = (float) $lA['stats'][$a['market']];
+            $vb = (float) $lB['stats'][$b['market']];
+            $isPushA = pp_is_push($va, $la);
+            $isPushB = pp_is_push($vb, $lb);
+            $pushA += $isPushA ? 1 : 0;
+            $pushB += $isPushB ? 1 : 0;
+            $hitA = !$isPushA && pp_is_hit($va, $la, $a['side']);
+            $hitB = !$isPushB && pp_is_hit($vb, $lb, $b['side']);
+            if (!$isPushA) { $decidedA++; $ha += $hitA ? 1 : 0; }
+            if (!$isPushB) { $decidedB++; $hb += $hitB ? 1 : 0; }
+            if (!$isPushA && !$isPushB) {
+                $paired++;
+                $co += ($hitA && $hitB) ? 1 : 0;
+            }
         }
     }
-    $rateA = $shared ? $ha / $shared : 0;
-    $rateB = $shared ? $hb / $shared : 0;
-    $coRate = $shared ? $co / $shared : 0;
+    $rateA = $decidedA ? $ha / $decidedA : 0;
+    $rateB = $decidedB ? $hb / $decidedB : 0;
+    $coRate = $paired ? $co / $paired : 0;
     return [
         'shared' => $shared,
+        'pushesA' => $pushA,
+        'pushesB' => $pushB,
+        'paired' => $paired,
         'coHits' => $co,
         'coHitRate' => round($coRate, 4),
         'rateA' => round($rateA, 4),

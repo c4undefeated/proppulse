@@ -29,8 +29,51 @@ env:
   SITE_URL: https://proppulse.nexacloudweb.com
 
 jobs:
+  # The deploy only starts once the database-backed tests have really run (and passed) against a
+  # disposable MySQL service container. No repository secret is available to this job.
+  database-tests:
+    name: Database integration tests (disposable MySQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: proppulse_test
+          MYSQL_USER: proppulse
+          MYSQL_PASSWORD: ci-disposable
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-only"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      PP_DB_HOST: 127.0.0.1
+      PP_DB_PORT: '3306'
+      PP_DB_NAME: proppulse_test
+      PP_DB_USER: proppulse
+      PP_DB_PASS: ci-disposable
+      PP_DB_DISPOSABLE: '1'
+      PP_USE_MOCK_DATA: 'false'
+      PP_REQUIRE_DB_TESTS: '1'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Create the schema in the disposable database
+        run: php tests/setup-db.php
+      - name: Parlay ownership, persistence, validation and settlement against MySQL
+        run: php tests/parlays.php
+      - name: Closing-line archive and end-to-end backtest against MySQL
+        run: php tests/backtest.php
+      - name: Data-quality audit and served props against MySQL
+        run: php tests/data-quality.php
+
   deploy:
     name: Build, upload & migrate
+    needs: database-tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,10 +100,18 @@ jobs:
       - name: Lint PHP
         run: find api database -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Offline tests (PropLine mapping, accounts, parlay settlement rules)
+      - name: TypeScript unit tests
+        run: npm test
+
+      # Rule tests only: the database half of tests/parlays.php runs in the database-tests job
+      # above (this job prints "database tests: 0 ran (skipped)" for it, by design).
+      - name: Offline tests (PropLine mapping, accounts, hit rates, parlay settlement rules)
         run: |
           php tests/propline-parse.php
           php tests/auth.php
+          php tests/analytics.php
+          php tests/backtest.php
+          php tests/data-quality.php
           php tests/parlays.php
 
       - name: Assemble deploy_bundle/

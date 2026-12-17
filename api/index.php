@@ -38,6 +38,7 @@ pp_run(function (): array {
             'logout.php' => 'sign out',
             'whop-webhook.php' => 'POST: Whop membership / payment webhooks (signed)',
             'admin-login.php' => 'POST: owner sign-in for /admin; admin-me.php, admin-update.php',
+            'admin-backtest.php' => 'owner only: model backtest (Brier, calibration, Edge buckets) ?days=30&sport=NBA',
             'live-check.php' => 'operator go-live report (X-Sync-Token header required)',
             'sync-props.php' => 'CLI cron: php sync-props.php --sport=all [--odds] [--stats] [--defense] [--propline]',
         ],

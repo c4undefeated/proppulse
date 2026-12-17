@@ -11,6 +11,8 @@ export interface ChartDatum {
   home: boolean;
   result: string;
   hit: boolean;
+  /** Landed exactly on a whole-number sportsbook line: neither a hit nor a miss. */
+  push?: boolean;
   margin: number;
   minutes: number | null;
   snaps: number | null;
@@ -27,14 +29,18 @@ interface HitRateChartProps {
   marketShort: string;
   yMax: number;
   splitLabels: Record<string, string>;
+  /** A research threshold ("≥ / <", no pushes) rather than the posted sportsbook line. */
+  inclusive?: boolean;
 }
+
+const PUSH = '#94A3B8';
 
 const shortDate = (iso: string) => {
   const [, m, d] = iso.split('-');
   return `${Number(m)}/${Number(d)}`;
 };
 
-export function HitRateChart({ data, threshold, side, sport, position, marketShort, yMax, splitLabels }: HitRateChartProps) {
+export function HitRateChart({ data, threshold, side, sport, position, marketShort, yMax, splitLabels, inclusive = true }: HitRateChartProps) {
   const dense = data.length > 12;
   // Evenly spaced "nice" ticks (0/50/100/150, 0/1/2/3/4…) instead of Recharts' uneven defaults.
   const rawStep = yMax / 4;
@@ -79,7 +85,7 @@ export function HitRateChart({ data, threshold, side, sport, position, marketSho
         textAnchor="middle"
         fontSize={dense ? 10 : 12}
         fontWeight={800}
-        fill={inside ? '#080D16' : d.hit ? '#A3F76B' : '#FDA4AF'}
+        fill={inside ? '#080D16' : d.push ? PUSH : d.hit ? '#A3F76B' : '#FDA4AF'}
         style={{ fontVariantNumeric: 'tabular-nums' }}
       >
         {fmtNum(d.value)}
@@ -90,7 +96,7 @@ export function HitRateChart({ data, threshold, side, sport, position, marketSho
   // ---------------------------------------------------------------- Threshold label pill
   const ThresholdLabel = (props: { viewBox?: { x?: number; y?: number; width?: number } }) => {
     const vb = props.viewBox ?? {};
-    const text = `${side === 'over' ? '≥' : '<'} ${fmtNum(threshold)}`;
+    const text = `${inclusive ? (side === 'over' ? '≥' : '<') : side === 'over' ? 'O' : 'U'} ${fmtNum(threshold)}`;
     const w = text.length * 7 + 18;
     const x = (vb.x ?? 0) + (vb.width ?? 0) - w;
     const y = (vb.y ?? 0) - 11;
@@ -108,7 +114,7 @@ export function HitRateChart({ data, threshold, side, sport, position, marketSho
     <div
       className="-mx-2 overflow-x-auto no-scrollbar sm:mx-0"
       role="figure"
-      aria-label={`${marketShort} by game, oldest to newest: ${data.filter((d) => d.hit).length} of ${data.length} games ${side === 'over' ? 'at or above' : 'below'} ${fmtNum(threshold)}. Values: ${data.map((d) => fmtNum(d.value)).join(', ')}.`}
+      aria-label={`${marketShort} by game, oldest to newest: ${data.filter((d) => d.hit).length} of ${data.length - data.filter((d) => d.push).length} decided games ${inclusive ? (side === 'over' ? 'at or above' : 'below') : side === 'over' ? 'over' : 'under'} ${fmtNum(threshold)}${data.some((d) => d.push) ? `, ${data.filter((d) => d.push).length} push` : ''}. Values: ${data.map((d) => fmtNum(d.value)).join(', ')}.`}
     >
       <div style={{ minWidth: Math.max(320, data.length * 40) }} className="h-[300px] sm:h-[340px]">
         <ResponsiveContainer width="100%" height="100%">
@@ -149,17 +155,23 @@ export function HitRateChart({ data, threshold, side, sport, position, marketSho
                     </div>
                     <div className="mt-2.5 flex items-end justify-between gap-3">
                       <div>
-                        <div className="font-display text-2xl font-bold num" style={{ color: d.hit ? '#A3F76B' : '#FB7185' }}>
+                        <div className="font-display text-2xl font-bold num" style={{ color: d.push ? PUSH : d.hit ? '#A3F76B' : '#FB7185' }}>
                           {fmtNum(d.value)}
                         </div>
                         <div className="text-muted">{marketShort}</div>
                       </div>
                       <span
                         className="rounded-full px-2.5 py-1 font-bold num"
-                        style={{ background: d.hit ? 'rgba(163,247,107,0.15)' : 'rgba(251,113,133,0.15)', color: d.hit ? '#A3F76B' : '#FB7185' }}
+                        style={{ background: d.push ? 'rgba(148,163,184,0.15)' : d.hit ? 'rgba(163,247,107,0.15)' : 'rgba(251,113,133,0.15)', color: d.push ? PUSH : d.hit ? '#A3F76B' : '#FB7185' }}
                       >
-                        {d.margin >= 0 ? '+' : ''}
-                        {fmtNum(d.margin)} vs line
+                        {d.push ? (
+                          'Push'
+                        ) : (
+                          <>
+                            {d.margin >= 0 ? '+' : ''}
+                            {fmtNum(d.margin)} vs line
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="mt-2.5 grid grid-cols-2 gap-1.5">
@@ -185,8 +197,8 @@ export function HitRateChart({ data, threshold, side, sport, position, marketSho
               {data.map((d) => (
                 <Cell
                   key={d.key}
-                  fill={d.hit ? 'url(#pp-volt)' : 'url(#pp-coral)'}
-                  fillOpacity={d.hit ? 1 : 0.85}
+                  fill={d.push ? PUSH : d.hit ? 'url(#pp-volt)' : 'url(#pp-coral)'}
+                  fillOpacity={d.push ? 0.7 : d.hit ? 1 : 0.85}
                   
                 />
               ))}

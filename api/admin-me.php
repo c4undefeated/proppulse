@@ -6,7 +6,8 @@
  *         canceled, other, total }, subscribers: [{ email, name, status, cancelAtPeriodEnd,
  *         trialEndsAt, currentPeriodEnd, updatedAt }], sync: [{ provider, sport, status,
  *         finishedAt, quotaRemaining, message }], quotaRemaining, latestSnapshotAt,
- *         trackedPlayers, liveProps, whop: { signIn, webhook, checkout } } }
+ *         trackedPlayers, liveProps, dataQuality: { checkedAt, level, issues: [{ code, severity,
+ *         sport, count, title, detail, examples }] }, whop: { signIn, webhook, checkout } } }
  */
 declare(strict_types=1);
 
@@ -40,6 +41,14 @@ pp_run(function (): array {
     }
     $quota = $db->query("SELECT quota_remaining FROM sync_runs WHERE provider LIKE 'propline%' AND quota_remaining IS NOT NULL ORDER BY id DESC LIMIT 1")->fetchColumn();
     $latest = $db->query('SELECT MAX(captured_at) FROM prop_odds_current')->fetchColumn();
+    try {
+        $quality = (new DataQuality($db))->audit();
+    } catch (Throwable $e) {
+        error_log('[PropPulse] data quality: ' . $e->getMessage());
+        $quality = ['checkedAt' => gmdate('Y-m-d\TH:i:s\Z'), 'level' => 'unknown', 'issues' => [[
+            'code' => 'audit_failed', 'severity' => 'error', 'sport' => null, 'count' => 0, 'title' => 'Data-quality check failed', 'detail' => 'See the server error log.', 'examples' => [],
+        ]]];
+    }
 
     return [
         'ok' => true,
@@ -52,6 +61,7 @@ pp_run(function (): array {
             'sync' => $sync,
             'quotaRemaining' => $quota === false ? null : (int) $quota,
             'latestSnapshotAt' => $iso($latest ?: null),
+            'dataQuality' => $quality,
             'trackedPlayers' => (int) $db->query('SELECT COUNT(*) FROM players WHERE is_tracked = 1')->fetchColumn(),
             'liveProps' => (int) $db->query('SELECT COUNT(DISTINCT player_id, market) FROM prop_odds_current WHERE commence_time > UTC_TIMESTAMP() - INTERVAL ' . (int) PROPS_STALE_HOURS . ' HOUR')->fetchColumn(),
             'whop' => [

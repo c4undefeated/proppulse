@@ -237,6 +237,32 @@ CREATE TABLE IF NOT EXISTS line_movements (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------------------------
+-- prop_closing_lines: one pre-game row per player × market × event, kept for model backtesting
+-- (api/lib/backtest.php). Written by every odds sync from quotes captured at or before the start;
+-- the raw quotes are pruned within days, this table is small (one row per prop) and is kept.
+-- ---------------------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS prop_closing_lines (
+  player_id       VARCHAR(64)   NOT NULL,
+  sport           ENUM('NFL','NBA','MLB','NHL','EPL','UFC') NOT NULL,
+  market          VARCHAR(16)   NOT NULL,
+  event_id        VARCHAR(64)   NOT NULL,
+  commence_time   DATETIME      NOT NULL,                      -- UTC
+  line            DECIMAL(6,1)  NOT NULL,                      -- consensus (Pinnacle's when quoted)
+  sharp_line      DECIMAL(6,1)  NULL,                          -- Pinnacle
+  sharp_over      SMALLINT      NULL,
+  sharp_under     SMALLINT      NULL,
+  best_over       SMALLINT      NOT NULL,                      -- best price at the consensus line
+  best_over_book  VARCHAR(16)   NOT NULL,
+  best_under      SMALLINT      NOT NULL,
+  best_under_book VARCHAR(16)   NOT NULL,
+  books           TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  captured_at     DATETIME      NOT NULL,                      -- UTC, latest pre-game capture used
+  PRIMARY KEY (player_id, market, event_id),
+  KEY ix_close_time (commence_time),
+  KEY ix_close_sport (sport, commence_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------------------------
 -- correlated_pairs: curated same-game stacks (co-hit rates are computed live from the logs).
 -- ---------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS correlated_pairs (

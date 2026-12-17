@@ -125,7 +125,16 @@ export interface PropLine {
   movement: LinePoint[];
   /** When the newest price in `books` was captured (ISO-8601). */
   updatedAt: string;
+  /**
+   * Live data only: books whose quote was dropped (it stopped refreshing — the book pulled the
+   * prop — or had an impossible price). They are not in `books` and never feed any number.
+   */
+  pulledBooks?: BookKey[];
+  /** Live data only. team-mismatch: the player's team is not in the game this prop is priced for. */
+  warnings?: PropWarning[];
 }
+
+export type PropWarning = 'team-mismatch';
 
 export interface DefenseRanking {
   sport: Sport;
@@ -164,7 +173,10 @@ export interface SlipLeg {
   playerId: string;
   market: StatKey;
   side: Side;
-  /** Over hits at value >= line, under at value < line (the Player Lab threshold rule). */
+  /**
+   * A sportsbook line: over wins above it, under below it, and an exact landing on a whole-number
+   * line pushes. A custom leg (`custom`) is "≥ / <": over wins at or above it and nothing pushes.
+   */
   line: number;
   /** American odds. Null on a custom leg until you type the price your book shows. */
   odds: number | null;
@@ -191,12 +203,22 @@ export interface ProviderStatus {
   note?: string;
 }
 
+export interface DataQualityIssue {
+  code: string;
+  severity: 'error' | 'warn' | 'info';
+  sport: Sport | null;
+  count: number;
+  title: string;
+}
+
 export interface ApiStatus {
   ok: boolean;
   mode: 'mock' | 'mysql';
   latestSnapshotAt: string | null;
   oddsStaleMinutes: number;
   providers: ProviderStatus[];
+  /** Live mode: the server's data-reliability audit (api/lib/data-quality.php). Null in demo mode. */
+  dataQuality?: { checkedAt: string; level: 'ok' | 'warn' | 'error' | 'unknown'; issues: DataQualityIssue[] } | null;
 }
 
 export interface PickRecord {
@@ -224,6 +246,8 @@ export interface PickRecord {
   eventId?: string | null;
   /** True when the status was set from the final box score (the user can still change it). */
   autoSettled?: boolean;
+  /** A Player Lab "≥ / <" threshold rather than a sportsbook line: decided at it, never a push. */
+  custom?: boolean;
 }
 
 // ------------------------------------------------------------------------------- games tab

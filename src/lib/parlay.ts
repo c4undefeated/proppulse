@@ -3,7 +3,7 @@ import { americanToProb, devig, legPairStats, sharpBook, summarize, type Correla
 import { gameKey } from './format';
 
 /** The leg fields the hit-chance model reads. */
-export type ModelLeg = Pick<SlipLeg, 'playerId' | 'market' | 'side' | 'line' | 'odds'>;
+export type ModelLeg = Pick<SlipLeg, 'playerId' | 'market' | 'side' | 'line' | 'odds' | 'custom'>;
 
 /**
  * One leg's model probability: its L20 hit rate blended with the market (Pinnacle no-vig at the same
@@ -13,7 +13,8 @@ export function legModel<L extends ModelLeg>(index: DataIndex, leg: L) {
   const player = index.players.get(leg.playerId);
   const prop = index.props.get(`${leg.playerId}:${leg.market}`);
   const logs = index.logsByPlayer.get(leg.playerId) ?? [];
-  const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side);
+  // A posted line pushes on an exact whole-number landing; a custom "≥ / <" leg never does.
+  const hit = summarize(logs.slice(0, 20), leg.market, leg.line, leg.side, !!leg.custom);
   const sharp = prop ? sharpBook(prop) : undefined;
   const sharpFair = sharp && sharp.line === leg.line ? devig(sharp.over, sharp.under, leg.side) : null;
   const implied = leg.odds !== null ? americanToProb(leg.odds) : null;
@@ -22,9 +23,25 @@ export function legModel<L extends ModelLeg>(index: DataIndex, leg: L) {
   // Blend sample hit rate with the market anchor (sample-size weighted) to tame small-sample noise.
   // A custom leg with no price has no anchor: its own record, kept off 0% / 100% by one
   // imaginary hit and miss ((hits + 1) / (games + 2)), so 20/20 reads 95%, not a certainty.
-  const w = hit.total / (hit.total + 20);
-  const p: number | null = fair !== null ? (hit.total ? w * hit.rate + (1 - w) * fair : fair) : hit.total ? (hit.hits + 1) / (hit.total + 2) : null;
+  const p = legProbability(hit.hits, hit.total, fair);
   return { leg, player, prop, hit, implied, sharpFair, p };
+}
+
+/**
+ * The leg probability formula (mirrored by pp_bt_leg_probability in api/lib/backtest.php, which the
+ * backtest scores): sample hit rate (pushes excluded) blended with the market anchor, weighted
+ * total / (total + 20); with no anchor, (hits + 1) / (total + 2); with neither, unknown.
+ */
+export function legProbability(hits: number, total: number, fair: number | null): number | null {
+  const w = total / (total + 20);
+  if (fair !== null) return total ? w * (hits / total) + (1 - w) * fair : fair;
+  return total ? (hits + 1) / (total + 2) : null;
+}
+
+/** Co-hit lift shrunk toward 1 on few decided shared games, clamped to 0.4–2.5 (mirrored in PHP). */
+export function shrinkLift(lift: number, paired: number): number {
+  const shrunk = 1 + ((lift || 1) - 1) * (paired / (paired + 10));
+  return Math.min(2.5, Math.max(0.4, shrunk));
 }
 
 /** Pairwise same-game correlation (co-hit lift, shrunk toward 1 on small samples) and same-game pairs too thin to measure. */
@@ -41,8 +58,7 @@ export function pairLifts<L extends ModelLeg>(index: DataIndex, legs: L[]) {
         if (pa && pb && gameKey(pa) === gameKey(pb)) thin.push({ a: legs[i], b: legs[j] });
         continue;
       }
-      const shrunk = 1 + ((s.lift || 1) - 1) * (s.shared / (s.shared + 10));
-      pairs.push({ a: legs[i], b: legs[j], stats: s, lift: Math.min(2.5, Math.max(0.4, shrunk)) });
+      pairs.push({ a: legs[i], b: legs[j], stats: s, lift: shrinkLift(s.lift, s.paired) });
     }
   }
   return { pairs, thin };

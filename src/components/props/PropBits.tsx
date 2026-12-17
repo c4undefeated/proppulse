@@ -28,7 +28,7 @@ export function HitChip({ label, s, className }: { label: string; s: HitSummary;
         empty ? 'bg-white/[0.04] text-slate-500' : s.rate >= 0.7 ? 'bg-accent/[0.12] text-accent' : s.rate >= 0.5 ? 'bg-white/[0.05] text-text' : 'bg-neg/[0.12] text-neg',
         className,
       )}
-      title={empty ? `${label}: no games` : `${label}: ${s.hits} of ${s.total}`}
+      title={empty ? (s.pushes ? `${label}: ${s.pushes} push` : `${label}: no games`) : `${label}: ${s.hits} of ${s.total}${s.pushes ? `, ${s.pushes} push` : ''}`}
     >
       <span className="text-[9px] font-semibold uppercase tracking-wider opacity-70">{label}</span>
       <span className="text-sm font-bold num">{empty ? '—' : `${Math.round(s.rate * 100)}%`}</span>

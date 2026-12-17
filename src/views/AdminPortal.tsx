@@ -1,10 +1,11 @@
-import { Activity, ArrowRight, Database, KeyRound, LayoutDashboard, LoaderCircle, LogOut, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, Database, KeyRound, LayoutDashboard, LoaderCircle, LogOut, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { fmtDate, signOut, statusLabel } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { API_BASE } from '../lib/dataSource';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
+import { ModelCheck } from '../components/admin/ModelCheck';
 
 interface Subscriber {
   email: string;
@@ -38,6 +39,11 @@ interface AdminMe {
     latestSnapshotAt: string | null;
     trackedPlayers: number;
     liveProps: number;
+    dataQuality?: {
+      checkedAt: string;
+      level: 'ok' | 'warn' | 'error' | 'unknown';
+      issues: { code: string; severity: 'error' | 'warn' | 'info'; sport: string | null; count: number; title: string; detail: string; examples: string[] }[];
+    };
     whop: { signIn: boolean; apiKey: boolean; webhook: boolean; checkout: boolean };
   };
 }
@@ -344,6 +350,39 @@ function Panel({ data, reload, loading }: { data: AdminMe; reload: () => void; l
           ))}
         </ul>
       </section>
+
+      {s.dataQuality && (
+        <section className="bento mt-4" aria-labelledby="dq-title">
+          <h2 id="dq-title" className="bento-title">
+            <AlertTriangle size={16} className={cn(s.dataQuality.level === 'error' ? 'text-neg' : s.dataQuality.level === 'warn' ? 'text-warn' : 'text-accent')} /> Data quality
+          </h2>
+          <p className="mt-1 text-xs text-muted">Checked {ago(s.dataQuality.checkedAt)}: odds freshness, prices, schedule, player/team matches, box scores, syncs and PropLine quota.</p>
+          {s.dataQuality.issues.length ? (
+            <ul className="mt-3 space-y-2">
+              {s.dataQuality.issues.map((i) => (
+                <li key={`${i.code}:${i.sport ?? ''}`} className="bento-inset p-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', i.severity === 'error' ? 'bg-neg/15 text-neg' : i.severity === 'warn' ? 'bg-warn/15 text-warn' : 'bg-white/[0.06] text-slate-300')}>
+                      {i.severity}
+                    </span>
+                    <span className="font-semibold">
+                      {i.sport ? `${i.sport} · ` : ''}
+                      {i.title}
+                    </span>
+                    {i.count > 0 && <span className="text-xs text-muted num">{i.count}</span>}
+                  </div>
+                  <p className="mt-1 text-xs text-muted">{i.detail}</p>
+                  {i.examples.length > 0 && <p className="mt-1 text-[11px] text-slate-400">e.g. {i.examples.join(' · ')}</p>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-pos">No missing or stale data detected.</p>
+          )}
+        </section>
+      )}
+
+      <ModelCheck />
 
       <div className="mt-4">
         <Credentials email={data.email ?? ''} onSaved={reload} />

@@ -21,7 +21,7 @@ const POLL_MS = 60_000;
 
 interface LiveState {
   /** Live / final status of a leg, or null when its game is unknown or not tracked. */
-  legLive: (leg: { playerId: string; market: StatKey; side: Side; line: number; eventId?: string | null }) => LegLive | null;
+  legLive: (leg: { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean; eventId?: string | null }) => LegLive | null;
   /** True while at least one tracked game is being polled. */
   polling: boolean;
 }
@@ -127,7 +127,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [events]);
 
   const legLive = useCallback(
-    (leg: { playerId: string; market: StatKey; side: Side; line: number; eventId?: string | null }) => {
+    (leg: { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean; eventId?: string | null }) => {
       const sport = sportOf(leg.playerId);
       if (!leg.eventId || !sport) return null;
       const ev = events[eventKey(sport, leg.eventId)];
@@ -143,7 +143,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       const ev = events[eventKey(p.sport, p.eventId)];
       if (!ev) return;
       const v = legVerdict(p, ev).verdict;
-      if (v === 'won' || v === 'lost' || v === 'void') updatePick(p.id, { status: v, autoSettled: true });
+      if (v === 'won' || v === 'lost' || v === 'push' || v === 'void') updatePick(p.id, { status: v, autoSettled: true });
     });
   }, [events, picks, updatePick]);
 

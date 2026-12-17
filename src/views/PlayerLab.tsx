@@ -4,7 +4,7 @@ import { MARKETS, TEAM_COUNT, ordinal } from '../data/constants';
 import type { GameLog, Side, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { applyTimeframe, bestPriceOrNull, edgeScore, fmtNum, isHit, matchupRank, statValues, summarize, trendOf, type HitSummary, type Timeframe } from '../lib/analytics';
+import { applyTimeframe, bestPriceOrNull, edgeScore, fmtNum, isHit, isPush, matchupRank, statValues, summarize, trendOf, type HitSummary, type Timeframe } from '../lib/analytics';
 import { cn } from '../lib/cn';
 import { Bento } from '../components/ui/Bento';
 import { InfoTip } from '../components/ui/InfoTip';
@@ -50,7 +50,7 @@ function SampleTile({ label, s, active, onClick }: { label: string; s: HitSummar
       <span className={cn('mt-0.5 font-display text-xl font-bold num', empty ? 'text-slate-500' : s.rate >= 0.6 ? 'text-accent' : s.rate < 0.45 ? 'text-neg' : 'text-text')}>
         {empty ? '—' : `${Math.round(s.rate * 100)}%`}
       </span>
-      <span className="text-[11px] text-muted num">{empty ? 'No games' : `${s.hits}/${s.total} · avg ${fmtNum(s.avg)}`}</span>
+      <span className="text-[11px] text-muted num">{empty ? (s.pushes ? `${s.pushes} push` : 'No games') : `${s.hits}/${s.total}${s.pushes ? ` · ${s.pushes} push` : ''} · avg ${fmtNum(s.avg)}`}</span>
     </Tag>
   );
 }
@@ -109,14 +109,17 @@ export function PlayerLab() {
   // Only games where this stat was recorded are charted / counted.
   const charted = useMemo(() => filtered.filter((l): l is GameLog => typeof l.stats[market] === 'number'), [filtered, market]);
 
-  const summary = summarize(filtered, market, threshold, side);
+  // At the posted sportsbook line an exact whole-number landing is a push (as books settle it);
+  // any other threshold is the Lab's own "≥ / <" research rule, which never pushes.
+  const inclusive = !prop || threshold !== prop.line;
+  const summary = summarize(filtered, market, threshold, side, inclusive);
   const season = allLogs[0]?.season;
   const strip = {
-    season: summarize(base.filter((l) => l.season === season), market, threshold, side),
-    l20: summarize(applyTimeframe(base, 'L20'), market, threshold, side),
-    l10: summarize(applyTimeframe(base, 'L10'), market, threshold, side),
-    l5: summarize(applyTimeframe(base, 'L5'), market, threshold, side),
-    h2h: summarize(applyTimeframe(base, 'H2H', player.nextGame.opponent), market, threshold, side),
+    season: summarize(base.filter((l) => l.season === season), market, threshold, side, inclusive),
+    l20: summarize(applyTimeframe(base, 'L20'), market, threshold, side, inclusive),
+    l10: summarize(applyTimeframe(base, 'L10'), market, threshold, side, inclusive),
+    l5: summarize(applyTimeframe(base, 'L5'), market, threshold, side, inclusive),
+    h2h: summarize(applyTimeframe(base, 'H2H', player.nextGame.opponent), market, threshold, side, inclusive),
   };
   const trend = trendOf(base, market);
 
@@ -136,7 +139,8 @@ export function PlayerLab() {
       opponent: l.opponent,
       home: l.home,
       result: l.result,
-      hit: isHit(v, threshold, side),
+      hit: isHit(v, threshold, side, inclusive),
+      push: isPush(v, threshold, inclusive),
       margin: v - threshold,
       minutes: l.minutes,
       snaps: l.snaps,
@@ -167,7 +171,7 @@ export function PlayerLab() {
         <Bento
           className="xl:col-span-8"
           title={`${def.label}`}
-          subtitle={`${summary.total} game${summary.total === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}${prop ? '' : ' · no posted line — using a research threshold'}`}
+          subtitle={`${summary.games} game${summary.games === 1 ? '' : 's'} · ${split === 'all' ? 'All games' : splitLabels[split]} · ${TIMEFRAMES.find((t) => t.value === timeframe)?.hint}${prop ? '' : ' · no posted line — using a research threshold'}`}
           icon={<BarChart3 size={15} />}
           info="hitRate"
           action={
@@ -222,6 +226,7 @@ export function PlayerLab() {
                 marketShort={def.short}
                 yMax={yMax}
                 splitLabels={splitLabels}
+                inclusive={inclusive}
               />
             ) : (
               <div className="grid h-[260px] place-items-center rounded-3xl border border-dashed border-white/10 px-6 text-center text-sm text-muted">
@@ -240,6 +245,7 @@ export function PlayerLab() {
               max={sliderMax}
               step={THRESHOLD_STEP}
               marketShort={def.short}
+              inclusive={inclusive}
             />
 
             <CustomLegButton player={player} market={market} threshold={threshold} side={side} prop={prop} logs={allLogs} />
@@ -249,11 +255,11 @@ export function PlayerLab() {
                 label="Hit rate"
                 info="hitRate"
                 value={summary.total ? `${Math.round(summary.rate * 100)}%` : '—'}
-                sub={summary.total ? `${summary.hits}/${summary.total}` : undefined}
+                sub={summary.total ? `${summary.hits}/${summary.total}${summary.pushes ? ` · ${summary.pushes} push` : ''}` : summary.pushes ? `${summary.pushes} push` : undefined}
                 tone={!summary.total ? 'plain' : summary.rate >= 0.6 ? 'pos' : summary.rate <= 0.4 ? 'neg' : 'plain'}
               />
-              <StatTile label="Average" info="average" value={summary.total ? fmtNum(summary.avg) : '—'} sub={summary.total ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.total ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
-              <StatTile label="Median" info="average" value={summary.total ? fmtNum(summary.median) : '—'} sub={summary.streak > 1 ? `${summary.streak} straight` : undefined} />
+              <StatTile label="Average" info="average" value={summary.games ? fmtNum(summary.avg) : '—'} sub={summary.games ? `${delta >= 0 ? '+' : '−'}${fmtNum(Math.abs(delta))} vs line` : undefined} tone={!summary.games ? 'plain' : (side === 'over' ? delta >= 0 : delta < 0) ? 'pos' : 'neg'} />
+              <StatTile label="Median" info="average" value={summary.games ? fmtNum(summary.median) : '—'} sub={summary.streak > 1 ? `${summary.streak} straight` : undefined} />
               <div className="bento-inset px-4 py-3">
                 <p className="eyebrow flex items-center gap-1">
                   Trend <InfoTip term="trend" />

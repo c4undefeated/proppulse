@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { BOOKS, BOOK_ORDER, LEAGUES, LEAGUE_META, MARKETS } from '../data/constants';
 import type { BookKey, PropLine, Sport } from '../data/types';
 import { useData } from '../context/DataContext';
+import { excludedNote, splitReliable } from '../lib/quality';
 import { useNav } from '../context/NavContext';
 import { americanToProb, evRows, fmtNum, fmtOdds, fmtPct, propRow, type EvRow } from '../lib/analytics';
 import { cn } from '../lib/cn';
@@ -104,7 +105,7 @@ function Explainer() {
 }
 
 export function EdgeScanner() {
-  const { dataset, index } = useData();
+  const { dataset, index, fresh } = useData();
   const { openPlayer } = useNav();
   const [sport, setSport] = useState<'ALL' | Sport>('ALL');
   const [book, setBook] = useState<'ALL' | BookKey>('ALL');
@@ -112,7 +113,10 @@ export function EdgeScanner() {
   const [limit, setLimit] = useState(20);
 
   const props = useMemo(() => dataset.props.filter((p) => sport === 'ALL' || index.players.get(p.playerId)?.sport === sport), [dataset.props, index, sport]);
-  const allEv = useMemo(() => evRows(index, props), [index, props]);
+  // Stale prices or a player/game mismatch would rank misleading EV: left out, and said so.
+  const reliable = useMemo(() => splitReliable(props, fresh), [props, fresh]);
+  const allEv = useMemo(() => evRows(index, reliable.ok), [index, reliable]);
+  const leftOut = excludedNote(reliable.excluded, reliable.left);
   const sharpCoverage = props.filter((p) => p.books.some((b) => BOOKS[b.book].sharp)).length;
   const positive = allEv.filter((r) => r.ev > 0);
   const shown = allEv.filter((r) => r.ev * 100 >= minEv && (book === 'ALL' || r.book === book));
@@ -160,6 +164,11 @@ export function EdgeScanner() {
           info="ev"
           badge={<DemoTag className="ml-1" />}
         >
+          {leftOut && (
+            <p role="status" className="mb-3 rounded-2xl border border-warn/25 bg-warn/[0.08] px-3 py-2 text-xs text-amber-100/90">
+              {leftOut} Their prices can’t be trusted right now; they still show on the Board with a warning.
+            </p>
+          )}
           <div className="mb-4 space-y-2.5">
             <PillGroup
               ariaLabel="League"

@@ -4,7 +4,7 @@ import { useLive } from '../context/LiveContext';
 import { fmtNum } from '../lib/analytics';
 import { cn } from '../lib/cn';
 
-type Leg = { playerId: string; market: StatKey; side: Side; line: number; eventId?: string | null };
+type Leg = { playerId: string; market: StatKey; side: Side; line: number; custom?: boolean; eventId?: string | null };
 type State = 'waiting' | 'live' | 'won' | 'lost' | 'void';
 
 const BAR: Record<State, string> = { waiting: 'bg-white/20', live: 'bg-teal', won: 'bg-pos', lost: 'bg-neg', void: 'bg-white/20' };
@@ -41,9 +41,17 @@ export function LiveLegStatus({
   const ev = live?.event;
 
   let state: State = 'waiting';
-  if (live && live.verdict !== 'pending') state = live.verdict === 'live' ? 'live' : live.verdict;
-  if (settled === 'won' || settled === 'lost' || settled === 'void') state = settled;
-  if (settled === 'push') state = 'void';
+  // A push shows like a void (grey, full stop) but keeps its own label.
+  let push = live?.verdict === 'push';
+  if (live && live.verdict !== 'pending') state = live.verdict === 'live' ? 'live' : live.verdict === 'push' ? 'void' : live.verdict;
+  if (settled === 'won' || settled === 'lost' || settled === 'void') {
+    state = settled;
+    push = false;
+  }
+  if (settled === 'push') {
+    state = 'void';
+    push = true;
+  }
 
   const pct = state === 'won' || state === 'lost' ? 100 : value === null ? 0 : Math.max(0, Math.min(100, (value / Math.max(leg.line, 0.5)) * 100));
   const final = ev?.status === 'final';
@@ -53,7 +61,7 @@ export function LiveLegStatus({
       : state === 'lost'
         ? 'Missed'
         : state === 'void'
-          ? settled === 'push'
+          ? push
             ? 'Push'
             : 'Void'
           : state === 'live'
