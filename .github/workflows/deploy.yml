@@ -68,6 +68,9 @@ jobs:
         uses: actions/checkout@v4
       - name: Create the schema in the disposable database
         run: php tests/setup-db.php
+
+      - name: PropLine player identity and trade-team regression tests
+        run: php tests/propline-players.php
       - name: Parlay ownership, persistence, validation and settlement against MySQL
         run: php tests/parlays.php
       - name: Closing-line archive and end-to-end backtest against MySQL
