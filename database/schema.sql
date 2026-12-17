@@ -247,6 +247,8 @@ CREATE TABLE IF NOT EXISTS prop_closing_lines (
   market          VARCHAR(16)   NOT NULL,
   event_id        VARCHAR(64)   NOT NULL,
   commence_time   DATETIME      NOT NULL,                      -- UTC
+  home_abbr       VARCHAR(8)    NULL,                          -- the game's teams when the price was archived
+  away_abbr       VARCHAR(8)    NULL,                          -- (outcome matching; games rows are pruned)
   line            DECIMAL(6,1)  NOT NULL,                      -- consensus (Pinnacle's when quoted)
   sharp_line      DECIMAL(6,1)  NULL,                          -- Pinnacle
   sharp_over      SMALLINT      NULL,

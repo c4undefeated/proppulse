@@ -129,12 +129,27 @@ if ($db !== null) {
     $B = new Parlays($db, $tag . ':b');
     $past = gmdate('Y-m-d\TH:i:s\Z', time() - 3 * 3600);
     $future = gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 3600);
-    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1','g1','g2','c1'];
+    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1','g1','g2','c1','v1','v2','v3','v4','v5','v6'];
     $playerId = fn (string $id) => $tag . '-' . $id;
-    $mk = fn (string $id, string $market, string $side, float $line, string $event, string $at = '') => [
+    // Every test game exists in the canonical `games` table (SAS vs CLE, started 3 h ago), as the
+    // odds sync would have stored it: a leg's game must be verified before it is saved.
+    $testEvents = [];
+    $ensureGame = function (string $event) use ($db, &$testEvents): void {
+        if ($event === '' || isset($testEvents[$event])) {
+            return;
+        }
+        $testEvents[$event] = true;
+        $db->prepare("INSERT IGNORE INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES ('NBA', ?, 'San Antonio Spurs', 'Cleveland Cavaliers', 'SAS', 'CLE', ?, 'upcoming')")
+            ->execute([$event, gmdate('Y-m-d H:i:s', time() - 3 * 3600)]);
+    };
+    $mkRaw = fn (string $id, string $market, string $side, float $line, string $event, string $at = '') => [
         'playerId' => $playerId($id), 'playerName' => 'Forged ' . ucfirst($id), 'sport' => 'NBA', 'team' => 'FAKE', 'opponent' => 'CLE', 'market' => $market,
         'side' => $side, 'line' => $line, 'odds' => -110, 'book' => 'fanduel', 'eventId' => $event, 'startsAt' => $at ?: $past,
     ];
+    $mk = function (string $id, string $market, string $side, float $line, string $event, string $at = '') use ($ensureGame, $mkRaw): array {
+        $ensureGame($event);
+        return $mkRaw($id, $market, $side, $line, $event, $at);
+    };
     $box = function (string $event, string $status, array $players) use ($db, $tag): void {
         $mapped = [];
         foreach ($players as $id => $stats) { $mapped[$tag . '-' . $id] = $stats; }
@@ -190,6 +205,65 @@ if ($db !== null) {
         $dl = $find($B->list(false), $dp);
         $check('db: demo mode stores demo legs with the demo dataset\'s canonical name', $dl['demo'] === true && $dl['legs'][0]['playerName'] === 'Demo C1' && $dl['legs'][0]['team'] === 'DEM');
         $B->apply(['action' => 'delete', 'id' => $dp]);
+        // Unverified games: nothing client-sent about the matchup or its time is ever stored.
+        $count = fn () => count($B->list(false)['parlays']);
+        $n0 = $count();
+        $evU = 't' . random_int(100000, 999999);
+        $unv = $err(fn () => $B->apply(['action' => 'create', 'name' => 'Unverified', 'legs' => [$mkRaw('v1', 'pts', 'over', 9.5, $evU, $future)]]));
+        $check('db: a live leg whose event is in neither games nor the player\'s next game is rejected', str_starts_with($unv, '422') && str_contains($unv, 'could not be verified'));
+        $check('db: … and nothing is saved', $count() === $n0);
+        $addUnv = $err(fn () => $B->apply(['action' => 'addLeg', 'parlayId' => $bp ?? 0, 'leg' => $mkRaw('v1', 'pts', 'over', 9.5, $evU, $future)]));
+        $check('db: addLeg with an unverified game is rejected too', str_starts_with($addUnv, '422'));
+        // The player's own next game (written by the odds sync) verifies an event the games table lacks.
+        $evN = 't' . random_int(100000, 999999);
+        $nextAt = gmdate('Y-m-d H:i:s', time() + 5 * 3600);
+        $setNext = $db->prepare('UPDATE players SET next_event_id = ?, next_game_at = ?, next_opponent = ?, next_opponent_name = NULL WHERE id = ?');
+        $setNext->execute([$evN, $nextAt, 'DEN', $playerId('v2')]);
+        $viaNext = $mkRaw('v2', 'pts', 'over', 9.5, $evN, gmdate('Y-m-d\TH:i:s\Z', time() + 30 * 86400));
+        $viaNext['opponent'] = 'Forged Opponent';
+        $np = $B->apply(['action' => 'create', 'name' => 'Via next game', 'legs' => [$viaNext]])['id'];
+        $nl = $find($B->list(false), $np)['legs'][0];
+        $check('db: an event matching the player\'s next game is accepted with the server\'s start and opponent', $nl['eventId'] === $evN && $nl['opponent'] === 'DEN' && $nl['startsAt'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($nextAt . ' UTC')));
+        $check('db: … so the parlay is open (server start in the future, not the client\'s)', $find($B->list(false), $np)['status'] === 'open');
+        $B->apply(['action' => 'delete', 'id' => $np]);
+        // No event id: only accepted when the player's next game on the server starts within 3 h.
+        $setNext->execute([$evN, $nextAt, 'DEN', $playerId('v3')]);
+        $near = $mkRaw('v3', 'pts', 'over', 9.5, '', gmdate('Y-m-d\TH:i:s\Z', time() + 6 * 3600));
+        unset($near['eventId']);
+        $nearId = $B->apply(['action' => 'create', 'name' => 'No event id', 'legs' => [$near]])['id'];
+        $nearLeg = $find($B->list(false), $nearId)['legs'][0];
+        $check('db: a leg without an event id takes the server\'s event, start and opponent', $nearLeg['eventId'] === $evN && $nearLeg['opponent'] === 'DEN' && $nearLeg['startsAt'] === gmdate('Y-m-d\TH:i:s\Z', strtotime($nextAt . ' UTC')));
+        $B->apply(['action' => 'delete', 'id' => $nearId]);
+        $far = $mkRaw('v3', 'pts', 'over', 9.5, '', gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 86400));
+        unset($far['eventId']);
+        $check('db: a leg without an event id whose time does not match the server\'s next game is rejected', str_starts_with($err(fn () => $B->apply(['action' => 'create', 'name' => 'Far', 'legs' => [$far]])), '422'));
+        $none = $mkRaw('v4', 'pts', 'over', 9.5, '', $future);
+        unset($none['eventId']);
+        $check('db: a leg without an event id for a player with no known next game is rejected', str_starts_with($err(fn () => $B->apply(['action' => 'create', 'name' => 'None', 'legs' => [$none]])), '422'));
+        // A game whose team abbreviations are unknown cannot confirm the player's team.
+        $evA = 't' . random_int(100000, 999999);
+        $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES ('NBA', ?, 'Mystery Home', 'Mystery Away', '', '', ?, 'upcoming')")
+            ->execute([$evA, gmdate('Y-m-d H:i:s', time() + 7200)]);
+        $testEvents[$evA] = true;
+        $check('db: a game with unknown team abbreviations does not accept an unconfirmed player', str_starts_with($err(fn () => $B->apply(['action' => 'create', 'name' => 'Abbr', 'legs' => [$mkRaw('v5', 'pts', 'over', 9.5, $evA)]])), '422'));
+        $setNext->execute([$evA, gmdate('Y-m-d H:i:s', time() + 7200), 'MYS', $playerId('v6')]);
+        $ap = $B->apply(['action' => 'create', 'name' => 'Abbr ok', 'legs' => [$mkRaw('v6', 'pts', 'over', 9.5, $evA)]])['id'];
+        $al = $find($B->list(false), $ap)['legs'][0];
+        $check('db: … unless the sync recorded that game as the player\'s next one (opponent from the server)', $al['opponent'] === 'MYS' && $al['eventId'] === $evA);
+        $B->apply(['action' => 'delete', 'id' => $ap]);
+        // UFC: the fighter must be on the bout; the opponent is the other fighter.
+        $evF = 't' . random_int(100000, 999999);
+        $db->prepare("INSERT INTO players (id, sport, first_name, last_name, full_name, team, position) VALUES (?, 'UFC', 'Test', 'Fighter', 'Test Fighter', '', 'LW')")->execute([$playerId('f1')]);
+        $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES ('UFC', ?, 'Test Fighter', 'Real Opponent', '', '', ?, 'upcoming')")
+            ->execute([$evF, gmdate('Y-m-d H:i:s', time() + 7200)]);
+        $ufc = ['playerId' => $playerId('f1'), 'playerName' => 'X', 'sport' => 'UFC', 'team' => '', 'opponent' => 'Forged', 'market' => 'sig_strikes', 'side' => 'over', 'line' => 40.5, 'odds' => -110, 'book' => 'fanduel', 'eventId' => $evF, 'startsAt' => $past];
+        $fp = $B->apply(['action' => 'create', 'name' => 'UFC', 'legs' => [$ufc]])['id'];
+        $fl = $find($B->list(false), $fp)['legs'][0];
+        $check('db: UFC leg: opponent is the other fighter on the bout, start from the server', $fl['opponent'] === 'Real Opponent' && $fl['startsAt'] !== null && strtotime($fl['startsAt']) > time());
+        $B->apply(['action' => 'delete', 'id' => $fp]);
+        $db->prepare("UPDATE games SET home_team = 'Someone Else' WHERE sport = 'UFC' AND event_id = ?")->execute([$evF]);
+        $check('db: UFC leg for a fighter not on the bout is rejected', str_starts_with($err(fn () => $B->apply(['action' => 'create', 'name' => 'UFC wrong', 'legs' => [$ufc]])), '422'));
+
         // 1. Two separate three-leg parlays from six players.
         $sunday = $A->apply(['action' => 'create', 'name' => 'Sunday Money', 'legs' => [
             $mk('p1', 'reb', 'over', 2.5, $ev1), $mk('p2', 'pts', 'under', 6.5, $ev1), $mk('p3', 'reb', 'under', 4.5, $ev1),
@@ -320,8 +394,11 @@ if ($db !== null) {
         $db->prepare('DELETE FROM parlays WHERE owner LIKE ?')->execute([$tag . ':%']);
         $db->prepare("DELETE FROM live_event_stats WHERE sport = 'NBA' AND event_id LIKE 't%' AND players IS NOT NULL AND home_team IN ('San Antonio Spurs', '')")->execute();
         $db->prepare('DELETE FROM players WHERE id LIKE ?')->execute([$tag . '-%']);
-        foreach (array_filter([$evG ?? null, $evX ?? null]) as $e) {
+        foreach (array_merge(array_keys($testEvents), array_filter([$evG ?? null, $evX ?? null])) as $e) {
             $db->prepare("DELETE FROM games WHERE sport = 'NBA' AND event_id = ?")->execute([$e]);
+        }
+        if (isset($evF)) {
+            $db->prepare("DELETE FROM games WHERE sport = 'UFC' AND event_id = ?")->execute([$evF]);
         }
     }
 }

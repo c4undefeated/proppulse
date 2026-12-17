@@ -2,6 +2,7 @@ import { FlaskConical, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '../../lib/cn';
 import { API_BASE } from '../../lib/dataSource';
+import { PillGroup } from '../ui/Pill';
 
 interface Metrics {
   n: number;
@@ -33,11 +34,21 @@ interface BacktestResponse {
   window: { from: string; to: string; sport: string | null };
   archive: { props: number; oldestGame: string | null };
   report: {
-    counts: { props: number; noOutcome: number; pushes: number; noHistory: number; scored: number };
+    counts: {
+      props: number;
+      noOutcome: number;
+      pushes: number;
+      noHistory: number;
+      scored: number;
+      verified?: number;
+      staleClose?: number;
+      uncertain?: { adjacentDate: number; teamsUnknown: number; doubleheader: number; ambiguous: number };
+    };
     models: Record<string, Metrics>;
     commonSample: Record<string, Metrics>;
+    bySide?: Record<'over' | 'under', { models: Record<string, Metrics>; commonSample: Record<string, Metrics> }>;
     edge: EdgeBucket[];
-    correlation: { pairs: number; independent: Metrics; withLift: Metrics };
+    correlation: { pairs: number; independent: Metrics; withLift: Metrics; bySides?: Record<string, { pairs: number; independent: Metrics; withLift: Metrics }> };
     caveats: string[];
   };
 }
@@ -49,6 +60,13 @@ const MODEL_LABEL: Record<string, string> = {
   l20: 'Raw L20 hit rate',
   laplace: 'L20 (hits + 1) / (games + 2)',
 };
+
+type Side = 'both' | 'over' | 'under';
+const SIDES: [Side, string][] = [
+  ['both', 'Both sides'],
+  ['over', 'Overs'],
+  ['under', 'Unders'],
+];
 
 const pct = (v: number | null, d = 1) => (v === null ? '—' : `${(v * 100).toFixed(d)}%`);
 const num = (v: number | null, d = 4) => (v === null ? '—' : v.toFixed(d));
@@ -88,6 +106,7 @@ function MetricsTable({ rows }: { rows: [string, Metrics][] }) {
  */
 export function ModelCheck() {
   const [days, setDays] = useState(30);
+  const [side, setSide] = useState<Side>('both');
   const [busy, setBusy] = useState(false);
   const [data, setData] = useState<BacktestResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +127,13 @@ export function ModelCheck() {
   };
 
   const r = data?.report;
+  const sideData = r && side !== 'both' && r.bySide ? r.bySide[side] : null;
+  const models = sideData?.models ?? r?.models ?? {};
+  const common = sideData?.commonSample ?? r?.commonSample ?? {};
+  const corrKey = side === 'over' ? 'over+over' : side === 'under' ? 'under+under' : null;
+  const corr = (corrKey && r?.correlation.bySides?.[corrKey]) || r?.correlation;
+  const unc = r?.counts.uncertain;
+  const uncertainTotal = unc ? unc.adjacentDate + unc.teamsUnknown + unc.doubleheader + unc.ambiguous : 0;
   return (
     <section className="bento mt-4" aria-labelledby="model-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -141,6 +167,12 @@ export function ModelCheck() {
             {data.window.from} → {data.window.to} · {r.counts.props.toLocaleString()} props archived in window · {r.counts.scored.toLocaleString()} scored · {r.counts.pushes} push · {r.counts.noOutcome} without a box score ·{' '}
             {r.counts.noHistory} without prior games · archive holds {data.archive.props.toLocaleString()} props{data.archive.oldestGame ? ` since ${data.archive.oldestGame.slice(0, 10)}` : ''}
           </p>
+          {unc && (uncertainTotal > 0 || (r.counts.staleClose ?? 0) > 0) && (
+            <p className="text-xs text-muted num">
+              Left out as uncertain: {uncertainTotal} ({unc.doubleheader} doubleheader · {unc.adjacentDate} only a neighbouring day's box score · {unc.teamsUnknown} teams not recorded · {unc.ambiguous} box score from another game) · {r.counts.staleClose ?? 0} closing prices captured too long before the start
+            </p>
+          )}
+          {r.bySide && <PillGroup ariaLabel="Side to score" size="sm" value={side} onChange={setSide} options={SIDES.map(([value, label]) => ({ value, label }))} />}
           {r.counts.scored === 0 ? (
             <p className="rounded-2xl border border-warn/25 bg-warn/[0.08] p-3 text-sm text-amber-100/90">
               Not enough settled props in this window yet. Pre-game prices are archived from every odds sync; results fill in as games finish and box scores sync.
@@ -149,11 +181,11 @@ export function ModelCheck() {
             <>
               <div className="overflow-x-auto">
                 <p className="eyebrow mb-1">Same props for every model (with prior games)</p>
-                <MetricsTable rows={Object.entries(r.commonSample)} />
+                <MetricsTable rows={Object.entries(common)} />
               </div>
               <div className="overflow-x-auto">
                 <p className="eyebrow mb-1">Each model on every prop it can price</p>
-                <MetricsTable rows={Object.entries(r.models)} />
+                <MetricsTable rows={Object.entries(models)} />
               </div>
               <div className="overflow-x-auto">
                 <p className="eyebrow mb-1">Edge Score buckets (side the Board shows, best price)</p>
@@ -189,11 +221,14 @@ export function ModelCheck() {
                 </table>
               </div>
               <div className="overflow-x-auto">
-                <p className="eyebrow mb-1">Same-game correlation: both overs hit ({r.correlation.pairs.toLocaleString()} pairs with 5+ decided shared games)</p>
+                <p className="eyebrow mb-1">
+                  Same-game correlation: {corrKey ? (side === 'over' ? 'both overs hit' : 'both unders hit') : r.correlation.bySides ? 'both legs hit, every over/under combination' : 'both overs hit'} ({corr!.pairs.toLocaleString()}{' '}
+                  pairs with 5+ decided shared games)
+                </p>
                 <MetricsTable
                   rows={[
-                    ['Independent (no adjustment)', r.correlation.independent],
-                    ['With the slip\u2019s co-hit lift', r.correlation.withLift],
+                    ['Independent (no adjustment)', corr!.independent],
+                    ['With the slip\u2019s co-hit lift', corr!.withLift],
                   ]}
                 />
               </div>
