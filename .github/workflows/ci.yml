@@ -46,6 +46,7 @@ jobs:
           php tests/membership.php
           php tests/monitor.php
           php tests/predictions.php
+          php tests/prediction-grading.php
 
   database:
     name: Database integration tests (disposable MySQL)
@@ -109,6 +110,9 @@ jobs:
 
       - name: Prediction record (capture, immutability, leg links) against MySQL
         run: php tests/predictions.php
+
+      - name: Prediction outcome grading against MySQL
+        run: php tests/prediction-grading.php
 
       - name: HTTP endpoints end to end (PHP built-in server, fake Whop) against MySQL
         run: php tests/http-integration.php

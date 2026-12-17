@@ -69,6 +69,11 @@ function pp_default_jobs(): array
             $r = (new Predictions($db))->capture(new MysqlRepository($db));
             return "{$r['inserted']} new · {$r['kept']} unchanged (kept as first captured) · {$r['skipped']} not predictable (started, no price, beyond " . Predictions::HORIZON_HOURS . ' h)';
         },
+        'grade-predictions' => function (PDO $db): string {
+            require_once __DIR__ . '/prediction-grader.php';
+            $r = PredictionGrader::run($db);
+            return "{$r['graded']} graded · {$r['pushes']} pushes · {$r['uncertain']} uncertain · {$r['waiting']} waiting";
+        },
         'monitor' => function (PDO $db): string {
             require_once __DIR__ . '/monitor.php';
             pp_ops_set($db, 'cron:last', gmdate('Y-m-d\TH:i:s\Z'));
