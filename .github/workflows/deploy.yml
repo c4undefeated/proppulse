@@ -61,6 +61,7 @@ jobs:
         run: |
           php tests/propline-parse.php
           php tests/auth.php
+          php tests/analytics.php
           php tests/parlays.php
 
       - name: Assemble deploy_bundle/
