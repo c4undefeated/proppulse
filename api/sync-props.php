@@ -44,9 +44,10 @@ require __DIR__ . '/lib/sync.php';
 @set_time_limit(pp_is_cli() ? 840 : 300);
 
 if (!pp_is_cli()) {
-    // Prefer the X-Sync-Token header (kept out of access logs); ?token= still works.
-    $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? $_GET['token'] ?? '');
-    if (!SYNC_ALLOW_HTTP || SYNC_TOKEN === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
+    // Off in production (SYNC_ALLOW_HTTP false; the StackCP cron runs the CLI). When enabled, the
+    // token is read from the X-Sync-Token header only, never from the URL (kept out of access logs).
+    $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? '');
+    if (!SYNC_ALLOW_HTTP || strlen((string) SYNC_TOKEN) < 16 || $token === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
         pp_json(['ok' => false, 'error' => 'Forbidden'], 403, false);
     }
     header('Content-Type: text/plain; charset=utf-8');

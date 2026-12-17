@@ -3,8 +3,12 @@
 # Required repository secrets (Settings → Secrets and variables → Actions):
 #   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD   20i StackCP → FTP Details
 #   DB_HOST, DB_NAME, DB_USER, DB_PASS       20i StackCP → MySQL Databases
-#   MIGRATE_TOKEN                            long random string (≥ 16 chars), e.g. `openssl rand -hex 32`
+#   MIGRATE_TOKEN, SYNC_TOKEN, SESSION_SECRET three DIFFERENT random strings (≥ 32 chars each), each
+#                                            from its own `openssl rand -hex 32`. The deploy stops before
+#                                            uploading anything if one is missing, short or reused.
 # Optional:
+#   HEARTBEAT_URL, ALERT_WEBHOOK_URL         cron heartbeat (dead-man's switch) and alert webhook
+#                                            (docs/DEPLOYMENT.md → Monitoring)
 #   PROPLINE_API_KEY                         PropLine odds API key (server-side sync only)
 #   SSH_HOST, SSH_USER, SSH_PRIVATE_KEY      20i StackCP → SSH Access. When set, the migration and the
 #   [SSH_PORT, SSH_KNOWN_HOSTS, SSH_SITE_DIR]  go-live check run over SSH instead of HTTPS, so StackCDN's
@@ -148,6 +152,10 @@ jobs:
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASS: ${{ secrets.DB_PASS }}
           MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
           PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
           WHOP_CLIENT_ID: ${{ secrets.WHOP_CLIENT_ID }}
           WHOP_CLIENT_SECRET: ${{ secrets.WHOP_CLIENT_SECRET }}
@@ -197,7 +205,7 @@ jobs:
         run: scripts/ftps-deploy.sh ./deploy_bundle ./public_html
 
       # 1. Over SSH when the optional SSH_* secrets exist (php api/migrate.php on the server).
-      # 2. Else GET /api/migrate.php?token=… over HTTPS.
+      # 2. Else POST /api/migrate.php over HTTPS with the token in the X-Migrate-Token header.
       # 3. If StackCDN's bot check blocks that, the site migrates itself on its next visit and this
       #    step reads api/data/migrate-result.json back over FTPS (it waits up to 20 minutes and
       #    asks, in a notice, for the site to be opened once in a browser).
@@ -220,15 +228,15 @@ jobs:
       - name: Smoke test
         run: scripts/ci-server.sh smoke
 
-      # PropLine go-live check (only when the PROPLINE_API_KEY secret exists): a documented dry
-      # run (1 request, writes nothing), one sync of every league (≤ 6 requests) and the readiness
-      # report with the live API read. Over SSH when configured, else over HTTPS. Never fails the
-      # deploy; the report is posted as a comment on the deployed commit.
+      # PropLine go-live check (only when the PROPLINE_API_KEY secret exists). Over SSH: a dry run,
+      # one sync of every league and the readiness report. Over HTTPS (no SSH secrets): only the
+      # read-only readiness report, because the HTTP sync trigger is off. Never fails the deploy;
+      # the report is posted as a comment on the deployed commit.
       - name: PropLine go-live check
         if: ${{ always() && steps.config.outcome == 'success' }}
         continue-on-error: true
         env:
-          MIGRATE_TOKEN: ${{ secrets.MIGRATE_TOKEN }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
           HAS_PROPLINE: ${{ secrets.PROPLINE_API_KEY != '' }}
           GH_TOKEN: ${{ github.token }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
