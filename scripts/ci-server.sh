@@ -122,7 +122,9 @@ migrate)
   deadline=$(( $(date +%s) + ${MIGRATE_WAIT_MINUTES:-20} * 60 ))
   while :; do
     curl --silent --max-time 30 --output /dev/null "$SITE_URL/api/" || true   # works whenever the CDN lets it through
-    if res=$(scripts/ftps-deploy.sh --cat "$result_path" 2>/dev/null) && jq -e --arg id "$MIGRATE_ID" '.id == $id' >/dev/null 2>&1 <<<"$res"; then
+    # Keep only the JSON object (defensive: an FTP client can add status lines after the file).
+    if res=$(scripts/ftps-deploy.sh --cat "$result_path" 2>/dev/null) && res=$(jq -c 'select(type == "object")' 2>/dev/null <<<"$res" | head -n 1; true) \
+      && jq -e --arg id "$MIGRATE_ID" '.id == $id' >/dev/null 2>&1 <<<"$res"; then
       jq 'del(.apiDir)' <<<"$res"
       if [ "$(jq -r .status <<<"$res")" = "ok" ]; then
         echo "Database migration completed by the site itself ($(jq -r '.trigger + " at " + .at' <<<"$res"))."

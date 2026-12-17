@@ -389,9 +389,12 @@ if (!$dryRun && ($want('propline') || $want('odds'))) {
 }
 
 // ------------------------------------------------------------ scheduled jobs (api/lib/jobs.php)
-// Membership reconciliation, parlay settlement, prediction capture and monitoring. Only on a full
-// cron run (no task flags, not a dry run); never allowed to fail the sync.
-if (!$dryRun && !$explicit) {
+// Membership reconciliation, parlay settlement, prediction capture and monitoring. They run on the
+// scheduled sync: a full run (no task flags) or the PropLine run the deploy recommends for the
+// StackCP cron (`--propline --quiet`). Not on dry runs or one-off tasks (--odds, --gamelogs, …).
+// Each job has its own interval gate, so running them every 15 minutes is safe; never allowed to
+// fail the sync.
+if (!$dryRun && (!$explicit || in_array('propline', $explicit, true))) {
     $log->info('== jobs ==');
     require_once __DIR__ . '/lib/jobs.php';
     pp_run_jobs($db, $log, pp_default_jobs());

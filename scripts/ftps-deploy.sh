@@ -48,9 +48,14 @@ run_lftp() {
     action="$action
     mirror --reverse --verbose=1 --no-perms --exclude-glob .git* --exclude-glob .DS_Store \"$LOCAL_DIR\" \"$REMOTE_DIR\""
   fi
+  # cmd:verbose shows the server's messages for an upload, but in --cat mode it would add
+  # "N bytes transferred" to stdout after the file, and the deploy could no longer parse the
+  # migration result it reads back (it then waited 20 minutes for a migration that had run).
+  local verbose=true
+  if [ -n "$CAT_FILE" ]; then verbose=false; fi
   lftp -c "
     set cmd:fail-exit true
-    set cmd:verbose true
+    set cmd:verbose $verbose
     set ftp:ssl-force true
     set ftp:ssl-protect-data true
     set ftp:ssl-protect-list true
