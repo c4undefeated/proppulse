@@ -41,6 +41,7 @@ jobs:
           php tests/propline-parse.php
           php tests/auth.php
           php tests/analytics.php
+          php tests/backtest.php
 
   database:
     name: Database integration tests (disposable MySQL)
@@ -83,3 +84,6 @@ jobs:
 
       - name: Parlay ownership, persistence, validation and settlement against MySQL
         run: php tests/parlays.php
+
+      - name: Closing-line archive and end-to-end backtest against MySQL
+        run: php tests/backtest.php

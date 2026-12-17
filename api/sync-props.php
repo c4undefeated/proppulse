@@ -367,6 +367,14 @@ foreach ($sports as $sport) {
 
 // ------------------------------------------------------------ retention
 if (!$dryRun && ($want('propline') || $want('odds'))) {
+    // Keep each prop's last pre-game prices for backtesting before raw quotes are pruned.
+    // Never allowed to fail the sync.
+    try {
+        require_once __DIR__ . '/lib/backtest.php';
+        (new ClosingLineArchive($db, $log))->run();
+    } catch (Throwable $e) {
+        $log->warn('  closing-line archive failed: ' . $e->getMessage());
+    }
     try {
         (new OddsPruner($db, $log))->run();
     } catch (Throwable $e) {

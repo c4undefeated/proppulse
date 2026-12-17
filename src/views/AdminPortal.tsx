@@ -5,6 +5,7 @@ import { fmtDate, signOut, statusLabel } from '../lib/auth';
 import { cn } from '../lib/cn';
 import { API_BASE } from '../lib/dataSource';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
+import { ModelCheck } from '../components/admin/ModelCheck';
 
 interface Subscriber {
   email: string;
@@ -344,6 +345,8 @@ function Panel({ data, reload, loading }: { data: AdminMe; reload: () => void; l
           ))}
         </ul>
       </section>
+
+      <ModelCheck />
 
       <div className="mt-4">
         <Credentials email={data.email ?? ''} onSaved={reload} />

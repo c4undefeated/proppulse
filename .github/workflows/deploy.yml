@@ -66,6 +66,8 @@ jobs:
         run: php tests/setup-db.php
       - name: Parlay ownership, persistence, validation and settlement against MySQL
         run: php tests/parlays.php
+      - name: Closing-line archive and end-to-end backtest against MySQL
+        run: php tests/backtest.php
 
   deploy:
     name: Build, upload & migrate
@@ -106,6 +108,7 @@ jobs:
           php tests/propline-parse.php
           php tests/auth.php
           php tests/analytics.php
+          php tests/backtest.php
           php tests/parlays.php
 
       - name: Assemble deploy_bundle/

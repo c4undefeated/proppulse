@@ -43,3 +43,26 @@ describe.runIf(hasPhp)('TypeScript ↔ PHP hit-rate parity', () => {
     });
   });
 });
+
+describe.runIf(hasPhp)('TypeScript ↔ PHP model formula parity (backtest scores the same model the app shows)', () => {
+  it('legProbability and shrinkLift match pp_bt_leg_probability and pp_bt_shrink_lift', async () => {
+    const { legProbability, shrinkLift } = await import('../../src/lib/parlay');
+    const cases: { hits: number; total: number; fair: number | null; lift: number; paired: number }[] = [];
+    for (let total = 0; total <= 20; total += 4)
+      for (let hits = 0; hits <= total; hits += 3)
+        for (const fair of [null, 0.31, 0.5, 0.74]) cases.push({ hits, total, fair, lift: 0.3 + (hits + total) / 9, paired: total });
+    const lib = resolve(__dirname, '../../api/lib');
+    const out = JSON.parse(
+      execFileSync('php', ['-r', `require '${lib}/bootstrap.php'; require '${lib}/backtest.php'; $in = json_decode(stream_get_contents(STDIN), true); echo json_encode(array_map(fn ($c) => [pp_bt_leg_probability($c['hits'], $c['total'], $c['fair'] === null ? null : (float) $c['fair']), pp_bt_shrink_lift((float) $c['lift'], $c['paired'])], $in));`], {
+        input: JSON.stringify(cases),
+        env: { ...process.env, PP_USE_MOCK_DATA: 'false' },
+      }).toString(),
+    ) as [number | null, number][];
+    cases.forEach((c, i) => {
+      const ts = legProbability(c.hits, c.total, c.fair);
+      if (ts === null) expect(out[i][0]).toBeNull();
+      else expect(out[i][0]).toBeCloseTo(ts, 12);
+      expect(out[i][1]).toBeCloseTo(shrinkLift(c.lift, c.paired), 12);
+    });
+  });
+});
