@@ -1,13 +1,15 @@
 <?php
 /**
- * GET|POST /api/migrate.php?token=<MIGRATE_TOKEN> — create / upgrade every MySQL table from
- * database/schema.sql. Called by .github/workflows/deploy.yml after each FTPS upload.
+ * POST /api/migrate.php  (header X-Migrate-Token: <MIGRATE_TOKEN>, or a POST field "token")
+ * — create / upgrade every MySQL table from database/schema.sql. Called by
+ * .github/workflows/deploy.yml after each FTPS upload. GET with the header also works. A token in
+ * the query string (?token=…) is always refused: URLs are written to access and CDN logs.
  *
  * Non-destructive and idempotent (see api/lib/schema-sync.php): it creates missing tables,
  * adds missing columns / keys and widens ENUMs, and never drops, truncates or deletes.
  *
  * 200 → {"status":"ok","message":"Database schema synced successfully","created":[…],"changes":[…]}
- * 403 → {"status":"error","message":"Unauthorized"}     (bad / missing token, or MIGRATE_TOKEN unset)
+ * 403 → {"status":"error","message":"Unauthorized"}     (bad / missing token, token in the URL, or MIGRATE_TOKEN unset)
  * 500 → {"status":"error","message":"<PDO / schema error>","stage":"connect|lock|schema","hint":"<what to fix>"}
  *
  * CLI (over SSH or a StackCP scheduled task): `php api/migrate.php` — same sync and JSON report,
@@ -46,11 +48,11 @@ if (!$cli) {
         $respond(405, ['status' => 'error', 'message' => 'Method not allowed']);
     }
 
-    // The token must be configured (≥ 16 chars) and match exactly; hash_equals avoids timing leaks.
-    $token = $_GET['token'] ?? $_POST['token'] ?? null;
-    $expected = defined('MIGRATE_TOKEN') ? (string) MIGRATE_TOKEN : '';
-    if (!is_string($token) || strlen($expected) < 16 || !hash_equals($expected, $token)) {
-        $respond(403, ['status' => 'error', 'message' => 'Unauthorized']);
+    // The token must be configured (≥ 16 chars), arrive in a header or POST body and match exactly
+    // (hash_equals avoids timing leaks).
+    $why = pp_migrate_auth_error(defined('MIGRATE_TOKEN') ? (string) MIGRATE_TOKEN : '', $_SERVER, $_GET, $_POST);
+    if ($why !== null) {
+        $respond(403, ['status' => 'error', 'message' => 'Unauthorized'] + ($why !== 'Unauthorized' ? ['hint' => $why] : []));
     }
 }
 

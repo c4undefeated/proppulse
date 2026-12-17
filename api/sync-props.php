@@ -44,9 +44,10 @@ require __DIR__ . '/lib/sync.php';
 @set_time_limit(pp_is_cli() ? 840 : 300);
 
 if (!pp_is_cli()) {
-    // Prefer the X-Sync-Token header (kept out of access logs); ?token= still works.
-    $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? $_GET['token'] ?? '');
-    if (!SYNC_ALLOW_HTTP || SYNC_TOKEN === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
+    // Off in production (SYNC_ALLOW_HTTP false; the StackCP cron runs the CLI). When enabled, the
+    // token is read from the X-Sync-Token header only, never from the URL (kept out of access logs).
+    $token = (string) ($_SERVER['HTTP_X_SYNC_TOKEN'] ?? '');
+    if (!SYNC_ALLOW_HTTP || strlen((string) SYNC_TOKEN) < 16 || $token === '' || !hash_equals((string) SYNC_TOKEN, $token)) {
         pp_json(['ok' => false, 'error' => 'Forbidden'], 403, false);
     }
     header('Content-Type: text/plain; charset=utf-8');
@@ -290,7 +291,7 @@ foreach ($sports as $sport) {
                 $plState['history'][$sport] = $hist['state'];
                 if ($hist['requests']) {
                     $log->info("  results: {$hist['finals']} final games read ({$hist['requests']} request(s))"
-                        . (($hist['state']['next'] ?? '') <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
+                        . (($hist['state']['next'] ?? '') !== '' && $hist['state']['next'] <= gmdate('Y-m-d') ? ' · backfill continues from ' . $hist['state']['next'] : ''));
                 }
             }
 
@@ -335,12 +336,12 @@ foreach ($sports as $sport) {
             try {
                 $perRun = (int) PROPLINE_LOGS_PER_RUN * ($postGame ? 3 : 1);
                 $res = $gl->run($sport, $dryRun, $dryRun ? 3 : (pp_is_cli() ? $perRun : min(10, $perRun)), $postGame);
-                if ($res['players'] + $res['failed'] + $res['skipped'] === 0) {
+                if ($res['players'] + $res['failed'] + $res['skipped'] + $res['notFound'] === 0) {
                     $log->info('  game logs: up to date (each player refreshed every ' . PROPLINE_STATS_HOURS . ' h)');
                 } else {
                     $left = max(0, $res['due'] - $res['players'] - $res['failed'] - $res['skipped']);
                     $log->info("  game logs: {$res['games']} final games for {$res['players']} players"
-                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($res['skipped'] ? " · {$res['skipped']} skipped (name shared by several players)" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
+                        . ($res['failed'] ? " · {$res['failed']} failed" : '') . ($res['notFound'] ? " · {$res['notFound']} not found on PropLine" : '') . ($res['skipped'] ? " · {$res['skipped']} skipped (name shared by several players)" : '') . ($left && !$dryRun ? " · $left more queued for the next runs" : '')
                         . ($dryRun ? ' (dry run: nothing written)' : ''));
                     if ($dryRun && $gl->sample) {
                         $log->info('    sample ' . $gl->sample['player'] . ' · stat types: ' . implode(', ', $gl->sample['stat_types']));
@@ -349,7 +350,9 @@ foreach ($sports as $sport) {
                     $run = new SyncRun($db, $sport, 'propline-logs', $dryRun);
                     // Some players failing is an incomplete run, not a clean one.
                     $status = $res['failed'] ? ($res['players'] ? 'partial' : 'error') : 'ok';
-                    $run->finish($status, $http->requests - $before, $res['games'], $res['failed'] ? "{$res['failed']} player(s) failed" : null, $gl->quotaRemaining);
+                    // The message names the failure categories (HTTP status / network), so the audit
+                    // and the alerts can say why, not only how many.
+                    $run->finish($status, $http->requests - $before, $res['games'], PropLineGameLogs::failureSummary($res), $gl->quotaRemaining);
                     if ($status === 'error') {
                         $exit = 1;
                     }
@@ -383,6 +386,15 @@ if (!$dryRun && ($want('propline') || $want('odds'))) {
     } catch (Throwable $e) {
         $log->warn('  pruning failed: ' . $e->getMessage());
     }
+}
+
+// ------------------------------------------------------------ scheduled jobs (api/lib/jobs.php)
+// Membership reconciliation, parlay settlement, prediction capture and monitoring. Only on a full
+// cron run (no task flags, not a dry run); never allowed to fail the sync.
+if (!$dryRun && !$explicit) {
+    $log->info('== jobs ==');
+    require_once __DIR__ . '/lib/jobs.php';
+    pp_run_jobs($db, $log, pp_default_jobs());
 }
 
 $log->info("Done · {$http->requests} HTTP request(s)");

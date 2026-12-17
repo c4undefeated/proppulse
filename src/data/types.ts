@@ -130,11 +130,17 @@ export interface PropLine {
    * prop — or had an impossible price). They are not in `books` and never feed any number.
    */
   pulledBooks?: BookKey[];
-  /** Live data only. team-mismatch: the player's team is not in the game this prop is priced for. */
+  /** Live data only: the game's start (server schedule, ISO-8601). */
+  startsAt?: string;
+  /**
+   * Live data only. team-mismatch: the player's team is not in the game this prop is priced for.
+   * started: the game is on, lines are closed (no new picks). history-incomplete: the player's
+   * recent games are missing from the box scores, so hit rates / Edge are not reliable.
+   */
   warnings?: PropWarning[];
 }
 
-export type PropWarning = 'team-mismatch';
+export type PropWarning = 'team-mismatch' | 'started' | 'history-incomplete';
 
 export interface DefenseRanking {
   sport: Sport;
@@ -248,6 +254,8 @@ export interface PickRecord {
   autoSettled?: boolean;
   /** A Player Lab "≥ / <" threshold rather than a sportsbook line: decided at it, never a push. */
   custom?: boolean;
+  /** Saved after the game started (historical log): kept, but never counted in the record. */
+  late?: boolean;
 }
 
 // ------------------------------------------------------------------------------- games tab
@@ -309,6 +317,17 @@ export type LegResult = 'pending' | 'won' | 'lost' | 'push' | 'void';
 export type ParlayStatus = 'open' | LegResult;
 
 /** One leg of a saved parlay (api/parlays.php): a player's prop in one game. */
+/** A stored pre-game prediction, for the leg's own side. */
+export interface LegPrediction {
+  modelVersion: string;
+  capturedAt: string;
+  probability: number | null;
+  /** Market anchor used: pinnacle (no-vig) or best_price. */
+  anchor: string | null;
+  edgeScore: number | null;
+  edgeLabel: string | null;
+}
+
 export interface ParlayLeg {
   id: number;
   playerId: string;
@@ -329,6 +348,16 @@ export interface ParlayLeg {
   result: LegResult;
   /** auto = settled from the final box score; manual = set by you (never overwritten). */
   resultSource: 'auto' | 'manual' | null;
+  /** Auto results: box_score (PropLine's final) or game_log (a verified game log, when the box score never came). */
+  settleBasis?: 'box_score' | 'game_log' | null;
+  /** Why a started leg is still pending: awaiting_box_score (no final box score 24 h after the start). */
+  settleNote?: 'awaiting_box_score' | null;
+  /** Logged after the game started (historical): kept, but never counted in the record. */
+  late?: boolean;
+  /** The pre-game prediction frozen for this leg (server predictions table), if any. */
+  predictionId?: number | null;
+  /** That prediction exactly as captured: never recalculated with a later model. */
+  prediction?: LegPrediction | null;
   /** The player's stat: live while the game is on, final once settled. */
   value: number | null;
   settledAt: string | null;

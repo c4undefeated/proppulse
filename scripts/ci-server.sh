@@ -10,7 +10,8 @@
 #         Verification" bot challenge. If the migration call is blocked, the site migrates itself
 #         on its next visit (api/lib/auto-migrate.php) and the result is read back over FTPS.
 #
-# Env: SITE_URL; MIGRATE_TOKEN (HTTP only); MIGRATE_ID + FTP_SERVER/FTP_USERNAME/FTP_PASSWORD
+# Env: SITE_URL; MIGRATE_TOKEN (HTTP migrate only, sent as a header); SYNC_TOKEN (HTTP go-live
+#      read-only check only, sent as a header); MIGRATE_ID + FTP_SERVER/FTP_USERNAME/FTP_PASSWORD
 #      [FTP_REMOTE_DIR=./public_html] [MIGRATE_WAIT_MINUTES=20] for the self-migration fallback; SSH_HOST SSH_USER SSH_PRIVATE_KEY [SSH_PORT]
 #      [SSH_KNOWN_HOSTS] [SSH_SITE_DIR=public_html] [SSH_PHP=php]; HAS_PROPLINE; GH_TOKEN for golive.
 # Never prints a token or key.
@@ -42,11 +43,19 @@ remote() {
       "cd $(printf '%q' "$SITE_DIR") && $*"
 }
 
-# http_get <path> [header]: body → $BODY_FILE, status → $HTTP_CODE
+# header_file <name> <value>: write one request header to a private temp file and print its path.
+# curl reads it with -H @file, so the token is never on a command line (ps) or in a URL (logs).
+header_file() {
+  local f; f=$(mktemp); chmod 600 "$f"
+  printf '%s: %s\n' "$1" "$2" > "$f"
+  printf '%s' "$f"
+}
+
+# http_get <path> [header file]: body → $BODY_FILE, status → $HTTP_CODE
 BODY_FILE=$(mktemp)
 http_get() {
   local args=(--silent --show-error --max-time 300 --output "$BODY_FILE" --write-out '%{http_code}')
-  [ -n "${2:-}" ] && args+=(-H "$2")
+  [ -n "${2:-}" ] && args+=(-H "@$2")
   HTTP_CODE=$(curl "${args[@]}" "$SITE_URL/$1") || HTTP_CODE=000
 }
 is_challenge() { grep -qi '<title>Security Verification</title>' "$BODY_FILE"; }
@@ -75,11 +84,15 @@ migrate)
     exit 0
   fi
 
-  # HTTP: GET /api/migrate.php?token=… (token from env, URL-encoded, never in the script text).
-  # Only 20i's temporary gateway errors are retried here.
+  # HTTP: POST /api/migrate.php with the token in the X-Migrate-Token header (read from a private
+  # temp file, never on the command line or in the URL). Only 20i's temporary gateway errors are
+  # retried here.
+  : "${MIGRATE_TOKEN:?MIGRATE_TOKEN is not set}"
+  mig_header=$(header_file X-Migrate-Token "$MIGRATE_TOKEN")
   for attempt in 1 2 3 4 5 6; do
     HTTP_CODE=$(curl --silent --show-error --max-time 60 --output "$BODY_FILE" --write-out '%{http_code}' \
-      --get --data-urlencode "token=${MIGRATE_TOKEN}" "$SITE_URL/api/migrate.php") || HTTP_CODE=000
+      -X POST -H "@$mig_header" -H 'Content-Type: application/x-www-form-urlencoded' --data '' \
+      "$SITE_URL/api/migrate.php") || HTTP_CODE=000
     case "$HTTP_CODE" in
       502|503|504|000) echo "Attempt $attempt: HTTP $HTTP_CODE (site not ready yet), retrying in 15s…"; sleep 15 ;;
       *) break ;;
@@ -187,9 +200,9 @@ golive)
       lc=$(remote "$PHP_BIN api/live-check.php" 2>&1) || problems=1
       echo "${fence}json"; (jq . <<<"$lc" 2>/dev/null || printf '%s\n' "$lc") | head -c 20000; echo "$fence"
     else
-      echo "_Run over HTTPS from the GitHub runner._"
+      echo "_Run over HTTPS from the GitHub runner. The HTTP sync trigger is off in production (the StackCP cron runs syncs with the PHP CLI), so only the read-only readiness report runs here._"
       echo
-      section() { # section <title> <path> <header>
+      section() { # section <title> <path> <header file>
         echo "### $1"
         http_get "$2" "$3"
         echo "$fence"
@@ -198,14 +211,18 @@ golive)
         else (jq . "$BODY_FILE" 2>/dev/null || { cat "$BODY_FILE"; echo; }) | head -c 20000; fi
         echo "$fence"; echo
       }
-      section "1. Dry run (writes nothing)" "api/sync-props.php?propline&dry-run&sport=NFL" "X-Sync-Token: $MIGRATE_TOKEN"
-      section "2. Sync (all leagues)" "api/sync-props.php?propline" "X-Sync-Token: $MIGRATE_TOKEN"
-      section "3. Readiness and live API read: live-check.php" "api/live-check.php" "X-Sync-Token: $MIGRATE_TOKEN"
+      if [ -z "${SYNC_TOKEN:-}" ]; then
+        echo "Skipped: the SYNC_TOKEN secret is not set."; problems=1
+      else
+        section "Readiness and live API read: live-check.php" "api/live-check.php" "$(header_file X-Sync-Token "$SYNC_TOKEN")"
+      fi
     fi
     echo
     echo "_Posted by the deploy workflow (run ${GITHUB_RUN_ID:-local})._"
   } > "$out" 2>&1
-  [ -n "${MIGRATE_TOKEN:-}" ] && sed -i "s|${MIGRATE_TOKEN}|***|g" "$out" 2>/dev/null
+  for secret in "${MIGRATE_TOKEN:-}" "${SYNC_TOKEN:-}"; do
+    [ -n "$secret" ] && sed -i "s|${secret}|***|g" "$out" 2>/dev/null
+  done
   cat "$out" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   if ! gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@"$out" > /dev/null; then
     echo "::warning::Could not post the go-live report as a commit comment (see the job summary)"

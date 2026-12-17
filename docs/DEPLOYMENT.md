@@ -4,9 +4,9 @@
 
 | Step | Over SSH (when the `SSH_*` secrets exist) | Over HTTPS (fallback) |
 | --- | --- | --- |
-| Create / upgrade MySQL tables | `php api/migrate.php` on the server | `GET /api/migrate.php?token=…`; if StackCDN blocks it, the site migrates itself on its next visit (below) |
+| Create / upgrade MySQL tables | `php api/migrate.php` on the server | `POST /api/migrate.php` with the `X-Migrate-Token` header (never in the URL); if StackCDN blocks it, the site migrates itself on its next visit (below) |
 | Smoke test | n/a: always HTTPS (it tests what visitors see) | site, API, search; secrets must not be downloadable |
-| PropLine go-live check | `php api/sync-props.php …` and `php api/live-check.php` | the same scripts with the `X-Sync-Token` header |
+| PropLine go-live check | `php api/sync-props.php …` and `php api/live-check.php` | `live-check.php` with the `X-Sync-Token` header (read-only; HTTP sync triggers are off, the CLI cron syncs) |
 
 ## Why the migration failed with HTTP 401 "Security Verification"
 
@@ -95,7 +95,8 @@ Any of these runs the same idempotent schema sync. It creates missing tables, co
 
 - SSH: `cd public_html && php api/migrate.php`
 - StackCP → Web Tools → Scheduled Tasks: a one-off task running `php <site folder>/api/migrate.php`
-- A browser (not challenged as a bot): `https://proppulse.nexacloudweb.com/api/migrate.php?token=<MIGRATE_TOKEN>`
+- HTTPS from a machine StackCDN does not challenge, with the token in a header (a token in the URL is refused with 403, because URLs end up in access logs, CDN logs and browser history):
+  `curl -X POST -H "X-Migrate-Token: $MIGRATE_TOKEN" https://proppulse.nexacloudweb.com/api/migrate.php`
 
 All three print `"status":"ok"` on success.
 
@@ -115,4 +116,51 @@ Add these repository secrets (Settings → Secrets and variables → Actions), t
 | `WHOP_CHECKOUT_URL` | The checkout link of the $19.99/month plan with the 3-day trial. Set the plan's post-checkout redirect to `https://proppulse.nexacloudweb.com/#/dashboard`. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The owner sign-in for `/admin`. The workflow bcrypt-hashes the password; only the hash reaches the server, and only to create the owner account the first time. Later changes are made in `/admin`. |
 
-Session cookies are signed with a key derived from `MIGRATE_TOKEN` (or `SESSION_SECRET`, if set).
+Session cookies are signed with `SESSION_SECRET` only (32+ characters). It is never derived from `MIGRATE_TOKEN`; without it, sign-in is turned off rather than signed with a weak key.
+
+## Secrets, rotation and the deployment sequence (Milestone 1)
+
+Three independent secrets, each 32+ characters, all different (the config generator refuses to
+build otherwise, so a deploy with a missing or reused secret stops before anything is uploaded):
+
+| Secret | Used for | Where it travels |
+| --- | --- | --- |
+| `MIGRATE_TOKEN` | `api/migrate.php` over HTTPS | `X-Migrate-Token` header or POST body only |
+| `SYNC_TOKEN` | `live-check.php`, `X-Preview-Token`, staff access to data endpoints | `X-Sync-Token` header only |
+| `SESSION_SECRET` | signing session cookies | never leaves the server |
+
+Generate each with `openssl rand -hex 32`. Optional: `HEARTBEAT_URL` (pinged after every successful
+cron sync, e.g. a Healthchecks.io or Better Stack heartbeat URL; the monitor alerts when pings stop)
+and `ALERT_WEBHOOK_URL` (a Slack/Discord-compatible incoming webhook; alerts are JSON `{text, content}`).
+
+Order for the first Milestone 1 deploy:
+
+1. Add `SYNC_TOKEN` and `SESSION_SECRET`, and replace `MIGRATE_TOKEN` with a new value (rotation:
+   the old one was used in URLs). Optionally add `HEARTBEAT_URL` and `ALERT_WEBHOOK_URL`.
+2. Merge. The workflow generates `api/config.php` with all three, uploads it **before** the rest of
+   the code (so the new code never runs against an old config), then migrates with the new token.
+   The old token stops working as soon as the new config is on the server.
+3. The migration is additive: new tables `ops_state`, `ops_events`, `predictions`; new columns on
+   `whop_memberships`, `parlays`, `parlay_legs`, `players`. Nothing is dropped or rewritten.
+4. Everyone is signed out once (the cookie key changed). Members sign in again with Whop; nothing
+   else is lost: picks, parlays and memberships are in MySQL. If the old config already had
+   `SESSION_SECRET` set to the same value, nobody is signed out.
+
+### Scheduled work: one CLI cron
+
+HTTP sync triggers are off (`SYNC_ALLOW_HTTP` is written as `false`). StackCP → Scheduled Tasks
+must run `php <site folder>/api/sync-props.php` every 15 minutes. Each full run also does:
+
+- **membership-reconcile** (once a day): rechecks with Whop every membership ending within 48 h,
+  ended within 72 h, or past due, so a missed webhook never locks out a paying member.
+- **settle-parlays**: settles pending legs from verified final box scores (game-log fallback after
+  6 h only when the game matches), without anyone opening the app. Quota-limited runs leave legs
+  pending and log `settle_quota`.
+- **capture-predictions**: freezes the pre-game prediction (both sides, Edge Score, anchor, prices,
+  inputs, model version) for props starting within 48 h. Rows are insert-only.
+- **monitor**: evaluates alerts (overdue / failed / stuck syncs, exhausted quotas, missing box scores,
+  Whop webhook failures, repeated Whop reconcile failures, settlement quota hits, job failures),
+  sends new and resolved alerts to `ALERT_WEBHOOK_URL` (repeats every 6 h while active), and pings
+  `HEARTBEAT_URL`. Alerts carry no tokens, emails or customer details (scrubbed before sending).
+
+`GET /api/status.php` shows `cron.lastRunAt` and `cron.overdue` (no run for 45 minutes).

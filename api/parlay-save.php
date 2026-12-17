@@ -14,6 +14,8 @@
  *
  * Every id is checked against the signed-in account: someone else's parlay answers 404.
  * A settled parlay's legs cannot be added, removed or moved (409); a leg's result can be corrected.
+ * A leg whose game has already started (server start time) answers 422 with code "late"; send
+ * "historical": true to log it anyway as a historical pick, which is never counted in the record.
  * The same open prop already in another unsettled parlay answers 409 with code "duplicate"
  * unless allowDuplicate is true.
  * 200 → { ok, id, legId? } then GET /api/parlays.php for the new state.
@@ -39,6 +41,10 @@ pp_run(function (): array {
     } catch (ApiError $e) {
         if (str_starts_with($e->getMessage(), 'DUPLICATE:')) {
             pp_json(['ok' => false, 'code' => 'duplicate', 'error' => substr($e->getMessage(), 10)], 409, false);
+        }
+        if (str_starts_with($e->getMessage(), 'LATE:')) {
+            // The game has started (server time): resend with "historical": true to log it anyway.
+            pp_json(['ok' => false, 'code' => 'late', 'error' => substr($e->getMessage(), 5)], 422, false);
         }
         throw $e;
     } catch (PDOException $e) {

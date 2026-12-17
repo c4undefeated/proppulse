@@ -236,32 +236,119 @@ final class DataQuality
     private function logs(): void
     {
         $rows = $this->rows(
-            "SELECT p.sport, p.full_name FROM players p
+            "SELECT p.sport, p.full_name, p.logs_error FROM players p
              WHERE p.is_tracked = 1 AND p.id IN (SELECT DISTINCT player_id FROM prop_odds_current WHERE commence_time > UTC_TIMESTAMP())
                AND NOT EXISTS (SELECT 1 FROM player_game_logs l WHERE l.player_id = p.id)"
         );
         foreach ($this->bySport($rows) as $sport => $list) {
             $this->add('no_game_logs', 'warn', $sport, count($list), 'Priced players with no game logs',
-                'These players have upcoming props but no box scores yet: they show no hit rate and no Edge Score until logs sync.',
-                array_column($list, 'full_name'));
+                'These players have upcoming props but no box scores yet: they show no hit rate and no Edge Score until logs sync. The reason PropLine gave is shown when known (e.g. not found on PropLine: the name on the odds feed does not match a PropLine player).',
+                array_map(fn ($r) => $r['full_name'] . ($r['logs_error'] ? " ({$r['logs_error']})" : ''), $list));
         }
-        // The player's team finished a game (2+ days after his last box score) that has no box score for him.
-        $rows = $this->rows(
-            "SELECT p.sport, p.full_name, p.team, last.d AS last_log, MAX(DATE(g.commence_time)) AS team_played
-             FROM players p
-             JOIN (SELECT player_id, MAX(game_date) AS d FROM player_game_logs GROUP BY player_id) last ON last.player_id = p.id
-             JOIN games g ON g.sport = p.sport AND g.status = 'final' AND p.team IN (g.home_abbr, g.away_abbr)
-               AND g.commence_time > UTC_TIMESTAMP() - INTERVAL 10 DAY AND g.commence_time < UTC_TIMESTAMP() - INTERVAL 12 HOUR
-             WHERE p.is_tracked = 1 AND p.sport <> 'UFC' AND p.team <> ''
-               AND p.id IN (SELECT DISTINCT player_id FROM prop_odds_current WHERE commence_time > UTC_TIMESTAMP())
-             GROUP BY p.sport, p.full_name, p.team, last.d
-             HAVING team_played > last.d + INTERVAL 1 DAY"
-        );
-        foreach ($this->bySport($rows) as $sport => $list) {
+        $gaps = self::boxScoreGaps($this->db);
+        foreach ($this->bySport($gaps['games']) as $sport => $list) {
+            $this->add('box_scores_missing', 'warn', $sport, count($list), 'Finished games without box scores',
+                'Final games (12 h to 10 days ago) for which no tracked player of the team has a box score yet: the game-log sync has not read them. Players of these teams are marked "History incomplete" and left out of rankings until it does.',
+                array_map(fn ($g) => "{$g['team']} on {$g['date']}", $list));
+        }
+        foreach ($this->bySport($gaps['players']) as $sport => $list) {
             $this->add('missing_recent_logs', 'warn', $sport, count($list), 'Recent box scores missing',
-                'The player\'s team has finished a game since his latest box score. Either he did not play, or the box score has not synced: L5 / L10 may be missing his latest game.',
-                array_map(fn ($r) => "{$r['full_name']} ({$r['team']}): last log {$r['last_log']}, team played {$r['team_played']}", $list));
+                'Priced players whose team played a game that has no box score at all yet (see "Finished games without box scores"): L5 / L10 may be missing their latest game. Shown in the app as "History incomplete".',
+                array_map(fn ($r) => "{$r['full_name']} ({$r['team']}): last log {$r['last_log']}, missing {$r['missing']}", $list));
         }
+        // Teammates have a box score for the game but this player does not: he did not play
+        // (injury, rest, unused sub). Not missing data, so information only (no warning, no badge).
+        foreach ($this->bySport($gaps['didNotPlay']) as $sport => $list) {
+            $this->add('did_not_play', 'info', $sport, count($list), 'Recent games not played',
+                'The team\'s box score is in but these players have no line in it: they did not play. Their hit rates are complete (a game not played is not a game).',
+                array_map(fn ($r) => "{$r['full_name']} ({$r['team']}): last log {$r['last_log']}", $list));
+        }
+    }
+
+    /**
+     * Which recent team games have no box score at all (a sync gap), and which priced players are
+     * affected: their team played a gap game after their latest log. A player whose teammates have
+     * a box score for the game but who has none simply did not play: that is not a gap.
+     * Dates compare in the league's time zone (as game logs are dated), ±1 day for late starts.
+     * @return array{games: array<int, array{sport: string, team: string, date: string}>,
+     *               players: array<int, array{id: string, sport: string, full_name: string, team: string, last_log: ?string, missing: string}>,
+     *               didNotPlay: array<int, array{id: string, sport: string, full_name: string, team: string, last_log: ?string}>}
+     */
+    public static function boxScoreGaps(PDO $db, ?string $sport = null): array
+    {
+        require_once __DIR__ . '/backtest.php';
+        $out = ['games' => [], 'players' => [], 'didNotPlay' => []];
+        $filter = $sport !== null ? ' AND sport = ?' : '';
+        $q = $db->prepare("SELECT sport, home_abbr, away_abbr, commence_time FROM games
+            WHERE status = 'final' AND sport <> 'UFC' AND commence_time > UTC_TIMESTAMP() - INTERVAL 10 DAY
+              AND commence_time < UTC_TIMESTAMP() - INTERVAL 12 HOUR$filter");
+        $q->execute($sport !== null ? [$sport] : []);
+        $teamGames = [];   // sport|TEAM → [local dates]
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $g) {
+            $d = Backtest::localDate((string) $g['sport'], (string) $g['commence_time']);
+            foreach ([(string) $g['home_abbr'], (string) $g['away_abbr']] as $t) {
+                $t !== '' && $teamGames[$g['sport'] . '|' . strtoupper($t)][$d] = true;
+            }
+        }
+        if (!$teamGames) {
+            return $out;
+        }
+        // Box-score days per team, from any tracked player's log (the log's own team).
+        $l = $db->prepare("SELECT DISTINCT l.sport, l.team, l.game_date FROM player_game_logs l
+            WHERE l.game_date > UTC_DATE() - INTERVAL 12 DAY AND l.team <> ''" . ($sport !== null ? ' AND l.sport = ?' : ''));
+        $l->execute($sport !== null ? [$sport] : []);
+        $logDays = [];
+        foreach ($l->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $logDays[$r['sport'] . '|' . strtoupper((string) $r['team'])][(string) $r['game_date']] = true;
+        }
+        $near = function (array $days, string $d): bool {
+            $t = strtotime($d . ' 12:00:00 UTC');
+            return isset($days[$d]) || isset($days[gmdate('Y-m-d', $t - 86400)]) || isset($days[gmdate('Y-m-d', $t + 86400)]);
+        };
+        $gapDays = [];    // sport|TEAM → [dates with no box score at all]
+        foreach ($teamGames as $key => $dates) {
+            // A team none of whose tracked players has any recent log is not judged (nobody to compare).
+            if (!isset($logDays[$key])) {
+                continue;
+            }
+            foreach (array_keys($dates) as $d) {
+                if (!$near($logDays[$key], $d)) {
+                    $gapDays[$key][] = $d;
+                    [$sp, $team] = explode('|', $key, 2);
+                    $out['games'][] = ['sport' => $sp, 'team' => $team, 'date' => $d];
+                }
+            }
+        }
+        $p = $db->prepare("SELECT p.id, p.sport, p.full_name, p.team, MAX(l.game_date) AS last_log FROM players p
+            LEFT JOIN player_game_logs l ON l.player_id = p.id
+            WHERE p.is_tracked = 1 AND p.sport <> 'UFC' AND p.team <> ''
+              AND p.id IN (SELECT DISTINCT player_id FROM prop_odds_current WHERE commence_time > UTC_TIMESTAMP() - INTERVAL " . (int) PROPS_STALE_HOURS . " HOUR)"
+              . ($sport !== null ? ' AND p.sport = ?' : '') . '
+            GROUP BY p.id, p.sport, p.full_name, p.team');
+        $p->execute($sport !== null ? [$sport] : []);
+        foreach ($p->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if ($r['last_log'] === null) {
+                continue;   // no logs at all: reported as no_game_logs
+            }
+            $key = $r['sport'] . '|' . strtoupper((string) $r['team']);
+            $after = fn (string $d) => $d > gmdate('Y-m-d', strtotime($r['last_log'] . ' 12:00:00 UTC') + 86400);
+            $missing = array_values(array_filter($gapDays[$key] ?? [], $after));
+            if ($missing) {
+                $out['players'][] = $r + ['missing' => implode(', ', $missing)];
+                continue;
+            }
+            $played = array_values(array_filter(array_keys($teamGames[$key] ?? []), $after));
+            if ($played) {
+                $out['didNotPlay'][] = $r;
+            }
+        }
+        return $out;
+    }
+
+    /** Player ids whose recent history has a sync gap (shown as "History incomplete", never ranked). */
+    public static function historyIncomplete(PDO $db, ?string $sport = null): array
+    {
+        return array_fill_keys(array_column(self::boxScoreGaps($db, $sport)['players'], 'id'), true);
     }
 
     /** Failed, stuck and overdue sync runs. */

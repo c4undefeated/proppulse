@@ -125,11 +125,14 @@ if ($db !== null) {
         $inner($name, $ok);
     };
     $tag = 'test' . bin2hex(random_bytes(4));
-    $A = new Parlays($db, $tag . ':a');
-    $B = new Parlays($db, $tag . ':b');
+    // The test games started 3 h ago; these legs were picked 4 h ago, before the start (the late-
+    // pick rule is checked against this clock; settlement and status use the real time).
+    $picked = fn () => time() - 4 * 3600;
+    $A = new Parlays($db, $tag . ':a', null, false, $picked);
+    $B = new Parlays($db, $tag . ':b', null, false, $picked);
     $past = gmdate('Y-m-d\TH:i:s\Z', time() - 3 * 3600);
     $future = gmdate('Y-m-d\TH:i:s\Z', time() + 3 * 3600);
-    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1','g1','g2','c1','v1','v2','v3','v4','v5','v6'];
+    $testPlayerIds = ['p1','p2','p3','p4','p5','p6','p7','p8','p9','q1','q2','q3','r1','r2','s1','s2','u1','u2','m1','m2','d1','h1','g1','g2','c1','v1','v2','v3','v4','v5','v6','l1','l2','l3','l4'];
     $playerId = fn (string $id) => $tag . '-' . $id;
     // Every test game exists in the canonical `games` table (SAS vs CLE, started 3 h ago), as the
     // odds sync would have stored it: a leg's game must be verified before it is saved.
@@ -378,6 +381,31 @@ if ($db !== null) {
         $l = $A->list(true);
         $check('db: a demo leg is never settled from a box score', $find($l, $d)['legs'][0]['result'] === 'pending' && $find($l, $d)['demo'] === true);
         $check('db: demo parlays are left out of the record', $l['stats']['demoExcluded'] === 1 && $l['stats']['total'] === 7);
+
+        // D5/P3 late picks: checked against the server's start time with the real clock.
+        $L = new Parlays($db, $tag . ':late');
+        $evL = 't' . random_int(100000, 999999);   // started 3 h ago (ensureGame)
+        $late = $err(fn () => $L->apply(['action' => 'create', 'name' => 'Late', 'legs' => [$mk('l1', 'pts', 'over', 9.5, $evL)]]));
+        $check('db: a live leg after the server-verified start is refused (lines closed)', str_starts_with($late, '422') && str_contains($late, 'lines are closed'));
+        $spoof = $mk('l1', 'pts', 'over', 9.5, $evL, $future);
+        $check('db: a client-supplied future start time cannot bypass the check', str_starts_with($err(fn () => $L->apply(['action' => 'create', 'name' => 'Spoof', 'legs' => [$spoof]])), '422'));
+        $check('db: refused late creates leave nothing behind', count($L->list(false)['parlays']) === 0);
+        $evOk = 't' . random_int(100000, 999999);
+        $db->prepare("INSERT INTO games (sport, event_id, home_team, away_team, home_abbr, away_abbr, commence_time, status) VALUES ('NBA', ?, 'San Antonio Spurs', 'Cleveland Cavaliers', 'SAS', 'CLE', ?, 'upcoming')")
+            ->execute([$evOk, gmdate('Y-m-d H:i:s', time() + 3600)]);
+        $testEvents[$evOk] = true;
+        $ok = $L->apply(['action' => 'create', 'name' => 'On time', 'legs' => [$mkRaw('l2', 'reb', 'over', 5.5, $evOk, $future)]])['id'];
+        $check('db: a leg before the start is accepted and not late', $find($L->list(false), $ok)['legs'][0]['late'] === false);
+        $addLate = $err(fn () => $L->apply(['action' => 'addLeg', 'parlayId' => $ok, 'leg' => $mk('l3', 'ast', 'over', 3.5, $evL)]));
+        $check('db: adding a leg for a started game is refused', str_starts_with($addLate, '422'));
+        $hist = $L->apply(['action' => 'create', 'name' => 'Historical', 'historical' => true, 'legs' => [$mk('l4', 'pts', 'over', 9.5, $evL)]])['id'];
+        $h = $find($L->list(false), $hist);
+        $check('db: explicit historical logging keeps the late leg, marked late', $h !== null && $h['late'] === true && $h['legs'][0]['late'] === true);
+        $box($evL, 'final', ['l4' => ['pts' => 20]]);
+        $hl = $L->list(true);
+        $check('db: a historical parlay still settles from the box score', $find($hl, $hist)['status'] === 'won');
+        $check('db: historical (late) parlays are left out of the record', $hl['stats']['won'] === 0 && $hl['stats']['lateExcluded'] === 1 && $hl['stats']['legs']['won'] === 0);
+        $check('db: the on-time parlay still counts', $hl['stats']['total'] === 1);
 
         // Transactions: a failing create leaves nothing behind.
         $n = count($A->list(false)['parlays']);

@@ -110,7 +110,7 @@ final class LiveStats
         return $q->fetch() ?: null;
     }
 
-    private function quotaOk(): bool
+    public function quotaOk(): bool
     {
         $left = $this->db->query('SELECT quota_left FROM live_event_stats WHERE quota_left IS NOT NULL ORDER BY fetched_at DESC LIMIT 1')->fetchColumn();
         return $left === false || $left === null || (int) $left > (int) PROPLINE_DAILY_RESERVE + (int) LIVE_STATS_RESERVE;

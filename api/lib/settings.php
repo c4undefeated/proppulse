@@ -54,7 +54,7 @@ $__defaults = [
     'CORS_ORIGINS' => '',
     'CACHE_SECONDS' => 60,           // Cache-Control max-age on read endpoints
     'DEBUG' => false,                // include exception messages in JSON errors
-    'SYNC_TOKEN' => '',              // required to trigger sync-props.php over HTTP
+    'SYNC_TOKEN' => '',              // operator token: live-check.php, X-Preview-Token, HTTP sync (if allowed)
     'SYNC_ALLOW_HTTP' => false,      // cron should use the CLI; enable only if your host lacks CLI cron
     'MIGRATE_TOKEN' => '',           // required by api/migrate.php (min. 16 chars); empty = endpoint disabled
 
@@ -102,13 +102,17 @@ $__defaults = [
     'WHOP_WEBHOOK_SECRET' => '',     // ws_… signing secret of the webhook pointing at /api/whop-webhook.php
     'WHOP_CHECKOUT_URL' => '',       // the plan's checkout link (3-day trial, $19.99/mo)
     'WHOP_BASE' => 'https://api.whop.com',
-    'SESSION_SECRET' => '',          // HMAC key for the session cookies; derived from MIGRATE_TOKEN when empty
+    'SESSION_SECRET' => '',          // HMAC key for the session cookies (≥ 32 chars); sign-in is off while empty
     'SESSION_DAYS' => 30,            // subscriber sign-in lasts this long
     // The single owner account is created in admin_users on first use from these two values,
     // written by the deploy from the ADMIN_EMAIL / ADMIN_PASSWORD secrets (the password arrives
     // already bcrypt-hashed, so it is never stored in plain text). Later changes happen in /admin.
     'ADMIN_SEED_EMAIL' => '',
     'ADMIN_SEED_HASH' => '',
+
+    // ---------------------------------------------------------------- monitoring (api/lib/monitor.php)
+    'HEARTBEAT_URL' => '',           // pinged on every cron run (dead-man's switch: alerts when pings stop)
+    'ALERT_WEBHOOK_URL' => '',       // Slack / Discord / generic incoming webhook for alerts ('' = PHP error log only)
 
     // ---------------------------------------------------------------- analytics
     'LOGS_PER_PLAYER' => 20,
@@ -127,10 +131,11 @@ foreach ($__defaults as $__name => $__default) {
         define($__name, $__env($__name, $__default));
     }
 }
-// Session cookies are signed with SESSION_SECRET; without one, a key derived from the
-// MIGRATE_TOKEN secret (never the token itself) is used, so no extra secret is required.
+// Session cookies are signed with SESSION_SECRET only. It is an independent secret: nothing is
+// derived from MIGRATE_TOKEN or SYNC_TOKEN, so rotating either never affects sign-ins, and a leaked
+// migration token cannot be used to forge a session. Without SESSION_SECRET (≥ 32 characters)
+// sign-in is switched off (pp_auth_ready() is false) instead of falling back to a weaker key.
 if (!defined('PP_SESSION_KEY')) {
-    define('PP_SESSION_KEY', SESSION_SECRET !== '' ? (string) SESSION_SECRET
-        : (strlen((string) MIGRATE_TOKEN) >= 16 ? hash('sha256', MIGRATE_TOKEN . ':session') : ''));
+    define('PP_SESSION_KEY', (string) SESSION_SECRET);
 }
 unset($__file, $__path, $__env, $__defaults, $__name, $__default);

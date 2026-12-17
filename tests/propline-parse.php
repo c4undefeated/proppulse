@@ -284,5 +284,12 @@ $rg = GameHistory::ranges('2025-09-01', '2025-11-15');
 $check('results: date ranges of at most 31 days, no gaps', $rg === [['2025-09-01', '2025-10-01'], ['2025-10-02', '2025-11-01'], ['2025-11-02', '2025-11-15']]);
 $check('results: single day range', GameHistory::ranges('2025-12-15', '2025-12-15') === [['2025-12-15', '2025-12-15']]);
 
+// D2: sync failures say why (category only, no URL or key), and "not found" is not a failure.
+$check('logs: failure reason from an HTTP error', PropLineGameLogs::failureReason('HTTP 503 for https://api.prop-line.com/v1/x?key=***: busy') === 'HTTP 503');
+$check('logs: failure reason for a network error', PropLineGameLogs::failureReason('HTTP error for https://x: timed out') === 'network');
+$check('logs: failure reason for a changed response', PropLineGameLogs::failureReason('PropLine: game log without a games list — response shape changed?') === 'response shape');
+$check('logs: failure summary lists categories', PropLineGameLogs::failureSummary(['failed' => 3, 'reasons' => ['network' => 1, 'HTTP 503' => 2], 'notFound' => 2, 'skipped' => 0]) === '3 player(s) failed: HTTP 503 ×2, network ×1 · 2 not found on PropLine');
+$check('logs: nothing failed → no message', PropLineGameLogs::failureSummary(['failed' => 0, 'reasons' => [], 'notFound' => 0, 'skipped' => 0]) === null);
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

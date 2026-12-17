@@ -18,15 +18,31 @@ if (!out) {
   process.exit(2);
 }
 
-const required = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASS', 'MIGRATE_TOKEN'];
+// MIGRATE_TOKEN, SYNC_TOKEN and SESSION_SECRET are three independent secrets: one leaking (or
+// being rotated) never affects the others. The deploy stops here, before anything is uploaded,
+// when one is missing, too short or reused, so the server never runs with a half-set config.
+const required = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASS', 'MIGRATE_TOKEN', 'SYNC_TOKEN', 'SESSION_SECRET'];
 const missing = required.filter((k) => !process.env[k]);
 if (missing.length) {
-  console.error(`Missing GitHub Secrets: ${missing.join(', ')} (Settings → Secrets and variables → Actions)`);
+  console.error(`Missing GitHub Secrets: ${missing.join(', ')} (Settings → Secrets and variables → Actions). Generate each with: openssl rand -hex 32`);
   process.exit(1);
 }
-if (process.env.MIGRATE_TOKEN.length < 16) {
-  console.error('MIGRATE_TOKEN must be at least 16 characters (api/migrate.php rejects shorter tokens).');
-  process.exit(1);
+const minLength = { MIGRATE_TOKEN: 32, SYNC_TOKEN: 32, SESSION_SECRET: 32 };
+for (const [k, n] of Object.entries(minLength)) {
+  if (process.env[k].length < n) {
+    console.error(`${k} must be at least ${n} characters (openssl rand -hex 32 gives 64).`);
+    process.exit(1);
+  }
+}
+const independent = Object.keys(minLength);
+for (let i = 0; i < independent.length; i++) {
+  for (let j = i + 1; j < independent.length; j++) {
+    const [a, b] = [independent[i], independent[j]];
+    if (process.env[a] === process.env[b] || process.env[a].includes(process.env[b]) || process.env[b].includes(process.env[a])) {
+      console.error(`${a} and ${b} must be different secrets (generate each separately).`);
+      process.exit(1);
+    }
+  }
 }
 
 // Optional provider keys: written only when the matching secret is set (the PHP defaults
@@ -39,7 +55,9 @@ const optional = [
   'WHOP_API_KEY',
   'WHOP_WEBHOOK_SECRET',
   'WHOP_CHECKOUT_URL',
-  'SESSION_SECRET',
+  // Monitoring (api/lib/monitor.php): dead-man's-switch heartbeat and alert webhook
+  'HEARTBEAT_URL',
+  'ALERT_WEBHOOK_URL',
   // The owner account for /admin, seeded once into admin_users (the workflow bcrypt-hashes the
   // ADMIN_PASSWORD secret into ADMIN_SEED_HASH, so the plain password never reaches the server).
   'ADMIN_SEED_EMAIL',
@@ -67,13 +85,8 @@ const lines = [
   ...required.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
   ...optional.map((k) => `defined('${k}') || define('${k}', ${php(process.env[k])});`),
   '',
-  '// Operator token for the HTTP sync trigger, /api/live-check.php and the X-Preview-Token live',
-  '// preview. Reuses MIGRATE_TOKEN so no extra secret is needed; the StackCP cron uses the CLI.',
-  `defined('SYNC_TOKEN') || define('SYNC_TOKEN', ${php(process.env.MIGRATE_TOKEN)});`,
-  "defined('SYNC_ALLOW_HTTP') || define('SYNC_ALLOW_HTTP', true);",
-  '',
-  '// Session cookies: when SESSION_SECRET is not set, api/lib/settings.php derives the signing key',
-  "// as hash('sha256', MIGRATE_TOKEN . ':session').",
+  '// Syncs run from the StackCP cron with the PHP CLI, so the HTTP sync trigger stays off.',
+  "defined('SYNC_ALLOW_HTTP') || define('SYNC_ALLOW_HTTP', false);",
   '',
 ];
 

@@ -30,10 +30,11 @@ interface ParlaysState {
   /** A change is being saved. */
   busy: boolean;
   reload: () => Promise<void>;
-  create: (name: string, legs?: NewParlayLeg[], allowDuplicate?: boolean) => Promise<ParlayActionResult>;
+  create: (name: string, legs?: NewParlayLeg[], allowDuplicate?: boolean, historical?: boolean) => Promise<ParlayActionResult>;
   rename: (id: number, name: string) => Promise<ParlayActionResult>;
   remove: (id: number) => Promise<ParlayActionResult>;
-  addLeg: (parlayId: number, leg: NewParlayLeg, allowDuplicate?: boolean) => Promise<ParlayActionResult>;
+  /** historical: log a leg whose game already started (kept, never counted in the record). */
+  addLeg: (parlayId: number, leg: NewParlayLeg, allowDuplicate?: boolean, historical?: boolean) => Promise<ParlayActionResult>;
   removeLeg: (legId: number) => Promise<ParlayActionResult>;
   moveLeg: (legId: number, toParlayId: number) => Promise<ParlayActionResult>;
   setLegResult: (legId: number, result: LegResult) => Promise<ParlayActionResult>;
@@ -115,10 +116,10 @@ export function ParlaysProvider({ children }: { children: ReactNode }) {
       error,
       busy,
       reload,
-      create: (name, legs = [], allowDuplicate = false) => run({ action: 'create', name, legs, allowDuplicate }),
+      create: (name, legs = [], allowDuplicate = false, historical = false) => run({ action: 'create', name, legs, allowDuplicate, historical }),
       rename: (id, name) => run({ action: 'rename', id, name }),
       remove: (id) => run({ action: 'delete', id }),
-      addLeg: (parlayId, leg, allowDuplicate = false) => run({ action: 'addLeg', parlayId, leg, allowDuplicate }),
+      addLeg: (parlayId, leg, allowDuplicate = false, historical = false) => run({ action: 'addLeg', parlayId, leg, allowDuplicate, historical }),
       removeLeg: (legId) => run({ action: 'removeLeg', legId }),
       moveLeg: (legId, toParlayId) => run({ action: 'moveLeg', legId, toParlayId }),
       setLegResult: (legId, result) => run({ action: 'setLegResult', legId, result }),

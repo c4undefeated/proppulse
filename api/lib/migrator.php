@@ -8,6 +8,27 @@ declare(strict_types=1);
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/schema-sync.php';
 
+/**
+ * Is this HTTP request allowed to run the migration? The token travels in the X-Migrate-Token
+ * header or a POST body field, never in the URL (query strings end up in access and CDN logs).
+ * A ?token= in the URL is refused even when it is right, so a leaked link stops working.
+ * Returns null when authorised, otherwise the reason (never echoing the token).
+ */
+function pp_migrate_auth_error(string $expected, array $server, array $get, array $post): ?string
+{
+    if (strlen($expected) < 16) {
+        return 'MIGRATE_TOKEN is not configured';
+    }
+    if (isset($get['token'])) {
+        return 'Send the token in the X-Migrate-Token header or a POST body, not in the URL';
+    }
+    $token = $server['HTTP_X_MIGRATE_TOKEN'] ?? $post['token'] ?? null;
+    if (!is_string($token) || $token === '' || !hash_equals($expected, $token)) {
+        return 'Unauthorized';
+    }
+    return null;
+}
+
 /** Plain-English next step for the database errors people actually hit on shared hosting. */
 function pp_migrate_hint(Throwable $e, string $stage): string
 {

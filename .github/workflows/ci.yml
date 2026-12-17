@@ -43,6 +43,9 @@ jobs:
           php tests/analytics.php
           php tests/backtest.php
           php tests/data-quality.php
+          php tests/membership.php
+          php tests/monitor.php
+          php tests/predictions.php
 
   database:
     name: Database integration tests (disposable MySQL)
@@ -91,3 +94,18 @@ jobs:
 
       - name: Data-quality audit and served props against MySQL
         run: php tests/data-quality.php
+
+      - name: Membership reconciliation (missed Whop webhooks, rate limit, daily sweep) against MySQL
+        run: php tests/membership.php
+
+      - name: Scheduled settlement (delayed box scores, quota exhaustion, game-log fallback) against MySQL
+        run: php tests/settlement.php
+
+      - name: Alerts and heartbeat state against MySQL
+        run: php tests/monitor.php
+
+      - name: Prediction record (capture, immutability, leg links) against MySQL
+        run: php tests/predictions.php
+
+      - name: HTTP endpoints end to end (PHP built-in server, fake Whop) against MySQL
+        run: php tests/http-integration.php

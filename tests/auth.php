@@ -60,5 +60,28 @@ $check('membership: none granting access → the newest one', (pp_pick_membershi
 ])['id'] ?? null) === 'a');
 $check('membership: empty list', pp_pick_membership([]) === null);
 
+// C2: the migration token travels in a header or POST body only, never the URL
+require_once __DIR__ . '/../api/lib/migrator.php';
+$mt = str_repeat('m', 64);
+$check('migrate: header token accepted', pp_migrate_auth_error($mt, ['HTTP_X_MIGRATE_TOKEN' => $mt], [], []) === null);
+$check('migrate: POST body token accepted', pp_migrate_auth_error($mt, [], [], ['token' => $mt]) === null);
+$check('migrate: correct token in the URL refused', pp_migrate_auth_error($mt, [], ['token' => $mt], []) !== null);
+$check('migrate: URL token refused even with a valid header', pp_migrate_auth_error($mt, ['HTTP_X_MIGRATE_TOKEN' => $mt], ['token' => $mt], []) !== null);
+$check('migrate: wrong token refused', pp_migrate_auth_error($mt, ['HTTP_X_MIGRATE_TOKEN' => str_repeat('n', 64)], [], []) === 'Unauthorized');
+$check('migrate: missing token refused', pp_migrate_auth_error($mt, [], [], []) === 'Unauthorized');
+$check('migrate: unconfigured MIGRATE_TOKEN refused', pp_migrate_auth_error('', ['HTTP_X_MIGRATE_TOKEN' => ''], [], []) !== null);
+$check('migrate: array token refused', pp_migrate_auth_error($mt, [], [], ['token' => [$mt]]) !== null);
+$check('migrate: refusal never echoes the token', !str_contains((string) pp_migrate_auth_error($mt, [], ['token' => $mt], []), $mt));
+
+// C2: no session key is derived from MIGRATE_TOKEN; without SESSION_SECRET sign-in is off
+$php = escapeshellarg(PHP_BINARY);
+$probe = escapeshellarg('require "' . addslashes(__DIR__ . '/../api/lib/bootstrap.php') . '"; require_once "' . addslashes(__DIR__ . '/../api/lib/auth.php') . '"; echo json_encode(["key" => PP_SESSION_KEY, "ready" => pp_auth_ready()]);');
+$run = fn (string $env) => json_decode((string) shell_exec("env -i PATH=" . escapeshellarg((string) getenv('PATH')) . " PP_USE_MOCK_DATA=true $env $php -r $probe"), true);
+$noSecret = $run('PP_MIGRATE_TOKEN=' . $mt);
+$check('session key: not derived from MIGRATE_TOKEN', is_array($noSecret) && $noSecret['key'] === '' && $noSecret['key'] !== hash('sha256', $mt . ':session'));
+$check('session key: sign-in off without SESSION_SECRET', is_array($noSecret) && $noSecret['ready'] === false);
+$withSecret = $run('PP_MIGRATE_TOKEN=' . $mt . ' PP_SESSION_SECRET=' . str_repeat('s', 64));
+$check('session key: SESSION_SECRET used as is', is_array($withSecret) && $withSecret['key'] === str_repeat('s', 64) && $withSecret['ready'] === true);
+
 echo $fails ? "\n$fails failing\n" : "\nall passed\n";
 exit($fails ? 1 : 0);

@@ -16,6 +16,14 @@ export interface Me {
   checkoutUrl: string | null;
   manageUrl: string;
   signInAvailable: boolean;
+  /** When Whop's API was last asked about this member (ISO UTC), or null. */
+  membershipCheckedAt: string | null;
+  /** The last Whop check failed: the stored membership was kept, access may be out of date. */
+  membershipCheckFailed: boolean;
+  /** Whop was asked during this very request (an inactive-looking member is re-checked). */
+  reconciled: boolean;
+  /** A signed-in Whop member can press "Refresh membership" (the Whop API is configured). */
+  refreshAvailable: boolean;
 }
 
 export const SIGNED_OUT: Me = {
@@ -31,6 +39,10 @@ export const SIGNED_OUT: Me = {
   checkoutUrl: null,
   manageUrl: 'https://whop.com/hub',
   signInAvailable: false,
+  membershipCheckedAt: null,
+  membershipCheckFailed: false,
+  reconciled: false,
+  refreshAvailable: false,
 };
 
 /** Fired by fetchJson when an API answers 401: the session ended, re-check who is signed in. */
@@ -41,6 +53,70 @@ export async function fetchMe(): Promise<Me> {
   if (!res.ok) throw new Error(`me.php → HTTP ${res.status}`);
   const me = (await res.json()) as Me;
   return { ...SIGNED_OUT, ...me };
+}
+
+/** POST /api/membership-refresh.php: re-read this member's memberships from Whop (≤ once / 10 min). */
+export interface RefreshResult {
+  ok: boolean;
+  active: boolean;
+  status: string;
+  checked: boolean;
+  result: 'updated' | 'rate_limited' | 'whop_error' | 'not_configured';
+  membershipCheckedAt: string | null;
+  retryAfter: number;
+}
+
+export async function refreshMembership(): Promise<RefreshResult> {
+  const res = await fetch(`${API_BASE}/membership-refresh.php`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: '{}',
+  });
+  if (!res.ok) throw new Error(`membership-refresh.php → HTTP ${res.status}`);
+  return (await res.json()) as RefreshResult;
+}
+
+/**
+ * What a signed-in member without access is offered. A paying customer is never sent straight
+ * to checkout: checkout appears only once Whop itself has been asked (me.membershipCheckedAt) and
+ * that check succeeded. If Whop could not be reached, Refresh membership comes first and checkout
+ * is shown second with an "already paid?" caution.
+ */
+export type MembershipAction = {
+  primary: 'refresh' | 'checkout' | 'update_payment' | 'none';
+  showCheckout: boolean;
+  showRefresh: boolean;
+  message: string;
+};
+
+export function membershipAction(me: Pick<Me, 'status' | 'checkoutUrl' | 'membershipCheckedAt' | 'membershipCheckFailed' | 'refreshAvailable'>): MembershipAction {
+  const verified = !me.refreshAvailable || (me.membershipCheckedAt !== null && !me.membershipCheckFailed);
+  if (me.status === 'past_due') {
+    return {
+      primary: 'update_payment',
+      showCheckout: false,
+      showRefresh: me.refreshAvailable,
+      message: 'Your last payment did not go through. Update your payment method on Whop, then tap Refresh membership.',
+    };
+  }
+  if (!verified) {
+    return {
+      primary: 'refresh',
+      showCheckout: !!me.checkoutUrl && me.membershipCheckFailed,
+      showRefresh: true,
+      message: me.membershipCheckFailed
+        ? "We couldn't confirm your membership with Whop just now. If you've already paid, tap Refresh membership; don't buy it again."
+        : 'Checking your membership with Whop…',
+    };
+  }
+  return {
+    primary: me.checkoutUrl ? 'checkout' : 'none',
+    showCheckout: !!me.checkoutUrl,
+    showRefresh: me.refreshAvailable,
+    message: 'Whop shows no active PropPulse membership on this account. Just renewed? Tap Refresh membership.',
+  };
 }
 
 /** Members-only API responses the service worker kept for offline use: removed on sign-out. */

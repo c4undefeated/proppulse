@@ -109,7 +109,7 @@ Names are matched accent- and punctuation-insensitively ("Luka Doncic" = "Luka D
 5. StackCP → Scheduled Tasks (Cron), every 15 minutes (`*/15 * * * *`):
    `php <public_html>/api/sync-props.php --propline --quiet`
    `<public_html>` is the site's document root on 20i (the sync prints its own absolute path on every run). PHP 8.0 or newer with `pdo_mysql` and `curl`. No working directory or environment variables are needed: settings come from `api/config.php`.
-6. Check readiness: `GET /api/live-check.php` with the header `X-Sync-Token: <SYNC_TOKEN>`. It reports tracked and priced players per league, demo rows that would mix with live data, recent PropLine runs, today's request count and the cron script path. Over SSH, `php api/live-check.php` prints the same report without a token. It also reads the live API from MySQL (`liveApi`: props and players the app would serve). `readyForLive` must be `true`. The live endpoints can be read before switching with the header `X-Preview-Token: <SYNC_TOKEN>` (never cached). Both need `SYNC_TOKEN` (16+ characters) in the server config, and are disabled while it is empty.
+6. Check readiness: `GET /api/live-check.php` with the header `X-Sync-Token: <SYNC_TOKEN>`. It reports tracked and priced players per league, demo rows that would mix with live data, recent PropLine runs, today's request count and the cron script path. Over SSH, `php api/live-check.php` prints the same report without a token. It also reads the live API from MySQL (`liveApi`: props and players the app would serve). `readyForLive` must be `true`. The live endpoints can be read before switching with the header `X-Preview-Token: <SYNC_TOKEN>` (never cached). Both need `SYNC_TOKEN` in the server config (the deploy requires 32+ characters, distinct from the other secrets), and are disabled while it is empty.
 7. Switch the site to live data with `USE_MOCK_DATA: 'false'` in `.github/workflows/deploy.yml`, only once step 6 passes. Demo mode stays available for development (`PP_USE_MOCK_DATA=true`, `VITE_DATA_SOURCE=mock`).
 
 ### Game logs (real past games)
@@ -165,3 +165,21 @@ Odds alone don't drive the Edge Score. It also needs:
 * **Injury / status** data. Demo statuses are labelled "sim".
 
 If PropLine provides any of these, add them as separate adapters that write into the same tables.
+
+## Box-score gaps, players who did not play, and incomplete histories
+
+- **Sync gap vs. did not play.** The data-quality audit (`api/lib/data-quality.php`) treats a final
+  team game 12 h to 10 days old as a *sync gap* (`box_scores_missing`, warn) only when no tracked
+  teammate has a log for it either. When teammates have logs and this player does not, the player
+  most likely did not play (`did_not_play`, info): that is no longer reported as a missing box score.
+- **History incomplete.** A player with a sync gap in recent games gets the `history-incomplete`
+  warning on each prop. Those props are kept off the leaderboards (`get-leaders.php`) and out of
+  the "reliable" split that feeds rankings and Edge comparisons, and the card says so.
+- **Why a player's logs failed.** Game-log sync records a reason per player (`players.logs_error`:
+  HTTP status, network, response shape) and the `sync_runs` message summarises the reasons. A 404
+  (PropLine has no player by that name) counts as not found, not as a failed sync. Earlier NFL runs
+  reported only "N player(s) failed" with no reason stored, so the eight audit failures cannot be
+  attributed after the fact; the next runs will record them.
+- **EPL limitation.** PropLine sends no minutes for soccer, so a 0-stat row cannot be told apart
+  from a player who did not play. In the production snapshot about half of the logs for EPL players
+  with no position were all zeros. This is reported, not altered: no rows are dropped or guessed.

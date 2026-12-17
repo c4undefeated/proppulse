@@ -324,10 +324,10 @@ final class MysqlRepository implements Repository
         // prop_odds_current holds each book's latest quote per event. For each player/market keep
         // only the soonest event that hasn't gone stale (never mixes two different games).
         $sql = "
-            SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at, sport, team, home_abbr, away_abbr
+            SELECT player_id, market, book, event_id, line, over_odds, under_odds, captured_at, sport, team, home_abbr, away_abbr, commence_time, game_start
             FROM (
                 SELECT s.player_id, s.market, s.book, s.event_id, s.line, s.over_odds, s.under_odds, s.captured_at, s.commence_time,
-                       p.sport, p.team, g.home_abbr, g.away_abbr,
+                       p.sport, p.team, g.home_abbr, g.away_abbr, g.commence_time AS game_start,
                        MIN(s.commence_time) OVER (PARTITION BY s.player_id, s.market) AS first_commence
                 FROM prop_odds_current s
                 JOIN players p ON p.id = s.player_id AND p.is_tracked = 1
@@ -345,6 +345,8 @@ final class MysqlRepository implements Repository
             $grouped[$key]['playerId'] = $r['player_id'];
             $grouped[$key]['market'] = $r['market'];
             $grouped[$key]['eventId'] = $r['event_id'];
+            // Server-verified start: the canonical schedule (games) when known, else the quote's own.
+            $grouped[$key]['startsAt'] = (string) ($r['game_start'] ?: $r['commence_time']);
             // The player's team must be one of the game's two teams (when the game is known).
             $teams = array_filter([(string) $r['home_abbr'], (string) $r['away_abbr']]);
             $grouped[$key]['teamMismatch'] = $r['sport'] !== 'UFC' && count($teams) === 2 && (string) $r['team'] !== '' && !in_array((string) $r['team'], $teams, true);
@@ -384,6 +386,15 @@ final class MysqlRepository implements Repository
             }
         }
 
+        // Players whose team played a game with no box score at all (a sync gap): their L5 / L10
+        // may be missing a game, so the prop is flagged and kept out of rankings. A player who simply
+        // did not play (teammates' box score present) is not flagged.
+        try {
+            $incomplete = DataQuality::historyIncomplete($this->db, $sport);
+        } catch (Throwable $e) {
+            error_log('[PropPulse] history check: ' . $e->getMessage());
+            $incomplete = [];
+        }
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
@@ -403,7 +414,16 @@ final class MysqlRepository implements Repository
                 'movement' => $movement,
                 'updatedAt' => self::isoUtc($g['updatedAt']),
                 'pulledBooks' => $g['pulledBooks'],
-                'warnings' => $g['teamMismatch'] ? ['team-mismatch'] : [],
+                'startsAt' => self::isoUtc($g['startsAt']),
+                'eventId' => (string) $g['eventId'],
+                // started: the game is on (served up to PROPS_STALE_HOURS after the start for live
+                // tracking). Lines are closed: the app shows "In progress", keeps the prop out of
+                // rankings and the server refuses new legs on it.
+                'warnings' => array_values(array_filter([
+                    $g['teamMismatch'] ? 'team-mismatch' : null,
+                    strtotime($g['startsAt'] . ' UTC') <= time() ? 'started' : null,
+                    isset($incomplete[$g['playerId']]) ? 'history-incomplete' : null,
+                ])),
             ];
         }
         return $out;

@@ -2,7 +2,8 @@ import { LogIn, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useMemo } from 'react';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
 import { useAuth } from '../context/AuthContext';
-import { signInUrl, signOut, statusLabel } from '../lib/auth';
+import { MembershipRecovery } from '../components/account/MembershipRecovery';
+import { signInUrl, signOut } from '../lib/auth';
 import { AUTH_NOTICE } from './LandingPage';
 
 /**
@@ -43,29 +44,10 @@ export function AppSignIn() {
         <div className="bento mt-6 p-5">
           {signedIn && me && !me.active ? (
             <>
-              <p className="eyebrow">Signed in{me.email ? ` as ${me.email}` : ''}</p>
-              <p className="mt-1 font-display text-base font-semibold">Membership: {statusLabel(me)}</p>
-              <p className="mt-1 text-sm text-muted">
-                {me.status === 'past_due'
-                  ? 'Your last payment did not go through. Update your payment method on Whop to get back in.'
-                  : 'This Whop account has no active PropPulse membership.'}
-              </p>
-              <div className="mt-4 flex flex-col gap-2">
-                {me.status === 'past_due' ? (
-                  <a className="pill pill-volt h-12 justify-center text-base" href={me.manageUrl} target="_blank" rel="noopener noreferrer">
-                    Update payment
-                  </a>
-                ) : (
-                  me.checkoutUrl && (
-                    <a className="pill pill-volt h-12 justify-center text-base" href={me.checkoutUrl} target="_blank" rel="noopener noreferrer">
-                      Start or renew membership
-                    </a>
-                  )
-                )}
-                <button className="pill pill-ghost justify-center" onClick={() => void signOut()}>
-                  Sign out
-                </button>
-              </div>
+              <MembershipRecovery me={me} layout="stacked" />
+              <button className="pill pill-ghost mt-2 w-full justify-center" onClick={() => void signOut()}>
+                Sign out
+              </button>
             </>
           ) : canSignIn ? (
             <a className="pill pill-volt h-12 w-full justify-center text-base" href={signInUrl()}>

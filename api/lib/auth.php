@@ -172,7 +172,7 @@ function pp_member_active(array $row): bool
 /**
  * The signed-in person: the owner (always active), a Whop subscriber (active per their membership),
  * or null when nobody is signed in.
- * @return array{active:bool, isAdmin:bool, uid:?string, email:string, status:string, cancelAtPeriodEnd:bool, trialEndsAt:?string, currentPeriodEnd:?string}|null
+ * @return array{reconcile:?array, membershipCheckedAt:?string, membershipCheckFailed:bool, active:bool, isAdmin:bool, uid:?string, email:string, status:string, cancelAtPeriodEnd:bool, trialEndsAt:?string, currentPeriodEnd:?string}|null
  */
 function pp_current_member(): ?array
 {
@@ -183,22 +183,38 @@ function pp_current_member(): ?array
     $iso = fn (?string $t) => $t ? gmdate('Y-m-d\TH:i:s\Z', (int) strtotime($t . ' UTC')) : null;
     $admin = pp_admin_session();
     if ($admin !== null) {
-        return $cache = ['active' => true, 'isAdmin' => true, 'uid' => null, 'email' => strtolower($admin['email']), 'status' => 'admin',
+        return $cache = ['reconcile' => null, 'membershipCheckedAt' => null, 'membershipCheckFailed' => false, 'active' => true, 'isAdmin' => true, 'uid' => null, 'email' => strtolower($admin['email']), 'status' => 'admin',
             'cancelAtPeriodEnd' => false, 'trialEndsAt' => null, 'currentPeriodEnd' => null];
     }
     $s = pp_read_signed('pp_session');
     if ($s === null || !is_string($s['uid'] ?? null) || $s['uid'] === '') {
         return $cache = null;
     }
+    $reconcile = null;
     try {
-        $q = pp_db()->prepare('SELECT * FROM whop_memberships WHERE whop_user_id = ?');
-        $q->execute([$s['uid']]);
-        $row = $q->fetch() ?: null;
+        $db = pp_db();
+        $read = function () use ($db, $s): ?array {
+            $q = $db->prepare('SELECT * FROM whop_memberships WHERE whop_user_id = ?');
+            $q->execute([$s['uid']]);
+            return $q->fetch() ?: null;
+        };
+        $row = $read();
+        // C1: never treat a signed-in member as lapsed on the stored row alone (a renewal webhook
+        // may have been missed): ask Whop first, at most once per user per 10 minutes.
+        if (($row === null || !pp_member_active($row)) && pp_whop_api_ready()) {
+            $reconcile = pp_whop_reconcile($db, $s['uid']);
+            if ($reconcile['checked']) {
+                $row = $read();
+            }
+        }
     } catch (Throwable $e) {
         error_log('[PropPulse] member check: ' . $e->getMessage());
         $row = null;
     }
     return $cache = [
+        'reconcile' => $reconcile,
+        'membershipCheckedAt' => $iso($row['refreshed_at'] ?? null),
+        'membershipCheckFailed' => ($row['refresh_error'] ?? null) !== null,
         'active' => $row !== null && pp_member_active($row),
         'isAdmin' => false,
         'uid' => $s['uid'],
@@ -393,3 +409,5 @@ function pp_redirect(string $url): never
     header('Location: ' . $url, true, 302);
     exit;
 }
+
+require_once __DIR__ . '/membership.php';

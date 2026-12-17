@@ -37,7 +37,15 @@ run_lftp() {
   if [ -n "$CAT_FILE" ]; then
     action="cat \"$CAT_FILE\""
   else
-    action="mkdir -p -f \"$REMOTE_DIR\"
+    # api/config.php goes up first, on its own, so the new code never starts against an old config
+    # (e.g. without SESSION_SECRET) while the rest of the bundle is still uploading.
+    action="mkdir -p -f \"$REMOTE_DIR\""
+    if [ -f "$LOCAL_DIR/api/config.php" ]; then
+      action="$action
+    mkdir -p -f \"$REMOTE_DIR/api\"
+    put \"$LOCAL_DIR/api/config.php\" -o \"$REMOTE_DIR/api/config.php\""
+    fi
+    action="$action
     mirror --reverse --verbose=1 --no-perms --exclude-glob .git* --exclude-glob .DS_Store \"$LOCAL_DIR\" \"$REMOTE_DIR\""
   fi
   lftp -c "
