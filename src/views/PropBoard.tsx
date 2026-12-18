@@ -487,7 +487,7 @@ export function PropBoard() {
                         <PriceTag book={r.price.book} odds={r.price.odds} />
                         {r.price.line !== r.prop.line && <span className="ml-1 text-[10px] text-warn num">@ {fmtNum(r.price.line)}</span>}
                       </td>
-                      <td className={cn('px-2 text-right text-xs font-semibold num', r.ev === null ? 'text-slate-600' : r.ev >= 0 ? 'text-pos' : 'text-slate-400')}>
+                      <td className={cn('px-2 text-right text-xs font-semibold num', (ranking === 'value' ? r.modelEv : r.ev) === null ? 'text-slate-600' : (ranking === 'value' ? r.modelEv! : r.ev!) >= 0 ? 'text-pos' : 'text-slate-400')}>
                         {(ranking === 'value' ? r.modelEv : r.ev) === null ? '—' : `${(ranking === 'value' ? r.modelEv! : r.ev!) >= 0 ? '+' : ''}${fmtPct(ranking === 'value' ? r.modelEv! : r.ev!, 1)}`}
                       </td>
                       <td className="px-2 text-center">
