@@ -46,8 +46,8 @@ $at = fn (int $t) => gmdate('Y-m-d H:i:s', $t);
 $day = Backtest::localDate('NBA', $at($start));
 $insertPrediction = $db->prepare("INSERT INTO predictions
     (sport, event_id, player_id, market, line, model_version, commence_time, captured_at,
-     prob_over, prob_under, inputs, inputs_sha256)
-    VALUES ('NBA', ?, ?, 'pts', ?, 'pp-test-grade-v1', ?, ?, 0.65, 0.35, '{}', ?)");
+     prob_over, prob_under, edge_side, inputs, inputs_sha256)
+    VALUES ('NBA', ?, ?, 'pts', ?, 'pp-test-grade-v1', ?, ?, 0.65, 0.35, 'over', '{}', ?)");
 try {
     $db->prepare("INSERT INTO players (id, sport, first_name, last_name, full_name, team, position, is_tracked)
         VALUES (?, 'NBA', 'Grade', 'Test', 'Grade Test', 'LAL', 'PG', 1)")->execute([$pid]);
@@ -87,8 +87,20 @@ try {
     $check('unresolved matches are not retried every cron run', $again['checked'] === 0);
 
     $report = PredictionGrader::report($db, 'NBA');
-    $check('accuracy report includes graded results and push count', count($report['groups']) >= 1
-        && $report['pending'] >= 1 && $report['groups'][0]['gradedProps'] >= 1 && $report['groups'][0]['pushes'] >= 1);
+    $testGroup = null;
+    foreach ($report['groups'] as $group) {
+        if ($group['modelVersion'] === 'pp-test-grade-v1') {
+            $testGroup = $group;
+            break;
+        }
+    }
+    $check('report separates classification accuracy from Board-pick results', $testGroup !== null
+        && array_key_exists('classificationAccuracy', $testGroup)
+        && !array_key_exists('hitRate', $testGroup)
+        && $testGroup['boardPicks'] === 1
+        && $testGroup['boardWins'] === 1 && $testGroup['boardLosses'] === 0
+        && $testGroup['boardPushes'] === 1
+        && $testGroup['boardPickHitRate'] === 1.0);
     $check('pending diagnostics separate eligible rows from future predictions',
         isset($report['pendingBreakdown']['eligible'], $report['pendingBreakdown']['future'],
             $report['pendingBreakdown']['due'], $report['pendingBreakdown']['notes'])
