@@ -38,7 +38,7 @@ describe('modelValue', () => {
     [0.55, -110, -0.01],
     [0.55, -110, 1],
     [Number.NaN, -110, 0],
-  ])('rejects invalid inputs (%s, %s, %s)', (probability, odds, pushProbability) => {
+  ] as [number | null, number | null, number | null][])('rejects invalid inputs (%s, %s, %s)', (probability, odds, pushProbability) => {
     expect(modelValue(probability, odds, pushProbability)).toBeNull();
   });
 });
