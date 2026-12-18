@@ -71,14 +71,23 @@ function pp_default_jobs(): array
         },
         'grade-predictions' => function (PDO $db): string {
             require_once __DIR__ . '/prediction-grader.php';
-            $r = PredictionGrader::run($db);
-            // Keep a compact, secret-free last-run record for the owner diagnostics endpoint.
-            pp_ops_set($db, 'grade:last', json_encode([
-                'at' => gmdate('Y-m-d H:i:s'),
-                'checked' => $r['checked'], 'graded' => $r['graded'], 'pushes' => $r['pushes'],
-                'uncertain' => $r['uncertain'], 'waiting' => $r['waiting'],
-            ], JSON_UNESCAPED_SLASHES));
-            return "{$r['checked']} checked · {$r['graded']} graded · {$r['pushes']} pushes · {$r['uncertain']} uncertain · {$r['waiting']} waiting";
+            $startedAt = gmdate('Y-m-d H:i:s');
+            try {
+                $r = PredictionGrader::run($db);
+                pp_ops_set($db, 'grade:last', json_encode([
+                    'status' => 'success', 'startedAt' => $startedAt, 'finishedAt' => gmdate('Y-m-d H:i:s'),
+                    'checked' => $r['checked'], 'graded' => $r['graded'], 'pushes' => $r['pushes'],
+                    'uncertain' => $r['uncertain'], 'waiting' => $r['waiting'],
+                ], JSON_UNESCAPED_SLASHES));
+                return "{$r['checked']} checked · {$r['graded']} graded · {$r['pushes']} pushes · {$r['uncertain']} uncertain · {$r['waiting']} waiting";
+            } catch (Throwable $e) {
+                // Preserve evidence of a failed invocation instead of leaving a misleading stale/null success record.
+                pp_ops_set($db, 'grade:last', json_encode([
+                    'status' => 'failed', 'startedAt' => $startedAt, 'finishedAt' => gmdate('Y-m-d H:i:s'),
+                    'error' => mb_substr(pp_ops_scrub($e->getMessage()), 0, 240),
+                ], JSON_UNESCAPED_SLASHES));
+                throw $e;
+            }
         },
         'monitor' => function (PDO $db): string {
             require_once __DIR__ . '/monitor.php';

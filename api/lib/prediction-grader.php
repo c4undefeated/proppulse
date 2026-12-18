@@ -130,7 +130,7 @@ final class PredictionGrader
     public static function report(PDO $db, ?string $sport = null): array
     {
         $where = $sport !== null ? ' AND sport = ?' : '';
-        $q = $db->prepare("SELECT sport, market, model_version, grade_status, prob_over, prob_under,
+        $q = $db->prepare("SELECT sport, market, model_version, grade_status, prob_over, prob_under, edge_side,
                 outcome_over, outcome_under
             FROM predictions WHERE grade_status IN ('graded', 'push') $where
             ORDER BY sport, market, model_version");
@@ -139,14 +139,28 @@ final class PredictionGrader
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $key = $r['sport'] . '|' . $r['market'] . '|' . $r['model_version'];
             $groups[$key] ??= ['sport' => $r['sport'], 'market' => $r['market'], 'modelVersion' => $r['model_version'],
-                'gradedProps' => 0, 'pushes' => 0, 'sides' => 0, 'correct' => 0, 'brierSum' => 0.0, 'logLossSum' => 0.0, 'bins' => []];
+                'gradedProps' => 0, 'pushes' => 0, 'sides' => 0, 'correct' => 0,
+                'boardPicks' => 0, 'boardWins' => 0, 'boardLosses' => 0, 'boardPushes' => 0,
+                'brierSum' => 0.0, 'logLossSum' => 0.0, 'bins' => []];
             $g =& $groups[$key];
             if ($r['grade_status'] === 'push') {
                 $g['pushes']++;
+                if (in_array($r['edge_side'] ?? null, ['over', 'under'], true)) {
+                    $g['boardPushes']++;
+                }
                 unset($g);
                 continue;
             }
             $g['gradedProps']++;
+            $boardSide = $r['edge_side'] ?? null;
+            if (in_array($boardSide, ['over', 'under'], true) && $r['outcome_' . $boardSide] !== null) {
+                $g['boardPicks']++;
+                if ((int) $r['outcome_' . $boardSide] === 1) {
+                    $g['boardWins']++;
+                } else {
+                    $g['boardLosses']++;
+                }
+            }
             foreach (['over', 'under'] as $side) {
                 $prob = $r['prob_' . $side];
                 $outcome = $r['outcome_' . $side];
@@ -178,7 +192,12 @@ final class PredictionGrader
             }
             $result[] = ['sport' => $g['sport'], 'market' => $g['market'], 'modelVersion' => $g['modelVersion'],
                 'gradedProps' => $g['gradedProps'], 'pushes' => $g['pushes'], 'scoredSides' => $n,
-                'hitRate' => $n ? round($g['correct'] / $n, 4) : null,
+                'classificationAccuracy' => $n ? round($g['correct'] / $n, 4) : null,
+                'boardPicks' => $g['boardPicks'],
+                'boardWins' => $g['boardWins'],
+                'boardLosses' => $g['boardLosses'],
+                'boardPushes' => $g['boardPushes'],
+                'boardPickHitRate' => $g['boardPicks'] ? round($g['boardWins'] / $g['boardPicks'], 4) : null,
                 'brierScore' => $n ? round($g['brierSum'] / $n, 5) : null,
                 'logLoss' => $n ? round($g['logLossSum'] / $n, 5) : null, 'calibration' => $calibration];
         }
@@ -214,6 +233,6 @@ final class PredictionGrader
                 'oldestEligibleCommenceTime' => $oldestEligible->fetchColumn() ?: null,
                 'notes' => $pendingNotes->fetchAll(PDO::FETCH_ASSOC),
             ],
-            'note' => 'Each graded prop contributes over and under observations; pushes are excluded from hit rate, Brier score and log loss. Pending includes future predictions; eligible means at least six hours past commencement.'];
+            'note' => 'Each graded prop contributes over and under observations. classificationAccuracy is the share of side-level binary classifications that were correct; Brier score, log loss and calibration use both sides. Board picks use the immutable edge_side selected by the Board at capture time; boardPickHitRate is wins divided by decided Board picks, with pushes reported separately. These are not ROI or profitability metrics. Pending includes future predictions; eligible means at least six hours past commencement.'];
     }
 }
