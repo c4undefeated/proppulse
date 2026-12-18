@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/prediction-grader.php';
+require_once __DIR__ . '/lib/ops.php';
 
 $cli = PHP_SAPI === 'cli';
 $sport = null;
@@ -27,7 +28,11 @@ $report = static function () use ($sport): array {
     if ($sport !== null && !in_array($sport, PP_SPORTS, true)) {
         throw new ApiError('Unknown league');
     }
-    return ['ok' => true, 'report' => PredictionGrader::report(pp_db(), $sport)];
+    $db = pp_db();
+    $report = PredictionGrader::report($db, $sport);
+    $last = pp_ops_get($db, 'grade:last');
+    $report['gradingJobLastRun'] = $last !== null && $last !== '' ? json_decode($last, true) : null;
+    return ['ok' => true, 'report' => $report];
 };
 if ($cli) {
     echo json_encode($report(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
