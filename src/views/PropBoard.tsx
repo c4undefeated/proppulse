@@ -6,7 +6,7 @@ import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
 import { americanToDecimal, americanToProb, devig, fmtNum, fmtPct, propRow, sharpBook, summarize, type PropRow, edgeOf } from '../lib/analytics';
 import { legProbability } from '../lib/parlay';
-import { modelValue } from '../lib/ev';
+import { exactLineQuote, modelValue, pushProbabilityForLine } from '../lib/ev';
 import { cn } from '../lib/cn';
 import { dayLabel, gameDayKey, gameKey, gameTime, oppShort } from '../lib/format';
 import { fold } from '../lib/search';
@@ -45,7 +45,7 @@ interface BoardRow extends PropRow {
 
 const evAt = (r: PropRow, price: BoardRow['price']): number | null => {
   const sharp = sharpBook(r.prop);
-  if (!sharp || sharp.line !== price.line || sharp.book === price.book) return null;
+  if (!sharp || sharp.line !== r.prop.line || price.line !== r.prop.line || sharp.book === price.book) return null;
   return devig(sharp.over, sharp.under, r.side) * americanToDecimal(price.odds) - 1;
 };
 
@@ -135,11 +135,7 @@ export function PropBoard() {
       if (!player) return;
       const logs = index.logsByPlayer.get(player.id) ?? [];
       const candidates = (['over', 'under'] as Side[]).map((candidateSide) => {
-        const quotes = prop.books.filter((quote) => Math.abs(quote.line - prop.line) < 1e-9);
-        const selected = book === 'ALL'
-          ? quotes.reduce<(typeof quotes)[number] | null>((best, quote) =>
-              !best || americanToDecimal(quote[candidateSide]) > americanToDecimal(best[candidateSide]) ? quote : best, null)
-          : quotes.find((quote) => quote.book === book) ?? null;
+        const selected = exactLineQuote(prop.books, prop.line, candidateSide, book === 'ALL' ? undefined : book);
         const hit = summarize(logs.slice(0, 20), prop.market, prop.line, candidateSide);
         const sharp = sharpBook(prop);
         const sharpFair = sharp && Math.abs(sharp.line - prop.line) < 1e-9
@@ -147,7 +143,7 @@ export function PropBoard() {
           : null;
         const anchor = sharpFair ?? (selected ? americanToProb(selected[candidateSide]) : null);
         const probability = legProbability(hit.hits, hit.total, anchor);
-        const pushProbability = Number.isInteger(prop.line) && hit.games > 0 ? hit.pushes / hit.games : Number.isInteger(prop.line) ? null : 0;
+        const pushProbability = pushProbabilityForLine(prop.line, hit.pushes, hit.games, 20);
         const value = selected ? modelValue(probability, selected[candidateSide], pushProbability) : null;
         return { side: candidateSide, modelEv: value?.expectedValue ?? null };
       });
@@ -162,12 +158,10 @@ export function PropBoard() {
       const candidate = candidates.find((item) => item.side === chosenSide)!;
       const r = propRow(index, prop, chosenSide);
       if (!r) return;
-      let price: BoardRow['price'] = r.best;
-      if (book !== 'ALL') {
-        const b = prop.books.find((x) => x.book === book);
-        if (!b) return;
-        price = { book: b.book, odds: b[chosenSide], line: b.line };
-      }
+      // Display the exact-line quote used for this side's model EV; never silently substitute a line.
+      const selectedQuote = exactLineQuote(prop.books, prop.line, chosenSide, book === 'ALL' ? undefined : book);
+      if (!selectedQuote) return;
+      const price: BoardRow['price'] = { book: selectedQuote.book, odds: selectedQuote[chosenSide], line: selectedQuote.line };
       out.push({ ...r, price, ev: evAt(r, price), modelEv: candidate.modelEv });
     });
     return out;

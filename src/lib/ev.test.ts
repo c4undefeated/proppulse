@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isExactLine, modelValue } from './ev';
+import { exactLineQuote, isExactLine, modelValue, pushProbabilityForLine } from './ev';
+import type { BookOdds } from '../data/types';
 
 describe('modelValue', () => {
   it('calculates positive EV from model probability and plus-money odds', () => {
@@ -63,5 +64,43 @@ describe('isExactLine', () => {
     expect(isExactLine(4.5, 5.5)).toBe(false);
     expect(isExactLine(Number.NaN, 4.5)).toBe(false);
     expect(isExactLine(4.5, Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+const quotes: BookOdds[] = [
+  { book: 'fanduel', line: 20.5, over: -110, under: -110 },
+  { book: 'draftkings', line: 20.5, over: 105, under: -125 },
+  { book: 'fanduel', line: 21.5, over: 120, under: -150 },
+  { book: 'fanduel', line: 20.5, over: 115, under: -135 },
+];
+
+describe('exactLineQuote', () => {
+  it('selects the best price for each side at the prediction line', () => {
+    expect(exactLineQuote(quotes, 20.5, 'over')).toEqual(quotes[3]);
+    expect(exactLineQuote(quotes, 20.5, 'under')).toEqual(quotes[0]);
+  });
+  it('restricts selection to the selected sportsbook', () => {
+    expect(exactLineQuote(quotes, 20.5, 'over', 'fanduel')).toEqual(quotes[3]);
+    expect(exactLineQuote(quotes, 20.5, 'over', 'draftkings')).toEqual(quotes[1]);
+  });
+  it('never substitutes a different line or a different book', () => {
+    expect(exactLineQuote(quotes, 22.5, 'over')).toBeNull();
+    expect(exactLineQuote(quotes, 20.5, 'over', 'betmgm')).toBeNull();
+  });
+});
+
+describe('pushProbabilityForLine', () => {
+  it('returns structural zero for half-point lines', () => {
+    expect(pushProbabilityForLine(20.5, 0, 0)).toBe(0);
+  });
+  it.each([0, 1, 19])('withholds whole-line push estimates at %i samples', (games) => {
+    expect(pushProbabilityForLine(20, 0, games)).toBeNull();
+  });
+  it('uses the observed push rate at 20 samples', () => {
+    expect(pushProbabilityForLine(20, 3, 20)).toBe(0.15);
+  });
+  it('rejects impossible sample counts', () => {
+    expect(pushProbabilityForLine(20, 21, 20)).toBeNull();
+    expect(pushProbabilityForLine(20, -1, 20)).toBeNull();
   });
 });
