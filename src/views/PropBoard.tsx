@@ -4,7 +4,9 @@ import { BOOKS, BOOK_ORDER, LEAGUES, LEAGUE_META, MARKETS, SPORT_STATS, TEAM_COU
 import type { BookKey, Side, Sport, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { americanToDecimal, devig, fmtNum, fmtPct, propRow, sharpBook, type PropRow, edgeOf } from '../lib/analytics';
+import { americanToDecimal, americanToProb, devig, fmtNum, fmtPct, propRow, sharpBook, summarize, type PropRow, edgeOf } from '../lib/analytics';
+import { legProbability } from '../lib/parlay';
+import { modelValue } from '../lib/ev';
 import { cn } from '../lib/cn';
 import { dayLabel, gameDayKey, gameKey, gameTime, oppShort } from '../lib/format';
 import { fold } from '../lib/search';
@@ -21,6 +23,7 @@ import { HitChip, MoveTag, PriceTag, SaveButton, SideTag, SlipButton } from '../
 
 type SortKey = 'edge' | 'l10' | 'l20' | 'ev' | 'streak' | 'move' | 'time';
 type SideFilter = 'best' | Side;
+type RankingMode = 'value' | 'hitRate';
 
 const SORTS: { value: SortKey; label: string }[] = [
   { value: 'edge', label: 'Edge Score' },
@@ -37,6 +40,7 @@ interface BoardRow extends PropRow {
   price: { book: BookKey; odds: number; line: number };
   /** EV of `price` vs. the sharp no-vig probability; null when no sharp book quotes the same line. */
   ev: number | null;
+  modelEv: number | null;
 }
 
 const evAt = (r: PropRow, price: BoardRow['price']): number | null => {
@@ -103,7 +107,8 @@ export function PropBoard() {
   const market = (p.market as StatKey | undefined) ?? 'ALL';
   const side = (p.side as SideFilter | undefined) ?? 'best';
   const book = (p.book as BookKey | undefined) ?? 'ALL';
-  const sort = (p.sort as SortKey | undefined) ?? 'edge';
+  const ranking = (p.ranking as RankingMode | undefined) ?? 'value';
+  const sort = (p.sort as SortKey | undefined) ?? (ranking === 'value' ? 'ev' : 'edge');
   const team = p.team ?? 'ALL';
   const game = p.game ?? 'ALL';
   const day = p.day ?? 'ALL';
@@ -122,22 +127,51 @@ export function PropBoard() {
     setParams(next);
   };
 
-  // Every prop, with the chosen side and its board price.
+  // Every prop, with model EV calculated independently for each side at the exact posted line.
   const all = useMemo(() => {
     const out: BoardRow[] = [];
     dataset.props.forEach((prop) => {
-      const r = propRow(index, prop, side === 'best' ? undefined : side);
+      const player = index.players.get(prop.playerId);
+      if (!player) return;
+      const logs = index.logsByPlayer.get(player.id) ?? [];
+      const candidates = (['over', 'under'] as Side[]).map((candidateSide) => {
+        const quotes = prop.books.filter((quote) => Math.abs(quote.line - prop.line) < 1e-9);
+        const selected = book === 'ALL'
+          ? quotes.reduce<(typeof quotes)[number] | null>((best, quote) =>
+              !best || americanToDecimal(quote[candidateSide]) > americanToDecimal(best[candidateSide]) ? quote : best, null)
+          : quotes.find((quote) => quote.book === book) ?? null;
+        const hit = summarize(logs.slice(0, 20), prop.market, prop.line, candidateSide);
+        const sharp = sharpBook(prop);
+        const sharpFair = sharp && Math.abs(sharp.line - prop.line) < 1e-9
+          ? devig(sharp.over, sharp.under, candidateSide)
+          : null;
+        const anchor = sharpFair ?? (selected ? americanToProb(selected[candidateSide]) : null);
+        const probability = legProbability(hit.hits, hit.total, anchor);
+        const pushProbability = Number.isInteger(prop.line) && hit.games > 0 ? hit.pushes / hit.games : Number.isInteger(prop.line) ? null : 0;
+        const value = selected ? modelValue(probability, selected[candidateSide], pushProbability) : null;
+        return { side: candidateSide, modelEv: value?.expectedValue ?? null };
+      });
+      const forcedSide = side === 'best' ? null : side;
+      const highRateRow = propRow(index, prop, forcedSide ?? undefined);
+      if (!highRateRow) return;
+      const chosenSide = forcedSide ?? (ranking === 'value'
+        ? (candidates[0].modelEv !== null || candidates[1].modelEv !== null
+            ? ((candidates[0].modelEv ?? -Infinity) >= (candidates[1].modelEv ?? -Infinity) ? 'over' : 'under')
+            : highRateRow.side)
+        : highRateRow.side);
+      const candidate = candidates.find((item) => item.side === chosenSide)!;
+      const r = propRow(index, prop, chosenSide);
       if (!r) return;
       let price: BoardRow['price'] = r.best;
       if (book !== 'ALL') {
         const b = prop.books.find((x) => x.book === book);
         if (!b) return;
-        price = { book: b.book, odds: b[r.side], line: b.line };
+        price = { book: b.book, odds: b[chosenSide], line: b.line };
       }
-      out.push({ ...r, price, ev: evAt(r, price) });
+      out.push({ ...r, price, ev: evAt(r, price), modelEv: candidate.modelEv });
     });
     return out;
-  }, [dataset.props, index, side, book]);
+  }, [dataset.props, index, side, book, ranking]);
 
   // Option lists come from the data (only values that exist).
   const options = useMemo(() => {
@@ -168,12 +202,13 @@ export function PropBoard() {
         if (day !== 'ALL' && gameDayKey(r.player) !== day) return false;
         if (minHit > 0 && (r.l10.total === 0 || r.l10.rate * 100 < minHit)) return false;
         if (minEdge > 0 && edgeOf(r) < minEdge) return false;
-        if (minEv > -1 && (r.ev === null || r.ev * 100 < minEv)) return false;
+        const activeEv = ranking === 'value' ? r.modelEv : r.ev;
+        if (minEv > -1 && (activeEv === null || activeEv * 100 < minEv)) return false;
         if (needle && !fold(`${r.player.name} ${r.player.team} ${r.player.teamName} ${MARKETS[r.prop.market].label}`).includes(needle)) return false;
         return true;
       })
-      .sort(sorter[sort]);
-  }, [all, sport, market, team, game, day, minHit, minEdge, minEv, q, sort]);
+      .sort(ranking === 'value' && sort === 'ev' ? (a, b) => (b.modelEv ?? -9) - (a.modelEv ?? -9) : sorter[sort]);
+  }, [all, sport, market, team, game, day, minHit, minEdge, minEv, q, sort, ranking]);
 
   const marketOptions: StatKey[] = sport === 'ALL' ? LEAGUES.flatMap((l) => SPORT_STATS[l.key]) : SPORT_STATS[sport];
   const activeCount = [market !== 'ALL', team !== 'ALL', game !== 'ALL', day !== 'ALL', book !== 'ALL', minHit > 0, minEdge > 0, minEv > -1].filter(Boolean).length;
@@ -286,6 +321,17 @@ export function PropBoard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <PillGroup
+            ariaLabel="Board ranking"
+            size="sm"
+            tone="violet"
+            value={ranking}
+            onChange={(v) => set({ ranking: v, sort: undefined })}
+            options={[
+              { value: 'value' as const, label: 'Best Value (+EV)', hint: 'Rank by PropPulse model expected value' },
+              { value: 'hitRate' as const, label: 'High Hit Rate', hint: 'Rank by recent L10/L20 hit rates' },
+            ]}
+          />
           <PillGroup
             ariaLabel="Over or under"
             size="sm"
@@ -442,7 +488,7 @@ export function PropBoard() {
                         {r.price.line !== r.prop.line && <span className="ml-1 text-[10px] text-warn num">@ {fmtNum(r.price.line)}</span>}
                       </td>
                       <td className={cn('px-2 text-right text-xs font-semibold num', r.ev === null ? 'text-slate-600' : r.ev >= 0 ? 'text-pos' : 'text-slate-400')}>
-                        {r.ev === null ? '—' : `${r.ev >= 0 ? '+' : ''}${fmtPct(r.ev, 1)}`}
+                        {(ranking === 'value' ? r.modelEv : r.ev) === null ? '—' : `${(ranking === 'value' ? r.modelEv! : r.ev!) >= 0 ? '+' : ''}${fmtPct(ranking === 'value' ? r.modelEv! : r.ev!, 1)}`}
                       </td>
                       <td className="px-2 text-center">
                         <EdgeRing score={r.edge?.score ?? null} size="sm" showLabel={false} />
@@ -502,7 +548,7 @@ export function PropBoard() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <PriceTag book={r.price.book} odds={r.price.odds} />
-                      {r.ev !== null && <span className={cn('text-xs font-semibold num', r.ev >= 0 ? 'text-pos' : 'text-slate-400')}>EV {r.ev >= 0 ? '+' : ''}{fmtPct(r.ev, 1)}</span>}
+                      {(ranking === 'value' ? r.modelEv : r.ev) !== null && <span className={cn('text-xs font-semibold num', (ranking === 'value' ? r.modelEv! : r.ev!) >= 0 ? 'text-pos' : 'text-slate-400')}>EV {(ranking === 'value' ? r.modelEv! : r.ev!) >= 0 ? '+' : ''}{fmtPct(ranking === 'value' ? r.modelEv! : r.ev!, 1)}</span>}
                       <FreshBadge at={r.prop.updatedAt} compact />
                       <PropWarnings prop={r.prop} />
                     </div>
