@@ -4,7 +4,7 @@ import { BOOKS, BOOK_ORDER, LEAGUES, LEAGUE_META, MARKETS, SPORT_STATS, TEAM_COU
 import type { BookKey, Side, Sport, StatKey } from '../data/types';
 import { useData } from '../context/DataContext';
 import { useNav } from '../context/NavContext';
-import { devig, fmtNum, fmtPct, propRow, sharpBook, summarize, type PropRow, edgeOf } from '../lib/analytics';
+import { americanToDecimal, americanToProb, devig, fmtNum, fmtPct, propRow, sharpBook, summarize, type PropRow, edgeOf } from '../lib/analytics';
 import { legProbability } from '../lib/parlay';
 import { exactLineQuote, modelValue, pushProbabilityForLine } from '../lib/ev';
 import { cn } from '../lib/cn';
