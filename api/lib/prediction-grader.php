@@ -182,9 +182,38 @@ final class PredictionGrader
                 'brierScore' => $n ? round($g['brierSum'] / $n, 5) : null,
                 'logLoss' => $n ? round($g['logLossSum'] / $n, 5) : null, 'calibration' => $calibration];
         }
+        // Distinguish future predictions from the genuinely eligible grading queue.
+        // The six-hour buffer matches run(); checked rows become retryable after six hours.
+        $pendingStats = $db->prepare("SELECT
+                COUNT(*) AS total,
+                SUM(commence_time > UTC_TIMESTAMP()) AS future,
+                SUM(commence_time <= UTC_TIMESTAMP() - INTERVAL 6 HOUR) AS eligible,
+                SUM(commence_time <= UTC_TIMESTAMP() - INTERVAL 6 HOUR
+                    AND (grade_checked_at IS NULL OR grade_checked_at <= UTC_TIMESTAMP() - INTERVAL 6 HOUR)) AS due,
+                SUM(commence_time <= UTC_TIMESTAMP() - INTERVAL 6 HOUR
+                    AND grade_checked_at > UTC_TIMESTAMP() - INTERVAL 6 HOUR) AS retry_wait
+            FROM predictions WHERE grade_status = 'pending' $where");
+        $pendingStats->execute($sport !== null ? [$sport] : []);
+        $pendingBreakdown = $pendingStats->fetch(PDO::FETCH_ASSOC) ?: [];
+        $pendingNotes = $db->prepare("SELECT COALESCE(grade_note, 'not_checked') AS reason, COUNT(*) AS count
+            FROM predictions WHERE grade_status = 'pending' $where
+            GROUP BY COALESCE(grade_note, 'not_checked') ORDER BY count DESC LIMIT 12");
+        $pendingNotes->execute($sport !== null ? [$sport] : []);
+        $oldestEligible = $db->prepare("SELECT MIN(commence_time) FROM predictions
+            WHERE grade_status = 'pending' AND commence_time <= UTC_TIMESTAMP() - INTERVAL 6 HOUR $where");
+        $oldestEligible->execute($sport !== null ? [$sport] : []);
         $pending = $db->prepare("SELECT COUNT(*) FROM predictions WHERE grade_status = 'pending' $where");
         $pending->execute($sport !== null ? [$sport] : []);
         return ['pending' => (int) $pending->fetchColumn(), 'groups' => $result,
-            'note' => 'Each graded prop contributes over and under observations; pushes are excluded from hit rate, Brier score and log loss.'];
+            'pendingBreakdown' => [
+                'total' => (int) ($pendingBreakdown['total'] ?? 0),
+                'future' => (int) ($pendingBreakdown['future'] ?? 0),
+                'eligible' => (int) ($pendingBreakdown['eligible'] ?? 0),
+                'due' => (int) ($pendingBreakdown['due'] ?? 0),
+                'retryWait' => (int) ($pendingBreakdown['retry_wait'] ?? 0),
+                'oldestEligibleCommenceTime' => $oldestEligible->fetchColumn() ?: null,
+                'notes' => $pendingNotes->fetchAll(PDO::FETCH_ASSOC),
+            ],
+            'note' => 'Each graded prop contributes over and under observations; pushes are excluded from hit rate, Brier score and log loss. Pending includes future predictions; eligible means at least six hours past commencement.'];
     }
 }
