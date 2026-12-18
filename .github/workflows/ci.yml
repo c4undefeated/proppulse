@@ -47,6 +47,7 @@ jobs:
           php tests/monitor.php
           php tests/predictions.php
           php tests/prediction-grading.php
+          php tests/model-ev-backtest.php
 
   database:
     name: Database integration tests (disposable MySQL)
