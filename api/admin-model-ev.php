@@ -23,13 +23,13 @@ $report = static function () use ($cli): array {
     $sql = "SELECT sport, market, line, captured_at, grade_status, prob_over, prob_under, edge_side,
                    best_over_odds, best_under_odds, outcome_over, outcome_under
             FROM predictions
-            WHERE grade_status IN ('graded', 'push') AND commence_time >= ?
+            WHERE grade_status IN ('graded', 'push') AND captured_at >= ?
               AND (? IS NULL OR sport = ?)
             ORDER BY captured_at ASC, id ASC";
     $q = pp_db()->prepare($sql);
     $q->execute([$from, $sport, $sport]);
     $rows = $q->fetchAll(PDO::FETCH_ASSOC);
-    return ['ok' => true, 'window' => ['days' => $days, 'from' => $from, 'sport' => $sport],
+    return ['ok' => true, 'window' => ['days' => $days, 'from' => $from, 'field' => 'captured_at', 'sport' => $sport],
         'sourceRows' => count($rows), 'report' => pp_model_ev_backtest_rows($rows)];
 };
 if ($cli) {
