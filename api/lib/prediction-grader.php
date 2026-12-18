@@ -130,7 +130,7 @@ final class PredictionGrader
     public static function report(PDO $db, ?string $sport = null): array
     {
         $where = $sport !== null ? ' AND sport = ?' : '';
-        $q = $db->prepare("SELECT sport, market, model_version, grade_status, prob_over, prob_under,
+        $q = $db->prepare("SELECT sport, market, model_version, grade_status, prob_over, prob_under, edge_side,
                 outcome_over, outcome_under
             FROM predictions WHERE grade_status IN ('graded', 'push') $where
             ORDER BY sport, market, model_version");
