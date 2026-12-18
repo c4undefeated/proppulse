@@ -164,6 +164,7 @@ if ($skip !== null) {
     } finally {
         foreach (['ok', 'stale', 'moved', 'nolog', 'gap', 'hole'] as $id) {
             $db->prepare('DELETE FROM prop_odds_current WHERE player_id = ?')->execute([$pl($id)]);
+            $db->prepare('DELETE FROM line_movements WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM player_game_logs WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM players WHERE id = ?')->execute([$pl($id)]);
         }
