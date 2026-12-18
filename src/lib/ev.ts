@@ -20,13 +20,13 @@ export interface ModelValue {
  *
  * modelProbability is conditional on a decided result (the same convention used by PropPulse's
  * hit-rate summaries, which exclude pushes). pushProbability is the share of all observations
- * that push. A null push estimate deliberately produces no EV rather than silently assuming
- * whole-number lines cannot push.
+ * that push. A null or omitted push estimate deliberately produces no EV rather than silently
+ * assuming whole-number lines cannot push.
  */
 export function modelValue(
   modelProbability: number | null,
   americanOdds: number | null,
-  pushProbability: number | null = 0,
+  pushProbability: number | null = null,
 ): ModelValue | null {
   if (
     modelProbability === null ||
