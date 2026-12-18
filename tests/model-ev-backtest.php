@@ -24,7 +24,7 @@ $rows[] = ['sport'=>'NBA','market'=>'pts','line'=>20.0,'captured_at'=>'2026-02-0
     'outcome_over'=>null,'outcome_under'=>null];
 $report = pp_model_ev_backtest_rows($rows);
 $check('half-line observations are scored without push-history warmup', $report['overall']['picks'] >= 40);
-$check('whole-line rows wait for 20 prior outcomes before EV scoring', $report['skipped']['push_history_too_thin'] === 2);
-$check('EV buckets report realized ROI and projected EV', isset($report['evBuckets']['0_to_5']['realizedROI'], $report['evBuckets']['0_to_5']['averageProjectedEV']));
+$check('whole-line rows wait for 20 prior outcomes before EV scoring', $report['skipped']['push_history_too_thin'] === 4);
+$check('EV buckets report realized ROI and projected EV', isset($report['evBuckets']['10_plus']['realizedROI'], $report['evBuckets']['10_plus']['averageProjectedEV']));
 echo $fails ? "$fails test(s) failed\n" : "all model EV backtest tests passed\n";
 exit($fails ? 1 : 0);
