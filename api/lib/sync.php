@@ -738,7 +738,11 @@ final class ProviderOddsSync
             $this->log->info("  unlisted $gone auto-added players with no priced game in " . PROPLINE_AUTO_DAYS . ' days');
         }
         $events = $this->provider->upcomingEvents();
-        if ($events) {
+        if ($events && $sport === 'UFC') {
+            // UFC event participants are fighters, not teams; the team-abbreviation resolver
+            // must not interpret fighter names as missing team aliases.
+            $this->log->info('  next games: skipped team-based mapping for UFC participant events');
+        } elseif ($events) {
             $changed = pp_update_next_games($this->db, $sport, $events, $unmapped);
             $listed = (int) $this->db->query("SELECT COUNT(*) FROM players WHERE sport = " . $this->db->quote($sport)
                 . ' AND is_tracked = 1 AND next_game_at >= UTC_TIMESTAMP() - INTERVAL ' . (int) PROPS_STALE_HOURS . ' HOUR')->fetchColumn();
