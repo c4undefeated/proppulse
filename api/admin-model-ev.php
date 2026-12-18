@@ -20,7 +20,7 @@ $report = static function () use ($cli): array {
     if ($sport === '') $sport = null;
     if ($sport !== null && !in_array($sport, PP_SPORTS, true)) throw new ApiError('Unknown league');
     $from = gmdate('Y-m-d H:i:s', time() - $days * 86400);
-    $sql = "SELECT sport, market, line, captured_at, grade_status, prob_over, prob_under,
+    $sql = "SELECT sport, market, line, captured_at, grade_status, prob_over, prob_under, edge_side,
                    best_over_odds, best_under_odds, outcome_over, outcome_under
             FROM predictions
             WHERE grade_status IN ('graded', 'push') AND commence_time >= ?
