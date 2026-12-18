@@ -89,6 +89,11 @@ try {
     $report = PredictionGrader::report($db, 'NBA');
     $check('accuracy report includes graded results and push count', count($report['groups']) >= 1
         && $report['pending'] >= 1 && $report['groups'][0]['gradedProps'] >= 1 && $report['groups'][0]['pushes'] >= 1);
+    $check('pending diagnostics separate eligible rows from future predictions',
+        isset($report['pendingBreakdown']['eligible'], $report['pendingBreakdown']['future'],
+            $report['pendingBreakdown']['due'], $report['pendingBreakdown']['notes'])
+        && $report['pendingBreakdown']['eligible'] >= 1
+        && $report['pendingBreakdown']['total'] === $report['pending']);
 } finally {
     $db->prepare('DELETE FROM predictions WHERE player_id = ?')->execute([$pid]);
     $db->prepare('DELETE FROM player_game_logs WHERE player_id = ?')->execute([$pid]);
