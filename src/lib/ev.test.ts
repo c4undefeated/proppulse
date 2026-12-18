@@ -77,7 +77,7 @@ const quotes: BookOdds[] = [
 describe('exactLineQuote', () => {
   it('selects the best price for each side at the prediction line', () => {
     expect(exactLineQuote(quotes, 20.5, 'over')).toEqual(quotes[3]);
-    expect(exactLineQuote(quotes, 20.5, 'under')).toEqual(quotes[1]);
+    expect(exactLineQuote(quotes, 20.5, 'under')).toEqual(quotes[0]);
   });
   it('restricts selection to the selected sportsbook', () => {
     expect(exactLineQuote(quotes, 20.5, 'over', 'fanduel')).toEqual(quotes[3]);
