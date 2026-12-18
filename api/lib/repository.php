@@ -428,18 +428,20 @@ final class MysqlRepository implements Repository
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
+            $movementRows = $moves[$key . ':' . $g['eventId']] ?? [];
+            $openLine = $movementRows ? (float) $movementRows[0]['opening_line'] : $line;
             $movement = array_map(fn ($m) => [
                 't' => self::isoUtc($m['captured_at']),
                 'line' => (float) $m['line'],
                 'over' => (int) $m['over_odds'],
                 'under' => (int) $m['under_odds'],
-            ], $moves[$key . ':' . $g['eventId']] ?? []);
+            ], $movementRows);
             $out[] = [
                 'id' => $key,
                 'playerId' => $g['playerId'],
                 'market' => $g['market'],
                 'line' => $line,
-                'openLine' => $movement ? (float) $movement[0]['opening_line'] : $line,
+                'openLine' => $openLine,
                 'books' => $g['books'],
                 'movement' => $movement,
                 'updatedAt' => self::isoUtc($g['updatedAt']),
