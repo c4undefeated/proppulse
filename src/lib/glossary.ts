@@ -34,7 +34,7 @@ export const GLOSSARY = {
   },
   ev: {
     title: 'Expected value (EV)',
-    body: 'Fair probability × decimal odds − 1: the average return per $1 if the fair probability is right. +3% EV means $3 per $100 over many bets — individual bets still win or lose.',
+    body: 'In Best Value mode, EV uses PropPulse’s blended L20 + market-anchor probability against the best available price at the exact same line, with recent push frequency included for whole-number lines. +3% means a projected $3 net per $100 staked over many comparable bets, not a guarantee. High Hit Rate mode retains the market-relative EV comparison.'
   },
   kelly: {
     title: '¼ Kelly',
