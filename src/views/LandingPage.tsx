@@ -230,20 +230,25 @@ export function LandingPage() {
         )}
 
         {/* ------------------------------------------------------------------ hero */}
-        <section className="grid items-center gap-8 pb-10 pt-10 sm:gap-10 sm:py-16 lg:grid-cols-[1.1fr_0.9fr]">
+        <section className="grid items-center gap-8 pb-10 pt-12 sm:gap-12 sm:py-16 lg:grid-cols-[1.08fr_0.92fr]">
           <div>
-            <p className="eyebrow">Sports prop analytics</p>
-            <h1 className="mt-3 font-display text-[2.15rem] font-semibold leading-[1.05] tracking-tight sm:text-6xl">
+            <p className="eyebrow inline-flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-pos shadow-[0_0_10px_rgba(74,222,128,0.7)]" aria-hidden /> Sports prop research, backed by live odds</p>
+            <h1 className="mt-4 max-w-[13ch] font-display text-[2.55rem] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-6xl lg:text-[4.15rem]">
               Find the edge in every <span className="text-accent">player prop</span>.
             </h1>
             <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-slate-300 sm:mt-5 sm:text-lg">
-              Recent hit rates, matchup context and every sportsbook's price against Pinnacle's no-vig line, in one fast dashboard. Research the prop, then follow it live.
+              Compare recent performance, matchup context and sportsbook prices against Pinnacle’s no-vig line. Research each prop, build your slip and track it live.
             </p>
-            <div ref={heroCtaRef} className="mt-6 flex flex-wrap gap-3 sm:mt-8">
+            <div ref={heroCtaRef} className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8">
               {trialCta(true)}
               {!signedIn && signInCta(true)}
             </div>
-            <p className="mt-3 text-xs text-muted">3 days free, then {PRICE}/month. Billed by Whop · cancel anytime.</p>
+            <p className="mt-3 text-xs leading-relaxed text-muted">3 days free, then {PRICE}/month. Secure checkout and billing through Whop · cancel anytime.</p>
+            <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-slate-300" aria-label="PropPulse highlights">
+              <li className="inline-flex items-center gap-2"><Check size={14} className="text-pos" /> 6 leagues</li>
+              <li className="inline-flex items-center gap-2"><Check size={14} className="text-pos" /> Odds and edge research</li>
+              <li className="inline-flex items-center gap-2"><Check size={14} className="text-pos" /> Live pick tracking</li>
+            </ul>
           </div>
 
           {sample === undefined ? (
@@ -256,7 +261,7 @@ export function LandingPage() {
         {coverage && <CoverageStrip cov={coverage} />}
 
         {/* ------------------------------------------------------------------ features */}
-        <section aria-labelledby="features-title" className="mt-14">
+        <section aria-labelledby="features-title" className="mt-16 sm:mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="features-title" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
               Everything you need to research a prop
@@ -298,7 +303,7 @@ export function LandingPage() {
         </section>
 
         {/* ------------------------------------------------------------------ how it works */}
-        <section aria-labelledby="how-title" className="mt-14">
+        <section aria-labelledby="how-title" className="mt-16 sm:mt-20">
           <h2 id="how-title" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
             How it works
           </h2>
@@ -326,7 +331,7 @@ export function LandingPage() {
         </section>
 
         {/* ------------------------------------------------------------------ pricing */}
-        <section ref={pricingRef} aria-labelledby="pricing-title" className="mt-14 grid items-start gap-8 lg:grid-cols-2">
+        <section ref={pricingRef} aria-labelledby="pricing-title" className="mt-16 grid items-start gap-8 border-t border-white/[0.06] pt-12 sm:mt-20 sm:pt-16 lg:grid-cols-2">
           <div>
             <h2 id="pricing-title" className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
               One plan. Every league. Every feature.
