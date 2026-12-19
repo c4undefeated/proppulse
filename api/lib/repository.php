@@ -371,18 +371,48 @@ final class MysqlRepository implements Repository
             $grouped[$key]['pulledBooks'] = array_values(array_unique(array_merge($f['pulled'], $f['invalid'])));
         }
 
-        // Line history for every listed prop in one query (the events are few; filter in PHP).
+        // Keep the complete opening line while bounding the in-memory movement series.
+        // A busy player/market/event can accumulate thousands of rows; loading every row for
+        // every current event caused /api/get-props.php to exceed shared-host PHP memory limits.
+        // Return the opening observation plus the newest 31 observations (32 max per prop).
         $moves = [];
-        $events = array_values(array_unique(array_column($grouped, 'eventId')));
-        foreach (array_chunk($events, 500) as $chunk) {
-            $in = implode(',', array_fill(0, count($chunk), '?'));
+        $movementKeys = [];
+        foreach ($grouped as $g) {
+            $movementKeys[$g['playerId'] . ':' . $g['market'] . ':' . $g['eventId']] = [
+                $g['playerId'], $g['market'], $g['eventId'],
+            ];
+        }
+        foreach (array_chunk(array_values($movementKeys), 100) as $chunk) {
+            $tuples = implode(',', array_fill(0, count($chunk), '(?,?,?)'));
+            $params = [];
+            foreach ($chunk as $tuple) {
+                array_push($params, ...$tuple);
+            }
             $moveStmt = $this->db->prepare(
-                "SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds FROM line_movements
-                 WHERE event_id IN ($in) ORDER BY captured_at"
+                "SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds, opening_line
+                 FROM (
+                    SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds,
+                           FIRST_VALUE(line) OVER (
+                               PARTITION BY player_id, market, event_id ORDER BY captured_at ASC
+                           ) AS opening_line,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY player_id, market, event_id ORDER BY captured_at DESC
+                           ) AS recent_rank
+                    FROM line_movements
+                    WHERE (player_id, market, event_id) IN ($tuples)
+                 ) recent
+                 WHERE recent_rank <= 31 OR captured_at = (
+                    SELECT MIN(first_move.captured_at) FROM line_movements first_move
+                    WHERE first_move.player_id = recent.player_id
+                      AND first_move.market = recent.market
+                      AND first_move.event_id = recent.event_id
+                 )
+                 ORDER BY player_id, market, event_id, captured_at"
             );
-            $moveStmt->execute($chunk);
-            foreach ($moveStmt->fetchAll() as $m) {
-                $moves[$m['player_id'] . ':' . $m['market'] . ':' . $m['event_id']][] = $m;
+            $moveStmt->execute($params);
+            while ($m = $moveStmt->fetch(PDO::FETCH_ASSOC)) {
+                $key = $m['player_id'] . ':' . $m['market'] . ':' . $m['event_id'];
+                $moves[$key][] = $m;
             }
         }
 
@@ -398,18 +428,20 @@ final class MysqlRepository implements Repository
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
+            $movementRows = $moves[$key . ':' . $g['eventId']] ?? [];
+            $openLine = $movementRows ? (float) $movementRows[0]['opening_line'] : $line;
             $movement = array_map(fn ($m) => [
                 't' => self::isoUtc($m['captured_at']),
                 'line' => (float) $m['line'],
                 'over' => (int) $m['over_odds'],
                 'under' => (int) $m['under_odds'],
-            ], $moves[$key . ':' . $g['eventId']] ?? []);
+            ], $movementRows);
             $out[] = [
                 'id' => $key,
                 'playerId' => $g['playerId'],
                 'market' => $g['market'],
                 'line' => $line,
-                'openLine' => $movement ? $movement[0]['line'] : $line,
+                'openLine' => $openLine,
                 'books' => $g['books'],
                 'movement' => $movement,
                 'updatedAt' => self::isoUtc($g['updatedAt']),

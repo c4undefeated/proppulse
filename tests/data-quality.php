@@ -92,6 +92,12 @@ if ($skip !== null) {
         $lg->execute([$pl('moved'), $S, gmdate('Y-m-d', $now - 2 * 86400), 'BOS']);
         $lg->execute([$pl('gap'), $S, gmdate('Y-m-d', $now - 6 * 86400), 'BOS']);
         $lg->execute([$pl('hole'), $S, gmdate('Y-m-d', $now - 6 * 86400), 'NYR']);
+        // A long-running event can have far more history than the API should hydrate per request.
+        // Preserve the true first line while serving only a bounded recent movement series.
+        $movementInsert = $db->prepare('INSERT INTO line_movements (player_id, market, event_id, captured_at, line, over_odds, under_odds, book_count) VALUES (?, \'sog\', ?, ?, ?, -110, -110, 2)');
+        for ($i = 0; $i < 80; $i++) {
+            $movementInsert->execute([$pl('ok'), $ev('up'), $ts(-7200 + $i * 60), 2.5 + ($i === 0 ? 0 : ($i % 2) * 0.5)]);
+        }
         // Syncs: last odds run failed long ago; a logs run stuck; quota nearly gone today.
         $sr = $db->prepare('INSERT INTO sync_runs (started_at, finished_at, sport, provider, status, quota_remaining, message) VALUES (?,?,?,?,?,?,?)');
         $sr->execute([$ts(-5 * 3600), $ts(-5 * 3600 + 30), $S, 'propline', 'error', null, 'HTTP 503 from PropLine']);
@@ -153,9 +159,12 @@ if ($skip !== null) {
         $check('props: the pulled book (+200 at 3.5) cannot set the best price or the line', $ok && $ok['line'] === 2.5 && max(array_column($ok['books'], 'over')) === -115);
         $check('props: team mismatch is flagged on the prop', ($props[$pl('moved')]['warnings'] ?? []) === ['team-mismatch'] && ($ok['warnings'] ?? null) === []);
         $check('props: a stale-only prop is still served, with its old capture time (the app labels it stale)', isset($props[$pl('stale')]) && strtotime($props[$pl('stale')]['updatedAt']) < $now - 3 * 3600);
+        $check('props: movement history is bounded to 32 points per prop', $ok && count($ok['movement']) === 32);
+        $check('props: movement history retains the true opening line', $ok && $ok['openLine'] === 2.5);
     } finally {
         foreach (['ok', 'stale', 'moved', 'nolog', 'gap', 'hole'] as $id) {
             $db->prepare('DELETE FROM prop_odds_current WHERE player_id = ?')->execute([$pl($id)]);
+            $db->prepare('DELETE FROM line_movements WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM player_game_logs WHERE player_id = ?')->execute([$pl($id)]);
             $db->prepare('DELETE FROM players WHERE id = ?')->execute([$pl($id)]);
         }
