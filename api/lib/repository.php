@@ -371,18 +371,42 @@ final class MysqlRepository implements Repository
             $grouped[$key]['pulledBooks'] = array_values(array_unique(array_merge($f['pulled'], $f['invalid'])));
         }
 
-        // Line history for every listed prop in one query (the events are few; filter in PHP).
+        // Bound movement history to the exact props being served. Keep the true opening
+        // observation plus the newest 31 points (32 max), rather than hydrating every historical
+        // movement row for every event into PHP memory.
         $moves = [];
-        $events = array_values(array_unique(array_column($grouped, 'eventId')));
-        foreach (array_chunk($events, 500) as $chunk) {
-            $in = implode(',', array_fill(0, count($chunk), '?'));
+        $movementKeys = [];
+        foreach ($grouped as $g) {
+            $movementKeys[$g['playerId'] . ':' . $g['market'] . ':' . $g['eventId']] = [
+                $g['playerId'], $g['market'], $g['eventId'],
+            ];
+        }
+        foreach (array_chunk(array_values($movementKeys), 100) as $chunk) {
+            $tuples = implode(',', array_fill(0, count($chunk), '(?,?,?)'));
+            $params = [];
+            foreach ($chunk as $tuple) {
+                array_push($params, ...$tuple);
+            }
             $moveStmt = $this->db->prepare(
-                "SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds FROM line_movements
-                 WHERE event_id IN ($in) ORDER BY captured_at"
+                "SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds
+                 FROM (
+                    SELECT player_id, market, event_id, captured_at, line, over_odds, under_odds,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY player_id, market, event_id ORDER BY captured_at ASC
+                           ) AS opening_rank,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY player_id, market, event_id ORDER BY captured_at DESC
+                           ) AS recent_rank
+                    FROM line_movements
+                    WHERE (player_id, market, event_id) IN ($tuples)
+                 ) ranked
+                 WHERE opening_rank = 1 OR recent_rank <= 31
+                 ORDER BY player_id, market, event_id, captured_at"
             );
-            $moveStmt->execute($chunk);
-            foreach ($moveStmt->fetchAll() as $m) {
-                $moves[$m['player_id'] . ':' . $m['market'] . ':' . $m['event_id']][] = $m;
+            $moveStmt->execute($params);
+            while ($m = $moveStmt->fetch(PDO::FETCH_ASSOC)) {
+                $key = $m['player_id'] . ':' . $m['market'] . ':' . $m['event_id'];
+                $moves[$key][] = $m;
             }
         }
 
@@ -398,18 +422,20 @@ final class MysqlRepository implements Repository
         $out = [];
         foreach ($grouped as $key => $g) {
             $line = self::consensusLine($g['books']);
+            $movementRows = $moves[$key . ':' . $g['eventId']] ?? [];
+            $openLine = $movementRows ? (float) $movementRows[0]['line'] : $line;
             $movement = array_map(fn ($m) => [
                 't' => self::isoUtc($m['captured_at']),
                 'line' => (float) $m['line'],
                 'over' => (int) $m['over_odds'],
                 'under' => (int) $m['under_odds'],
-            ], $moves[$key . ':' . $g['eventId']] ?? []);
+            ], $movementRows);
             $out[] = [
                 'id' => $key,
                 'playerId' => $g['playerId'],
                 'market' => $g['market'],
                 'line' => $line,
-                'openLine' => $movement ? $movement[0]['line'] : $line,
+                'openLine' => $openLine,
                 'books' => $g['books'],
                 'movement' => $movement,
                 'updatedAt' => self::isoUtc($g['updatedAt']),
