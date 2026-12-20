@@ -14,6 +14,7 @@ import { LiveLegStatus } from '../components/LiveLegStatus';
 import { InjuryWarning } from '../components/InjuryTag';
 import { PillGroup } from '../components/ui/Pill';
 import { ParlayCard } from '../components/parlays/ParlayCard';
+import { ShareSlipButton } from '../components/ShareSlipButton';
 import { useParlays } from '../context/ParlaysContext';
 import type { Parlay } from '../data/types';
 
@@ -117,6 +118,14 @@ function PickRow({ p }: { p: PickRecord }) {
   const mk = MARKETS[p.market as StatKey];
   const isOpen = p.status === 'saved' || p.status === 'pending';
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const shareBody = [
+    '🔒 PROP PULSE SLIP',
+    `${p.playerName} · ${p.team} vs ${p.opponent}`,
+    `${p.side.toUpperCase()} ${fmtNum(p.line)} ${mk?.label ?? p.market}`,
+    p.odds !== null ? `Odds: ${fmtOdds(p.odds)}${p.book ? ` · ${BOOKS[p.book]?.abbr ?? p.book}` : ''}` : '',
+    `Status: ${STATUS_LABEL[p.status]}`,
+    'Shared inside the PropPulse subscriber community.',
+  ].filter(Boolean).join('\\n');
 
   return (
     <li className="bento-inset p-3.5">
@@ -150,6 +159,7 @@ function PickRow({ p }: { p: PickRecord }) {
 
       {isOpen && <InjuryWarning player={index.players.get(p.playerId)} className="mt-2" />}
       <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
+      <ShareSlipButton body={shareBody} />
       {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
 
       {open && (
@@ -406,6 +416,11 @@ const FILTERS: { value: ParlayFilter; label: string; test: (p: Parlay) => boolea
   { value: 'lost', label: 'Lost', test: (p) => p.status === 'lost' },
   { value: 'voided', label: 'Voided', test: (p) => p.status === 'void' || p.status === 'push' },
 ];
+
+function formatParlaySlip(p: Parlay): string {
+  const lines = p.legs.map((leg, index) => `${index + 1}. ${leg.playerName} · ${leg.team} vs ${leg.opponent} — ${leg.side.toUpperCase()} ${fmtNum(leg.line)} ${MARKETS[leg.market as StatKey]?.label ?? leg.market}${leg.odds !== null ? ` · ${fmtOdds(leg.odds)}` : ''}`);
+  return ['🔒 PROP PULSE PARLAY', p.name, ...lines, `Status: ${p.status.toUpperCase()}`, 'Shared inside the PropPulse subscriber community.'].join('\\n');
+}
 
 function StatTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: string }) {
   return (
