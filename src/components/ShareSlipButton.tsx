@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Lock, Share2 } from 'lucide-react';
 import { API_BASE } from '../lib/dataSource';
+import type { SharedSlip } from './SharedSlipCard';
 
 const ROOMS = [
   { id: 'general', name: 'General' },
@@ -12,7 +13,8 @@ const ROOMS = [
   { id: 'ufc', name: 'UFC' },
 ];
 
-export function ShareSlipButton({ body }: { body: string }) {
+export function ShareSlipButton({ slip }: { slip: SharedSlip }) {
+  const body = JSON.stringify(slip);
   const roomSelectId = useId();
   const [open, setOpen] = useState(false);
   const [room, setRoom] = useState('general');
