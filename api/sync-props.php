@@ -374,6 +374,19 @@ foreach ($sports as $sport) {
             }
             $dryRun || @file_put_contents($plStateFile, json_encode($plState));
         }
+
+        // The production StackCP cron runs --propline (not the full --stats/--defense pipeline).
+        // Keep matchup rankings current from the league-wide game logs that PropLine refreshes;
+        // otherwise the matchup matrix stays permanently empty even while player logs are live.
+        if (!$dryRun) {
+            try {
+                $ranked = $derive->recomputeDefense($sport);
+                $log->info("  defense rankings: $ranked rows refreshed from current game logs");
+            } catch (Throwable $e) {
+                $log->warn('  defense rankings failed: ' . $e->getMessage());
+                $exit = 1;
+            }
+        }
     }
 }
 
