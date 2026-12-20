@@ -418,8 +418,16 @@ const FILTERS: { value: ParlayFilter; label: string; test: (p: Parlay) => boolea
 ];
 
 function formatParlaySlip(p: Parlay): string {
+  const header = ['🔒 PROP PULSE PARLAY', p.name, `Status: ${p.status.toUpperCase()}`];
   const lines = p.legs.map((leg, index) => `${index + 1}. ${leg.playerName} · ${leg.team} vs ${leg.opponent} — ${leg.side.toUpperCase()} ${fmtNum(leg.line)} ${MARKETS[leg.market as StatKey]?.label ?? leg.market}${leg.odds !== null ? ` · ${fmtOdds(leg.odds)}` : ''}`);
-  return ['🔒 PROP PULSE PARLAY', p.name, ...lines, `Status: ${p.status.toUpperCase()}`, 'Shared inside the PropPulse subscriber community.'].join('\\n');
+  const selected: string[] = [];
+  for (const line of lines) {
+    const candidate = [...header, ...selected, line, 'Shared inside the PropPulse subscriber community.'].join('\\n');
+    if (candidate.length > 1000) break;
+    selected.push(line);
+  }
+  if (selected.length < lines.length) selected.push(`+ ${lines.length - selected.length} more leg(s) — see My Picks.`);
+  return [...header, ...selected, 'Shared inside the PropPulse subscriber community.'].join('\\n').slice(0, 1000);
 }
 
 function StatTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: string }) {
