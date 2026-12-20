@@ -18,7 +18,6 @@ async function request<T>(method: 'GET' | 'POST', data?: Record<string, unknown>
 }
 
 export function Community() {
-  const { me } = useAuth();
   const [rooms,setRooms] = useState<Room[]>([]);
   const [room,setRoom] = useState('general');
   const [messages,setMessages] = useState<Message[]>([]);
