@@ -14,7 +14,7 @@
 declare(strict_types=1);
 
 /** Endpoints that serve PropPulse data: members, the owner and the operator token only. */
-const PP_GATED_ENDPOINTS = ['get-props.php', 'get-player-logs.php', 'get-leaders.php', 'search-players.php', 'live-stats.php', 'get-games.php', 'live-scores.php', 'parlays.php', 'parlay-save.php'];
+const PP_GATED_ENDPOINTS = ['get-props.php', 'get-player-logs.php', 'get-leaders.php', 'search-players.php', 'live-stats.php', 'get-games.php', 'live-scores.php', 'parlays.php', 'parlay-save.php', 'community.php'];
 
 /** Whop membership statuses that grant access (https://docs.whop.com: "active and trialing memberships grant access"). */
 const PP_ACCESS_STATUSES = ['active', 'trialing'];
