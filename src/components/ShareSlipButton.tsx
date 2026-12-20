@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Lock, Share2 } from 'lucide-react';
 import { API_BASE } from '../lib/dataSource';
 
@@ -13,6 +13,7 @@ const ROOMS = [
 ];
 
 export function ShareSlipButton({ body }: { body: string }) {
+  const roomSelectId = useId();
   const [open, setOpen] = useState(false);
   const [room, setRoom] = useState('general');
   const [busy, setBusy] = useState(false);
@@ -48,8 +49,8 @@ export function ShareSlipButton({ body }: { body: string }) {
       </button>
       {open && (
         <div className="mt-2 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-3">
-          <label className="mb-1 block text-xs font-semibold text-muted" htmlFor="share-slip-room">Choose a subscriber room</label>
-          <select id="share-slip-room" className="field w-full text-sm" value={room} onChange={e => setRoom(e.target.value)}>
+          <label className="mb-1 block text-xs font-semibold text-muted" htmlFor={roomSelectId}>Choose a subscriber room</label>
+          <select id={roomSelectId} className="field w-full text-sm" value={room} onChange={e => setRoom(e.target.value)}>
             {ROOMS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <div className="mt-2 flex flex-wrap items-center gap-2">
