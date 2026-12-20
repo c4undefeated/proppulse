@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Side, StatKey } from '../data/types';
 
-export type View = 'home' | 'board' | 'lab' | 'edge' | 'slip' | 'games' | 'players' | 'picks';
-const VIEWS: View[] = ['home', 'board', 'lab', 'edge', 'slip', 'games', 'players', 'picks'];
+export type View = 'home' | 'board' | 'lab' | 'edge' | 'slip' | 'games' | 'players' | 'picks' | 'community';
+const VIEWS: View[] = ['home', 'board', 'lab', 'edge', 'slip', 'games', 'players', 'picks', 'community'];
 /** Routes from earlier versions keep working. */
 const ALIASES: Record<string, View> = { leaders: 'board', ev: 'edge', dashboard: 'home' };
 
