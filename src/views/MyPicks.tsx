@@ -15,6 +15,7 @@ import { InjuryWarning } from '../components/InjuryTag';
 import { PillGroup } from '../components/ui/Pill';
 import { ParlayCard } from '../components/parlays/ParlayCard';
 import { ShareSlipButton } from '../components/ShareSlipButton';
+import type { SharedSlip } from '../components/SharedSlipCard';
 import { useParlays } from '../context/ParlaysContext';
 import type { Parlay } from '../data/types';
 
@@ -118,14 +119,13 @@ function PickRow({ p }: { p: PickRecord }) {
   const mk = MARKETS[p.market as StatKey];
   const isOpen = p.status === 'saved' || p.status === 'pending';
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const shareBody = [
-    '🔒 PROP PULSE SLIP',
-    `${p.playerName} · ${p.team} vs ${p.opponent}`,
-    `${p.side.toUpperCase()} ${fmtNum(p.line)} ${mk?.label ?? p.market}`,
-    p.odds !== null ? `Odds: ${fmtOdds(p.odds)}${p.book ? ` · ${BOOKS[p.book]?.abbr ?? p.book}` : ''}` : '',
-    `Status: ${STATUS_LABEL[p.status]}`,
-    'Shared inside the PropPulse subscriber community.',
-  ].filter(Boolean).join('\\n');
+  const shareSlip: SharedSlip = {
+    type: 'proppulse-slip',
+    version: 1,
+    kind: 'single',
+    status: p.status,
+    legs: [{ playerName: p.playerName, sport: p.sport, team: p.team, opponent: p.opponent, market: p.market, side: p.side, line: p.line, odds: p.odds, book: p.book }],
+  };
 
   return (
     <li className="bento-inset p-3.5">
@@ -159,7 +159,7 @@ function PickRow({ p }: { p: PickRecord }) {
 
       {isOpen && <InjuryWarning player={index.players.get(p.playerId)} className="mt-2" />}
       <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
-      <ShareSlipButton body={shareBody} />
+      <ShareSlipButton slip={shareSlip} />
       {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
 
       {open && (
@@ -417,17 +417,27 @@ const FILTERS: { value: ParlayFilter; label: string; test: (p: Parlay) => boolea
   { value: 'voided', label: 'Voided', test: (p) => p.status === 'void' || p.status === 'push' },
 ];
 
-function formatParlaySlip(p: Parlay): string {
-  const header = ['🔒 PROP PULSE PARLAY', p.name, `Status: ${p.status.toUpperCase()}`];
-  const lines = p.legs.map((leg, index) => `${index + 1}. ${leg.playerName} · ${leg.team} vs ${leg.opponent} — ${leg.side.toUpperCase()} ${fmtNum(leg.line)} ${MARKETS[leg.market as StatKey]?.label ?? leg.market}${leg.odds !== null ? ` · ${fmtOdds(leg.odds)}` : ''}`);
-  const selected: string[] = [];
-  for (const line of lines) {
-    const candidate = [...header, ...selected, line, 'Shared inside the PropPulse subscriber community.'].join('\\n');
-    if (candidate.length > 1000) break;
-    selected.push(line);
-  }
-  if (selected.length < lines.length) selected.push(`+ ${lines.length - selected.length} more leg(s) — see My Picks.`);
-  return [...header, ...selected, 'Shared inside the PropPulse subscriber community.'].join('\\n').slice(0, 1000);
+function formatParlaySlip(p: Parlay): SharedSlip {
+  return {
+    type: 'proppulse-slip',
+    version: 1,
+    kind: 'parlay',
+    name: p.name,
+    status: p.status,
+    legs: p.legs.map(leg => ({
+      playerName: leg.playerName,
+      sport: leg.sport,
+      team: leg.team,
+      opponent: leg.opponent,
+      market: leg.market,
+      side: leg.side,
+      line: leg.line,
+      odds: leg.odds,
+      book: leg.book,
+      result: leg.result,
+      value: leg.value,
+    })),
+  };
 }
 
 function StatTile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: string }) {
@@ -512,7 +522,7 @@ function ParlaysView() {
             {shown.map((p) => (
               <div key={p.id}>
                 <ParlayCard parlay={p} defaultOpen={shown.length <= 6} />
-                <ShareSlipButton body={formatParlaySlip(p)} />
+                <ShareSlipButton slip={formatParlaySlip(p)} />
               </div>
             ))}
           </div>
