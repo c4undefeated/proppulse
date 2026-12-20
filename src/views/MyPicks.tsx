@@ -502,7 +502,10 @@ function ParlaysView() {
         ) : shown.length ? (
           <div className="space-y-3">
             {shown.map((p) => (
-              <ParlayCard key={p.id} parlay={p} defaultOpen={shown.length <= 6} />
+              <div key={p.id}>
+                <ParlayCard parlay={p} defaultOpen={shown.length <= 6} />
+                <ShareSlipButton body={formatParlaySlip(p)} />
+              </div>
             ))}
           </div>
         ) : (
