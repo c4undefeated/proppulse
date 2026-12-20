@@ -33,9 +33,17 @@ export function Community() {
       const data = await request<Payload>('GET',{room});
       setRooms(data.rooms); setMember(data.member);
       setMessages(prev => {
-        const merged = initial || prev.length === 0 ? data.messages : [...prev.filter(m => m.id > latest.current), ...data.messages.filter(m => m.id > latest.current)];
-        if (merged.length) latest.current = Math.max(latest.current,...merged.map(m=>m.id));
-        return initial || prev.length === 0 ? data.messages : merged;
+        if (initial || prev.length === 0) {
+          if (data.messages.length) latest.current = Math.max(...data.messages.map(m => m.id));
+          return data.messages;
+        }
+        // The API returns the latest message window on every poll. Preserve
+        // messages already on screen and merge refreshed/new rows by ID.
+        const byId = new Map(prev.map(message => [message.id, message]));
+        for (const message of data.messages) byId.set(message.id, message);
+        const merged = [...byId.values()].sort((a, b) => a.id - b.id);
+        if (merged.length) latest.current = Math.max(latest.current, ...merged.map(m => m.id));
+        return merged;
       });
       setError('');
     } catch(e) { setError(e instanceof Error ? e.message : String(e)); }
