@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Hash, MessageCircle, Send, ShieldAlert, Trash2, Users, Zap } from 'lucide-react';
 import { API_BASE } from '../lib/dataSource';
-import { useAuth } from '../context/AuthContext';
 
 type Room = { id: string; name: string; description: string };
 type Message = { id: number; room: string; author: string; body: string; createdAt: string };
