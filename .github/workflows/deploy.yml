@@ -113,6 +113,9 @@ jobs:
             npm install
           fi
 
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
+
       - name: Build (typecheck + Vite → dist/)
         run: npm run build
 
