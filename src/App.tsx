@@ -25,6 +25,7 @@ import { PlayersTeams } from './views/PlayersTeams';
 import { MyPicks } from './views/MyPicks';
 import { Games } from './views/Games';
 import { Community } from './views/Community';
+import { Settings } from './views/Settings';
 import { AdminPortal } from './views/AdminPortal';
 import { LandingPage } from './views/LandingPage';
 import { AppSignIn } from './views/AppSignIn';
@@ -68,6 +69,7 @@ function ViewFor() {
   if (route.view === 'picks') return <MyPicks />;
   if (route.view === 'games') return <Games />;
   if (route.view === 'community') return <Community />;
+  if (route.view === 'settings') return <Settings />;
   if (empty) return <NoLiveData />;
   switch (route.view) {
     case 'board':
