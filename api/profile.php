@@ -5,7 +5,11 @@ require __DIR__ . '/lib/bootstrap.php';
 
 function pp_profile_member(): array {
     $m = pp_current_member();
-    if (!$m || empty($m['active']) || empty($m['uid'])) throw new ApiError('An active Whop membership is required', 401);
+    if (!$m) throw new ApiError('Sign in to PropPulse to manage your profile.', 401);
+    // The authenticated site owner uses the signed pp_admin session, not a Whop member ID.
+    // Give the owner a stable internal profile key and bypass subscriber membership checks.
+    if (!empty($m['isAdmin'])) $m['uid'] = 'owner:1';
+    elseif (empty($m['active']) || empty($m['uid'])) throw new ApiError('An active Whop membership is required', 401);
     return $m;
 }
 function pp_profile_read(PDO $db, string $uid): array {
