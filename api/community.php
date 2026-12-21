@@ -36,7 +36,7 @@ pp_run(function (): array {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         $room = pp_param('room', 'general');
         $after = pp_int_param('after', 0, 0, PHP_INT_MAX);
-        $q = $db->prepare("SELECT m.id, m.room_key AS room, COALESCE(NULLIF(p.display_name,''), m.author_name) AS author, p.username AS authorUsername, p.avatar_url AS avatarUrl, m.body, m.created_at AS createdAt FROM community_messages m LEFT JOIN member_profiles p ON m.author_key = CASE WHEN m.author_key = 'admin:1' THEN 'owner:1' ELSE CONCAT('whop:', p.whop_user_id) END WHERE m.room_key = ? AND m.deleted_at IS NULL AND m.id > ? ORDER BY m.id DESC LIMIT 60");
+        $q = $db->prepare("SELECT m.id, m.room_key AS room, COALESCE(NULLIF(p.display_name,''), m.author_name) AS author, p.username AS authorUsername, p.avatar_url AS avatarUrl, m.body, m.created_at AS createdAt FROM community_messages m LEFT JOIN member_profiles p ON p.whop_user_id = CASE WHEN m.author_key IN ('admin:1','owner:1') THEN 'owner:1' ELSE SUBSTRING(m.author_key, 6) END WHERE m.room_key = ? AND m.deleted_at IS NULL AND m.id > ? ORDER BY m.id DESC LIMIT 60");
         $q->execute([$room, $after]);
         $messages = array_reverse($q->fetchAll());
         $r = $db->prepare('SELECT room_key AS id, name, description FROM community_rooms WHERE is_enabled = 1 ORDER BY sort_order');
