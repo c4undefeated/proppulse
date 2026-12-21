@@ -17,7 +17,7 @@ pp_run(function (): array {
     if (!is_dir($root) && !mkdir($root,0755,true) && !is_dir($root)) throw new ApiError('Photo storage is unavailable.',503);
     $name=bin2hex(random_bytes(20)).'.'.$ext;
     if (!move_uploaded_file((string)$f['tmp_name'],$root.'/'.$name)) throw new ApiError('Could not save the profile photo.',500);
-    $url='../uploads/avatars/'.$name;
+    $url='/uploads/avatars/'.$name;
     $db=pp_db(); $uid=(string)$m['uid'];
     $db->prepare("INSERT INTO member_profiles (whop_user_id,display_name,username,avatar_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE avatar_url=VALUES(avatar_url)")
       ->execute([$uid,trim((string)($m['name']??''))?:'Member','member_'.substr(hash('sha256',$uid),0,10),$url]);
