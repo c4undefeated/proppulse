@@ -10,7 +10,7 @@ function pp_community_identity(): array {
     $member = pp_current_member();
     if (!$member || empty($member['active'])) throw new ApiError('An active PropPulse membership is required', 401);
     return [
-        'id' => !empty($member['isAdmin']) ? 'admin:1' : 'whop:' . (string) $member['uid'],
+        'id' => !empty($member['isAdmin']) ? 'owner:1' : 'whop:' . (string) $member['uid'],
         'name' => !empty($member['isAdmin']) ? 'PropPulse Admin' : (trim((string) ($member['email'] ?? '')) ?: 'Member'),
         'admin' => !empty($member['isAdmin']),
     ];
@@ -36,7 +36,7 @@ pp_run(function (): array {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         $room = pp_param('room', 'general');
         $after = pp_int_param('after', 0, 0, PHP_INT_MAX);
-        $q = $db->prepare("SELECT m.id, m.room_key AS room, COALESCE(NULLIF(p.display_name,''), m.author_name) AS author, p.username AS authorUsername, p.avatar_url AS avatarUrl, m.body, m.created_at AS createdAt FROM community_messages m LEFT JOIN member_profiles p ON m.author_key = CONCAT('whop:', p.whop_user_id) WHERE m.room_key = ? AND m.deleted_at IS NULL AND m.id > ? ORDER BY m.id DESC LIMIT 60");
+        $q = $db->prepare("SELECT m.id, m.room_key AS room, COALESCE(NULLIF(p.display_name,''), m.author_name) AS author, p.username AS authorUsername, p.avatar_url AS avatarUrl, m.body, m.created_at AS createdAt FROM community_messages m LEFT JOIN member_profiles p ON m.author_key = CASE WHEN m.author_key = 'admin:1' THEN 'owner:1' ELSE CONCAT('whop:', p.whop_user_id) END WHERE m.room_key = ? AND m.deleted_at IS NULL AND m.id > ? ORDER BY m.id DESC LIMIT 60");
         $q->execute([$room, $after]);
         $messages = array_reverse($q->fetchAll());
         $r = $db->prepare('SELECT room_key AS id, name, description FROM community_rooms WHERE is_enabled = 1 ORDER BY sort_order');
