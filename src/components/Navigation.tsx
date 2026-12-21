@@ -1,4 +1,4 @@
-import { BookmarkCheck, CalendarDays, FlaskConical, LayoutDashboard, Layers, Rows3, MoreHorizontal, Radar, Search, Users, X, MessageCircle, type LucideIcon } from 'lucide-react';
+import { BookmarkCheck, CalendarDays, FlaskConical, LayoutDashboard, Layers, Rows3, MoreHorizontal, Radar, Search, Users, X, MessageCircle, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNav, type View } from '../context/NavContext';
 import { usePicks } from '../context/PicksContext';
@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { view: 'players', label: 'Players & Teams', short: 'Players', icon: Users, blurb: 'Browse by league and team' },
   { view: 'picks', label: 'My Picks', short: 'Picks', icon: BookmarkCheck, blurb: 'Saved picks and your record' },
   { view: 'community', label: 'Community', short: 'Chat', icon: MessageCircle, blurb: 'Talk with PropPulse subscribers' },
+  { view: 'settings', label: 'Profile & Settings', short: 'Settings', icon: SettingsIcon, blurb: 'Your profile and app preferences' },
 ];
 
 const DOCK: View[] = ['home', 'board', 'lab', 'edge', 'slip'];
