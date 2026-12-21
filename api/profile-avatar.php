@@ -4,7 +4,10 @@ declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
 pp_run(function (): array {
     $m=pp_current_member();
-    if (!$m || empty($m['active']) || empty($m['uid'])) throw new ApiError('An active Whop membership is required',401);
+    if (!$m) throw new ApiError('Sign in to PropPulse to manage your profile.',401);
+    // The owner authenticates through the separate signed admin session, not a Whop membership.
+    if (!empty($m['isAdmin'])) $m['uid']='owner:1';
+    elseif (empty($m['active']) || empty($m['uid'])) throw new ApiError('An active Whop membership is required',401);
     if (!isset($_FILES['avatar']) || !is_array($_FILES['avatar'])) throw new ApiError('Choose an image to upload.',422);
     $f=$_FILES['avatar'];
     if (($f['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) throw new ApiError('The image upload did not complete.',422);
@@ -20,6 +23,6 @@ pp_run(function (): array {
     $url='/uploads/avatars/'.$name;
     $db=pp_db(); $uid=(string)$m['uid'];
     $db->prepare("INSERT INTO member_profiles (whop_user_id,display_name,username,avatar_url) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE avatar_url=VALUES(avatar_url)")
-      ->execute([$uid,trim((string)($m['name']??''))?:'Member','member_'.substr(hash('sha256',$uid),0,10),$url]);
+      ->execute([$uid,trim((string)($m['name']??$m['email']??''))?:'Owner',(!empty($m['isAdmin'])?'owner':'member_'.substr(hash('sha256',$uid),0,10)),$url]);
     return ['ok'=>true,'avatarUrl'=>$url];
 },'POST',false);
