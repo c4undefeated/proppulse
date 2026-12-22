@@ -28,8 +28,9 @@ export function RoleShiftCard({ player, logs, roster }: { player: Player; logs: 
     return { recentCount: recent.length, baselineCount: baseline.length, recentAvg, baselineAvg, lift, liftPct, unavailable, elevated };
   }, [logs, player.id, player.team, roster]);
 
-  if (context.recentCount < 3 || context.baselineCount < 5) return null;
-  if (!context.elevated) return null;
+  const hasMinutesSample = context.recentCount >= 3 && context.baselineCount >= 5;
+  const hasAbsenceSignal = context.unavailable.length >= 2;
+  if (!hasAbsenceSignal && (!hasMinutesSample || !context.elevated)) return null;
 
   return (
     <section className="rounded-3xl border border-warn/25 bg-warn/[0.055] p-4" aria-label="Role shift context">
