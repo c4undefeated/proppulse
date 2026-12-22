@@ -11,6 +11,7 @@ import { InfoTip } from '../components/ui/InfoTip';
 import { PillButton, PillGroup } from '../components/ui/Pill';
 import { PlayerPicker } from '../components/lab/PlayerPicker';
 import { PlayerHeader } from '../components/lab/PlayerHeader';
+import { RoleShiftCard } from '../components/lab/RoleShiftCard';
 import { HitRateChart, type ChartDatum } from '../components/lab/HitRateChart';
 import { ThresholdControl } from '../components/lab/ThresholdControl';
 import { MatchupMatrix } from '../components/lab/MatchupMatrix';
@@ -165,6 +166,7 @@ export function PlayerLab() {
       )}
       <PlayerPicker players={dataset.players} selectedId={player.id} onSelect={(id) => openPlayer(id)} />
       <PlayerHeader player={player} edge={edge?.score ?? null} prop={prop ?? null} />
+      <RoleShiftCard player={player} logs={allLogs} roster={dataset.players} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* ------------------------------------------------------------- Hit-rate research bento */}
