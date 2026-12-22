@@ -12,6 +12,7 @@ import { Bento } from '../components/ui/Bento';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LiveLegStatus } from '../components/LiveLegStatus';
 import { InjuryWarning } from '../components/InjuryTag';
+import { RoleShiftCard } from '../components/lab/RoleShiftCard';
 import { PillGroup } from '../components/ui/Pill';
 import { ParlayCard } from '../components/parlays/ParlayCard';
 import { ShareSlipButton } from '../components/ShareSlipButton';
@@ -158,6 +159,7 @@ function PickRow({ p }: { p: PickRecord }) {
       </div>
 
       {isOpen && <InjuryWarning player={index.players.get(p.playerId)} className="mt-2" />}
+      {isOpen && index.players.get(p.playerId) && <RoleShiftCard player={index.players.get(p.playerId)!} logs={index.logsByPlayer.get(p.playerId) ?? []} roster={[...index.players.values()]} />}
       <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
       <ShareSlipButton slip={shareSlip} />
       {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
