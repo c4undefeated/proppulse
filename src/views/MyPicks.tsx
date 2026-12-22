@@ -159,7 +159,7 @@ function PickRow({ p }: { p: PickRecord }) {
       </div>
 
       {isOpen && <InjuryWarning player={index.players.get(p.playerId)} className="mt-2" />}
-      {isOpen && index.players.get(p.playerId) && <RoleShiftCard player={index.players.get(p.playerId)!} logs={index.logs.filter((row) => row.playerId === p.playerId)} roster={[...index.players.values()]} />}
+      {isOpen && index.players.get(p.playerId) && <RoleShiftCard player={index.players.get(p.playerId)!} logs={index.logsByPlayer.get(p.playerId) ?? []} roster={[...index.players.values()]} />}
       <LiveLegStatus leg={p} startsAt={p.gameAt} settled={isOpen ? undefined : p.status} className="mt-3" />
       <ShareSlipButton slip={shareSlip} />
       {p.autoSettled && !isOpen && <p className="mt-1 text-[11px] text-muted">Settled from the final box score</p>}
