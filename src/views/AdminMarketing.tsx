@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, CalendarClock, CheckCircle2, Clock3, Image, Megaphone, RefreshCw, Send, Settings2, ShieldCheck, Sparkles, Trophy, TrendingUp, Webhook, XCircle } from 'lucide-react';
+import { Activity, ArrowLeft, CalendarClock, CheckCircle2, Clock3, Image, Megaphone, RefreshCw, Send, Settings2, ShieldCheck, Sparkles, Trophy, TrendingUp, Webhook } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../lib/dataSource';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
