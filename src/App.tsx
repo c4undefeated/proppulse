@@ -27,6 +27,7 @@ import { Games } from './views/Games';
 import { Community } from './views/Community';
 import { Settings } from './views/Settings';
 import { AdminPortal } from './views/AdminPortal';
+import { AdminMarketing } from './views/AdminMarketing';
 import { LandingPage } from './views/LandingPage';
 import { AppSignIn } from './views/AppSignIn';
 import { isStandalone } from './lib/pwa';
@@ -140,11 +141,12 @@ function MemberApp() {
 
 /** /admin (clean path) or #/admin: the owner portal. */
 const isAdminPlace = () => window.location.pathname.replace(/\/+$/, '').endsWith('/admin') || /^#\/?admin(?:[/?]|$)/.test(window.location.hash);
+const isMarketingPlace = () => window.location.pathname.replace(/\/+$/, '').endsWith('/marketing') || /^#\/?marketing(?:[/?]|$)/.test(window.location.hash);
 
 function usePlace() {
-  const [admin, setAdmin] = useState(isAdminPlace);
+  const [place, setPlace] = useState(() => isMarketingPlace() ? 'marketing' : isAdminPlace() ? 'admin' : 'app');
   useEffect(() => {
-    const on = () => setAdmin(isAdminPlace());
+    const on = () => setPlace(isMarketingPlace() ? 'marketing' : isAdminPlace() ? 'admin' : 'app');
     window.addEventListener('hashchange', on);
     window.addEventListener('popstate', on);
     return () => {
@@ -152,7 +154,7 @@ function usePlace() {
       window.removeEventListener('popstate', on);
     };
   }, []);
-  return admin ? 'admin' : 'app';
+  return place;
 }
 
 /** Home Screen / installed app (minimal-ui too: the manifest allows it as a fallback). */
@@ -170,6 +172,7 @@ function Gate() {
   const place = usePlace();
   const { me } = useAuth();
   if (place === 'admin') return <AdminPortal />;
+  if (place === 'marketing') return <AdminMarketing />;
   if (me === null) return <Splash />;
   // The installed app shows sign-in only; the browser shows the full landing page.
   if (!me.active) return installedApp() ? <AppSignIn /> : <LandingPage />;
