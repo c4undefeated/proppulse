@@ -11,7 +11,7 @@ interface MarketingSettings {
   channels: { threads: boolean; facebook: boolean; x: boolean; whop: boolean };
   requireApproval: boolean;
 }
-interface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; error?: string; }
+interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; status: string; created_at: string; }\ninterface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; items?: QueueItem[]; created?: number; skipped?: number; message?: string; error?: string; }
 
 const DEFAULTS: MarketingSettings = {
   campaigns: {
@@ -62,7 +62,7 @@ export function AdminMarketing() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);\n  const [items, setItems] = useState<QueueItem[]>([]);\n  const [generating, setGenerating] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -70,7 +70,7 @@ export function AdminMarketing() {
       const { status, data } = await request();
       if (status === 401 || !data.authenticated) throw new Error('Owner sign-in is required to access Marketing.');
       if (!data.ok || !data.settings) throw new Error(data.error ?? 'Could not load marketing settings.');
-      setSettings(data.settings);
+      setSettings(data.settings);\n      const queue = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });\n      const queueData = await queue.json() as ApiResponse;\n      if (!queue.ok || !queueData.ok) throw new Error(queueData.error ?? 'Could not load content queue.');\n      setItems(queueData.items ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   }, []);
@@ -88,7 +88,7 @@ export function AdminMarketing() {
     finally { setSaving(false); }
   };
 
-  const setCampaign = (key: CampaignKey, next: MarketingSettings['campaigns'][CampaignKey]) => setSettings(s => ({ ...s, campaigns: { ...s.campaigns, [key]: next } }));
+  const generate = async (campaign: CampaignKey) => {\n    setGenerating(campaign); setError(null); setNotice(null);\n    try {\n      const response = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', campaign }) });\n      const data = await response.json() as ApiResponse;\n      if (!response.ok || !data.ok) throw new Error(data.error ?? `Generation failed (HTTP ${response.status})`);\n      setNotice(data.message ?? `${data.created ?? 0} draft(s) generated.`);\n      const refreshed = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });\n      const queue = await refreshed.json() as ApiResponse; if (refreshed.ok && queue.ok) setItems(queue.items ?? []);\n    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }\n  };\n\n  const setCampaign = (key: CampaignKey, next: MarketingSettings['campaigns'][CampaignKey]) => setSettings(s => ({ ...s, campaigns: { ...s.campaigns, [key]: next } }));
   const setChannel = (key: keyof MarketingSettings['channels'], checked: boolean) => setSettings(s => ({ ...s, channels: { ...s.channels, [key]: checked } }));
 
   return <div className="relative min-h-screen overflow-x-clip">
@@ -122,8 +122,18 @@ export function AdminMarketing() {
 
         <section className="bento mt-4"><h2 className="bento-title"><Settings2 size={17} className="text-accent" /> Publishing controls</h2><label className="mt-4 flex cursor-pointer items-start gap-3"><input type="checkbox" checked={settings.requireApproval} onChange={e => setSettings(s => ({ ...s, requireApproval: e.target.checked }))} className="mt-1 accent-[#a3f76b]" /><span><span className="block text-sm font-semibold">Require approval before publishing</span><span className="mt-1 block text-xs text-muted">Recommended during setup. Review every graphic and caption before enabling unattended publishing.</span></span></label><div className="mt-4 rounded-2xl border border-warn/20 bg-warn/[0.06] p-3 text-xs leading-relaxed text-amber-100/80"><strong>Safety rule:</strong> content must use verified PropPulse records. No qualifying edge means no edge post. Recaps must include losses, pushes and voids in the underlying record; winning highlights must not imply an overall winning record.</div></section>
 
-        <section className="mt-6 grid gap-3 md:grid-cols-2"><div className="bento"><div className="flex items-center gap-2"><Image size={17} className="text-accent" /><h2 className="text-base">Graphic studio</h2></div><p className="bento-sub mt-2">The branded PNG/SVG template generator will use PropPulse's obsidian and volt-lime design system. Graphic generation and previews are the next implementation layer.</p><div className="mt-4 rounded-2xl border border-dashed border-white/10 bg-black/20 p-5 text-center"><div className="mx-auto grid h-10 w-10 place-items-center rounded-xl bg-accent/10"><Image className="text-accent" size={20} /></div><p className="mt-2 text-sm font-semibold">PropPulse social card</p><p className="mt-1 text-xs text-muted">Live data preview appears after the content generator is connected.</p></div></div>
-        <div className="bento"><div className="flex items-center gap-2"><Clock3 size={17} className="text-accent" /><h2 className="text-base">Automation status</h2></div><p className="bento-sub mt-2">Settings are stored, but campaigns are not live until the server-side generator, cron entries and distribution webhook are configured.</p><div className="mt-4 space-y-2 text-xs"><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Owner settings</span><span className="text-pos"><CheckCircle2 size={14} className="inline" /> Available</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Content generation</span><span className="text-muted">Next layer</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>20i cron schedule</span><span className="text-muted">Not active</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Social publishing</span><span className="text-muted">Connection required</span></div></div></div></section>
+        <section className="bento mt-6">
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><Image size={17} className="text-accent" /><h2 className="text-base">Content studio & review queue</h2></div><p className="bento-sub mt-1">Generate drafts from verified PropPulse records. Nothing is published from this screen.</p></div><span className="pill pill-idle">{items.length} recent drafts</span></div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            {(['daily_edge','green_recap','weekly_report'] as CampaignKey[]).map(key => <button key={key} className="pill pill-volt justify-center" disabled={generating !== null} onClick={() => void generate(key)}>{generating === key ? 'Generating…' : key === 'daily_edge' ? 'Generate Daily Edge' : key === 'green_recap' ? 'Generate Green Recap' : 'Generate Weekly Report'}</button>)}
+          </div>
+          <p className="mt-3 text-xs text-muted">Daily Edge requires a fresh same-line market quote, a frozen prediction, at least 8 L10 decisions and calculated expected value of at least +2%. If none qualify, generation is skipped.</p>
+          <div className="mt-5 space-y-4">{items.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-muted">No drafts yet. Generate a campaign to create the first review item.</div> : items.map(item => <article key={item.id} className="bento-inset grid gap-4 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090d12]"><img className="block h-auto w-full" alt={item.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.graphic_svg)}`} /></div>
+            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="pill pill-idle pill-sm">{item.campaign.replace('_',' ')}</span><span className="text-[11px] text-muted">{item.status} · {item.created_at} UTC</span></div><h3 className="mt-2">{item.title}</h3><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-300">{item.caption}</pre><button className="pill pill-idle mt-3" onClick={() => { void navigator.clipboard.writeText(item.caption); setNotice('Caption copied.'); }}>Copy caption</button></div>
+          </article>)}</div>
+        </section>
+        <section className="bento mt-4"><div className="flex items-center gap-2"><Clock3 size={17} className="text-accent" /><h2 className="text-base">Automation status</h2></div><p className="bento-sub mt-2">Content generation and review queue are available. Scheduled cron execution and external social publishing remain disabled until separately implemented and configured.</p><div className="mt-4 space-y-2 text-xs"><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Owner settings & queue</span><span className="text-pos"><CheckCircle2 size={14} className="inline" /> Available</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Manual content generation</span><span className="text-pos">Available</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>20i cron schedule</span><span className="text-muted">Not active</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Social publishing</span><span className="text-muted">Not connected</span></div></div></section>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4"><p className="text-xs text-muted">Changes are saved to PropPulse's database. No posts are sent from this setup screen.</p><button className="pill pill-volt" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save marketing settings'}</button></div>
       </>}
     </main>
