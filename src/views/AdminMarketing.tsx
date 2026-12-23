@@ -26,11 +26,11 @@ const DEFAULTS: MarketingSettings = {
 
 async function request(body?: unknown): Promise<{ status: number; data: ApiResponse }> {
   const response = await fetch(`${API_BASE}/marketing.php`, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: JSON.stringify(body ?? { action: 'load' }),
   });
   return { status: response.status, data: await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` })) };
 }
