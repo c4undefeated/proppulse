@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, ArrowRight, Database, KeyRound, LayoutDashboard, LoaderCircle, LogOut, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, Database, KeyRound, LayoutDashboard, LoaderCircle, LogOut, Megaphone, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { fmtDate, signOut, statusLabel } from '../lib/auth';
@@ -265,6 +265,9 @@ function Panel({ data, reload, loading }: { data: AdminMe; reload: () => void; l
           <button className="pill pill-idle" onClick={reload} disabled={loading} aria-label="Refresh control panel">
             <RefreshCw size={15} className={cn(loading && 'animate-spin')} /> Refresh
           </button>
+          <a className="pill pill-idle" href="/marketing">
+            <Megaphone size={15} /> Marketing
+          </a>
           <a className="pill pill-volt" href="./#/dashboard">
             <LayoutDashboard size={15} /> Open dashboard <ArrowRight size={15} />
           </a>
