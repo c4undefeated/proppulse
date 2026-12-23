@@ -107,6 +107,17 @@ export function AdminMarketing() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }
   };
 
+  const publishAction = async (id: number, action: 'approve' | 'reject' | 'publish') => {
+    setError(null); setNotice(null);
+    try {
+      const response = await fetch(`${API_BASE}/marketing-publish.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'publish' ? { action: 'publish', id } : { action: 'review', id, status: action === 'approve' ? 'approved' : 'rejected' }) });
+      const data = await response.json() as ApiResponse;
+      if (!response.ok || !data.ok) throw new Error(data.error ?? `Publishing action failed (HTTP ${response.status})`);
+      setNotice(data.message ?? (action === 'approve' ? 'Draft approved.' : action === 'reject' ? 'Draft rejected.' : 'Make.com accepted the dispatch.'));
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
   const setCampaign = (key: CampaignKey, next: MarketingSettings['campaigns'][CampaignKey]) => setSettings(s => ({ ...s, campaigns: { ...s.campaigns, [key]: next } }));
   const setChannel = (key: keyof MarketingSettings['channels'], checked: boolean) => setSettings(s => ({ ...s, channels: { ...s.channels, [key]: checked } }));
 
@@ -149,7 +160,7 @@ export function AdminMarketing() {
           <p className="mt-3 text-xs text-muted">Daily Edge requires a fresh same-line market quote, a frozen prediction, at least 8 L10 decisions and calculated expected value of at least +2%. If none qualify, generation is skipped.</p>
           <div className="mt-5 space-y-4">{items.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-muted">No drafts yet. Generate a campaign to create the first review item.</div> : items.map(item => <article key={item.id} className="bento-inset grid gap-4 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090d12]"><img className="block h-auto w-full" alt={item.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.graphic_svg)}`} /></div>
-            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="pill pill-idle pill-sm">{item.campaign.replace('_',' ')}</span><span className="text-[11px] text-muted">{item.status} · {item.created_at} UTC</span></div><h3 className="mt-2">{item.title}</h3><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-300">{item.caption}</pre><button className="pill pill-idle mt-3" onClick={() => { void navigator.clipboard.writeText(item.caption); setNotice('Caption copied.'); }}>Copy caption</button></div>
+            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="pill pill-idle pill-sm">{item.campaign.replace('_',' ')}</span><span className="text-[11px] text-muted">{item.status} · {item.created_at} UTC</span></div><h3 className="mt-2">{item.title}</h3><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-300">{item.caption}</pre><button className="pill pill-idle mt-3" onClick={() => { void navigator.clipboard.writeText(item.caption); setNotice('Caption copied.'); }}>Copy caption</button><div className="mt-3 flex flex-wrap gap-2">{item.status !== 'approved' && item.status !== 'published' && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'approve')}>Approve</button>}{item.status !== 'rejected' && item.status !== 'published' && <button className="pill pill-idle" onClick={() => void publishAction(item.id, 'reject')}>Reject</button>}{(item.status === 'approved' || (!settings.requireApproval && item.status === 'pending')) && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'publish')}><Send size={13} /> Send to Make.com</button>}</div></div>
           </article>)}</div>
         </section>
         <section className="bento mt-4"><div className="flex items-center gap-2"><Clock3 size={17} className="text-accent" /><h2 className="text-base">Automation status</h2></div><p className="bento-sub mt-2">Content generation and review queue are available. Scheduled cron execution and external social publishing remain disabled until separately implemented and configured.</p><div className="mt-4 space-y-2 text-xs"><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Owner settings & queue</span><span className="text-pos"><CheckCircle2 size={14} className="inline" /> Available</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Manual content generation</span><span className="text-pos">Available</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>20i cron schedule</span><span className="text-muted">Not active</span></div><div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3"><span>Social publishing</span><span className="text-muted">Not connected</span></div></div></section>
