@@ -141,6 +141,7 @@ function MemberApp() {
 
 /** /admin (clean path) or #/admin: the owner portal. */
 const isAdminPlace = () => window.location.pathname.replace(/\/+$/, '').endsWith('/admin') || /^#\/?admin(?:[/?]|$)/.test(window.location.hash);
+const isMarketingPlace = () => window.location.pathname.replace(/\/+$/, '').endsWith('/marketing') || /^#\/?marketing(?:[/?]|$)/.test(window.location.hash);
 
 function usePlace() {
   const [place, setPlace] = useState(() => isMarketingPlace() ? 'marketing' : isAdminPlace() ? 'admin' : 'app');
