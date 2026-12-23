@@ -25,16 +25,16 @@ pp_run(function (): array {
         'requireApproval' => true,
     ];
 
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    $input = json_decode((string) file_get_contents('php://input'), true);
+    if (!is_array($input)) throw new ApiError('Invalid marketing request payload');
+    if (($input['action'] ?? '') === 'load') {
         $q = $db->query('SELECT settings_json FROM marketing_settings WHERE id = 1');
         $raw = $q->fetchColumn();
         $settings = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($settings)) $settings = $defaults;
         return ['ok' => true, 'authenticated' => true, 'settings' => array_replace_recursive($defaults, $settings)];
     }
-
-    $input = json_decode((string) file_get_contents('php://input'), true);
-    if (!is_array($input) || ($input['action'] ?? '') !== 'save' || !is_array($input['settings'] ?? null)) {
+    if (($input['action'] ?? '') !== 'save' || !is_array($input['settings'] ?? null)) {
         throw new ApiError('Invalid marketing settings payload');
     }
     $s = $input['settings'];
