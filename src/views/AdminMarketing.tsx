@@ -11,7 +11,8 @@ interface MarketingSettings {
   channels: { threads: boolean; facebook: boolean; x: boolean; whop: boolean };
   requireApproval: boolean;
 }
-interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; status: string; created_at: string; }\ninterface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; items?: QueueItem[]; created?: number; skipped?: number; message?: string; error?: string; }
+interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; status: string; created_at: string; }
+interface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; items?: QueueItem[]; created?: number; skipped?: number; message?: string; error?: string; }
 
 const DEFAULTS: MarketingSettings = {
   campaigns: {
@@ -62,7 +63,9 @@ export function AdminMarketing() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);\n  const [items, setItems] = useState<QueueItem[]>([]);\n  const [generating, setGenerating] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [generating, setGenerating] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -70,7 +73,11 @@ export function AdminMarketing() {
       const { status, data } = await request();
       if (status === 401 || !data.authenticated) throw new Error('Owner sign-in is required to access Marketing.');
       if (!data.ok || !data.settings) throw new Error(data.error ?? 'Could not load marketing settings.');
-      setSettings(data.settings);\n      const queue = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });\n      const queueData = await queue.json() as ApiResponse;\n      if (!queue.ok || !queueData.ok) throw new Error(queueData.error ?? 'Could not load content queue.');\n      setItems(queueData.items ?? []);
+      setSettings(data.settings);
+      const queue = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });
+      const queueData = await queue.json() as ApiResponse;
+      if (!queue.ok || !queueData.ok) throw new Error(queueData.error ?? 'Could not load content queue.');
+      setItems(queueData.items ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   }, []);
@@ -88,7 +95,19 @@ export function AdminMarketing() {
     finally { setSaving(false); }
   };
 
-  const generate = async (campaign: CampaignKey) => {\n    setGenerating(campaign); setError(null); setNotice(null);\n    try {\n      const response = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', campaign }) });\n      const data = await response.json() as ApiResponse;\n      if (!response.ok || !data.ok) throw new Error(data.error ?? `Generation failed (HTTP ${response.status})`);\n      setNotice(data.message ?? `${data.created ?? 0} draft(s) generated.`);\n      const refreshed = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });\n      const queue = await refreshed.json() as ApiResponse; if (refreshed.ok && queue.ok) setItems(queue.items ?? []);\n    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }\n  };\n\n  const setCampaign = (key: CampaignKey, next: MarketingSettings['campaigns'][CampaignKey]) => setSettings(s => ({ ...s, campaigns: { ...s.campaigns, [key]: next } }));
+  const generate = async (campaign: CampaignKey) => {
+    setGenerating(campaign); setError(null); setNotice(null);
+    try {
+      const response = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', campaign }) });
+      const data = await response.json() as ApiResponse;
+      if (!response.ok || !data.ok) throw new Error(data.error ?? `Generation failed (HTTP ${response.status})`);
+      setNotice(data.message ?? `${data.created ?? 0} draft(s) generated.`);
+      const refreshed = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });
+      const queue = await refreshed.json() as ApiResponse; if (refreshed.ok && queue.ok) setItems(queue.items ?? []);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }
+  };
+
+  const setCampaign = (key: CampaignKey, next: MarketingSettings['campaigns'][CampaignKey]) => setSettings(s => ({ ...s, campaigns: { ...s.campaigns, [key]: next } }));
   const setChannel = (key: keyof MarketingSettings['channels'], checked: boolean) => setSettings(s => ({ ...s, channels: { ...s.channels, [key]: checked } }));
 
   return <div className="relative min-h-screen overflow-x-clip">
