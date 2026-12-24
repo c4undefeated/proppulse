@@ -37,8 +37,36 @@ pp_run(function (): array {
       KEY ix_marketing_queue (status, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+    // Keep the public PNG URL alongside the generated SVG. The upload action accepts only
+    // raster PNG bytes rendered by the owner's browser from this queue item's stored SVG.
+    try { $db->exec("ALTER TABLE marketing_content_queue ADD COLUMN graphic_url VARCHAR(500) NULL"); }
+    catch (PDOException $e) { if (stripos($e->getMessage(), 'Duplicate column') === false) throw $e; }
+
     $input = json_decode((string)file_get_contents('php://input'), true);
     if (!is_array($input)) throw new ApiError('Invalid marketing content request.');
+    if (($input['action'] ?? '') === 'upload_graphic') {
+        $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
+        $data = (string)($input['png_base64'] ?? '');
+        if (!$id || $id < 1 || !preg_match('/^data:image\\/png;base64,([A-Za-z0-9+\\/=]+)$/', $data, $m)) {
+            throw new ApiError('A valid queue ID and PNG image are required.');
+        }
+        $q = $db->prepare('SELECT graphic_svg FROM marketing_content_queue WHERE id=?');
+        $q->execute([$id]); $svg = $q->fetchColumn();
+        if (!is_string($svg) || $svg === '') throw new ApiError('Content item not found.', 404);
+        $png = base64_decode($m[1], true);
+        if ($png === false || strlen($png) < 100 || strlen($png) > 8 * 1024 * 1024 || substr($png,0,8) !== "\\x89PNG\\r\\n\\x1a\\n") {
+            throw new ApiError('Invalid PNG image data.');
+        }
+        $hash = substr(hash('sha256', $svg), 0, 16);
+        $dir = dirname(__DIR__) . '/uploads/marketing';
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) throw new ApiError('Could not create marketing image storage.', 500);
+        $path = $dir . '/pp-marketing-' . $id . '-' . $hash . '.png';
+        if (file_put_contents($path, $png, LOCK_EX) === false) throw new ApiError('Could not save marketing image.', 500);
+        @file_put_contents($dir . '/.htaccess', "Options -Indexes\\n<FilesMatch \\"\\\\.(php|phtml|phar)$\\\">\\nRequire all denied\\n</FilesMatch>\\n");
+        $url = 'https://proppulse.nexacloudweb.com/uploads/marketing/' . basename($path);
+        $db->prepare('UPDATE marketing_content_queue SET graphic_url=? WHERE id=?')->execute([$url,$id]);
+        return ['ok'=>true,'graphic_url'=>$url];
+    }
     if (($input['action'] ?? '') === 'load') {
         $rows = $db->query("SELECT id,campaign,title,caption,graphic_svg,status,created_at FROM marketing_content_queue ORDER BY id DESC LIMIT 30")->fetchAll();
         return ['ok'=>true,'items'=>array_map(static function($r){$r['id']=(int)$r['id'];return $r;},$rows)];
