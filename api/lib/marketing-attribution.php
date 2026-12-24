@@ -57,9 +57,9 @@ function pp_marketing_paid_conversion(PDO $db, string $webhookId, string $userId
     pp_marketing_attribution_schema($db);
     $db->beginTransaction();
     try {
-        $db->prepare('INSERT IGNORE INTO marketing_paid_events (webhook_id,whop_user_id,occurred_at) VALUES (?,?,UTC_TIMESTAMP())')
-           ->execute([mb_substr($webhookId,0,128),$userId]);
-        if ($db->lastInsertId() !== '0') {
+        $insert=$db->prepare('INSERT IGNORE INTO marketing_paid_events (webhook_id,whop_user_id,occurred_at) VALUES (?,?,UTC_TIMESTAMP())');
+        $insert->execute([mb_substr($webhookId,0,128),$userId]);
+        if ($insert->rowCount() === 1) {
             $db->prepare('UPDATE marketing_attributions SET paid_events=paid_events+1, first_paid_at=COALESCE(first_paid_at,UTC_TIMESTAMP()) WHERE whop_user_id=?')
                ->execute([$userId]);
         }
