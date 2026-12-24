@@ -36,7 +36,7 @@ pp_run(function (): array {
 
     $db->beginTransaction();
     try {
-        $q = $db->prepare('SELECT id,campaign,title,caption,graphic_svg,source_json,status FROM marketing_content_queue WHERE id=? FOR UPDATE');
+        $q = $db->prepare('SELECT id,campaign,title,caption,graphic_svg,graphic_url,source_json,status FROM marketing_content_queue WHERE id=? FOR UPDATE');
         $q->execute([$id]); $item=$q->fetch();
         if (!$item) throw new ApiError('Content item not found.', 404);
         if (!in_array($item['status'], ['approved','pending'], true)) throw new ApiError('Only pending or approved content can be published.', 409);
@@ -60,7 +60,7 @@ pp_run(function (): array {
 
     $payload=json_encode([
         'event'=>'proppulse.content.publish',
-        'content'=>['id'=>(int)$item['id'],'campaign'=>$item['campaign'],'title'=>$item['title'],'caption'=>$item['caption'],'graphic_svg'=>$item['graphic_svg'],'source'=>json_decode($item['source_json'],true),'channels'=>array_keys($channels)],
+        'content'=>['id'=>(int)$item['id'],'campaign'=>$item['campaign'],'title'=>$item['title'],'caption'=>$item['caption'],'graphic_svg'=>$item['graphic_svg'],'media_url'=>$item['graphic_url'],'source'=>json_decode($item['source_json'],true),'channels'=>array_keys($channels)],
         'sent_at'=>gmdate('c')
     ],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\n",'content'=>$payload,'timeout'=>12,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
