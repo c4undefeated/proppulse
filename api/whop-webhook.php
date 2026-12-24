@@ -17,6 +17,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/lib/bootstrap.php';
+require_once __DIR__ . '/lib/marketing-attribution.php';
 
 /** @return true|string  true when valid, else the reason */
 function pp_webhook_verify(string $secret, string $id, string $ts, string $sigHeader, string $body, int $now): true|string
@@ -111,6 +112,7 @@ try {
         }
         if ($userId !== '' && (string) WHOP_API_KEY !== '') {
             pp_whop_refresh_user($db, $userId, $email);
+            if ($type === 'payment.succeeded') pp_marketing_paid_conversion($db, $id, $userId);
             $handled = true;
         } elseif ($userId !== '' && $email !== '') {
             $db->prepare("UPDATE whop_memberships SET email = ? WHERE whop_user_id = ? AND email = ''")->execute([mb_substr(strtolower($email), 0, 160), $userId]);
