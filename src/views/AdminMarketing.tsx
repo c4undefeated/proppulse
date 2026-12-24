@@ -11,7 +11,7 @@ interface MarketingSettings {
   channels: { threads: boolean; facebook: boolean; x: boolean; whop: boolean };
   requireApproval: boolean;
 }
-interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; status: string; created_at: string; }
+interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; graphic_url?: string | null; status: string; created_at: string; }
 interface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; items?: QueueItem[]; created?: number; skipped?: number; message?: string; error?: string; }
 
 const DEFAULTS: MarketingSettings = {
@@ -56,6 +56,32 @@ function CampaignCard({ title, description, icon: Icon, campaign, onChange }: {
       <span className={cn('ml-auto rounded-full px-2.5 py-1 text-[11px] font-semibold', campaign.enabled ? 'bg-pos/10 text-pos' : 'bg-white/[0.05] text-muted')}>{campaign.enabled ? 'Enabled in settings' : 'Paused'}</span>
     </div>
   </section>;
+}
+
+async function uploadMarketingGraphic(item: QueueItem): Promise<string> {
+  if (item.graphic_url) return item.graphic_url;
+  const svgBlob = new Blob([item.graphic_svg], { type: 'image/svg+xml;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(svgBlob);
+  try {
+    const image = new window.Image();
+    image.decoding = 'async';
+    image.src = objectUrl;
+    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('Could not render the marketing graphic.')); });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200; canvas.height = 675;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Your browser could not prepare the marketing image.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png_base64 = canvas.toDataURL('image/png');
+    const response = await fetch(`${API_BASE}/marketing-content.php`, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'upload_graphic', id: item.id, png_base64 }),
+    });
+    const data = await response.json() as ApiResponse & { graphic_url?: string };
+    if (!response.ok || !data.ok || !data.graphic_url) throw new Error(data.error ?? 'Could not upload the PNG graphic.');
+    return data.graphic_url;
+  } finally { URL.revokeObjectURL(objectUrl); }
 }
 
 export function AdminMarketing() {
@@ -110,6 +136,12 @@ export function AdminMarketing() {
   const publishAction = async (id: number, action: 'approve' | 'reject' | 'publish') => {
     setError(null); setNotice(null);
     try {
+      if (action === 'publish') {
+        const item = items.find(entry => entry.id === id);
+        if (!item) throw new Error('Draft not found in the current queue. Refresh and try again.');
+        setNotice('Rendering and uploading the branded PNG graphic…');
+        await uploadMarketingGraphic(item);
+      }
       const response = await fetch(`${API_BASE}/marketing-publish.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'publish' ? { action: 'publish', id } : { action: 'review', id, status: action === 'approve' ? 'approved' : 'rejected' }) });
       const data = await response.json() as ApiResponse;
       if (!response.ok || !data.ok) throw new Error(data.error ?? `Publishing action failed (HTTP ${response.status})`);
