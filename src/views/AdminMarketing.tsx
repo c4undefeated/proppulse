@@ -5,6 +5,7 @@ import { LogoMark, Wordmark } from '../components/ui/Logo';
 import { cn } from '../lib/cn';
 
 type CampaignKey = 'daily_edge' | 'green_recap' | 'weekly_report';
+type ContentType = CampaignKey | 'education' | 'product_spotlight' | 'trial_offer';
 interface MarketingSettings {
   campaigns: Record<CampaignKey, { enabled: boolean; time: string; timezone: string }>;
   webhookUrl: string;
@@ -121,7 +122,7 @@ export function AdminMarketing() {
     finally { setSaving(false); }
   };
 
-  const generate = async (campaign: CampaignKey) => {
+  const generate = async (campaign: ContentType) => {
     setGenerating(campaign); setError(null); setNotice(null);
     try {
       const response = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'generate', campaign }) });
@@ -186,10 +187,22 @@ export function AdminMarketing() {
 
         <section className="bento mt-6">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><Image size={17} className="text-accent" /><h2 className="text-base">Content studio & review queue</h2></div><p className="bento-sub mt-1">Generate drafts from verified PropPulse records. Nothing is published from this screen.</p></div><span className="pill pill-idle">{items.length} recent drafts</span></div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            {(['daily_edge','green_recap','weekly_report'] as CampaignKey[]).map(key => <button key={key} className="pill pill-volt justify-center" disabled={generating !== null} onClick={() => void generate(key)}>{generating === key ? 'Generating…' : key === 'daily_edge' ? 'Generate Daily Edge' : key === 'green_recap' ? 'Generate Green Recap' : 'Generate Weekly Report'}</button>)}
+          <div className="mt-4">
+            <p className="eyebrow mb-2">Data-backed campaigns</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(['daily_edge','green_recap','weekly_report'] as CampaignKey[]).map(key => <button key={key} className="pill pill-volt justify-center" disabled={generating !== null} onClick={() => void generate(key)}>{generating === key ? 'Generating…' : key === 'daily_edge' ? 'Generate Daily Edge' : key === 'green_recap' ? 'Generate Green Recap' : 'Generate Weekly Report'}</button>)}
+            </div>
+            <p className="mt-3 text-xs text-muted">Daily Edge requires a fresh same-line market quote, a frozen prediction, at least 8 L10 decisions and calculated expected value of at least +2%. If none qualify, generation is skipped.</p>
           </div>
-          <p className="mt-3 text-xs text-muted">Daily Edge requires a fresh same-line market quote, a frozen prediction, at least 8 L10 decisions and calculated expected value of at least +2%. If none qualify, generation is skipped.</p>
+          <div className="mt-5">
+            <p className="eyebrow mb-2">Audience growth campaigns</p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <button className="pill pill-idle justify-center" disabled={generating !== null} onClick={() => void generate('education')}>{generating === 'education' ? 'Generating…' : 'Create Education Post'}</button>
+              <button className="pill pill-idle justify-center" disabled={generating !== null} onClick={() => void generate('product_spotlight')}>{generating === 'product_spotlight' ? 'Generating…' : 'Create Product Spotlight'}</button>
+              <button className="pill pill-idle justify-center" disabled={generating !== null} onClick={() => void generate('trial_offer')}>{generating === 'trial_offer' ? 'Generating…' : 'Create Trial Promotion'}</button>
+            </div>
+            <p className="mt-3 text-xs text-muted">Evergreen templates rotate daily. They do not invent player statistics, claim winning records, or promise betting outcomes. Review and edit every caption before dispatch.</p>
+          </div>
           <div className="mt-5 space-y-4">{items.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-muted">No drafts yet. Generate a campaign to create the first review item.</div> : items.map(item => <article key={item.id} className="bento-inset grid gap-4 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090d12]"><img className="block h-auto w-full" alt={item.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.graphic_svg)}`} /></div>
             <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="pill pill-idle pill-sm">{item.campaign.replace('_',' ')}</span><span className="text-[11px] text-muted">{item.status} · {item.created_at} UTC</span></div><h3 className="mt-2">{item.title}</h3><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-300">{item.caption}</pre><button className="pill pill-idle mt-3" onClick={() => { void navigator.clipboard.writeText(item.caption); setNotice('Caption copied.'); }}>Copy caption</button><div className="mt-3 flex flex-wrap gap-2">{item.status !== 'approved' && item.status !== 'published' && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'approve')}>Approve</button>}{item.status !== 'rejected' && item.status !== 'published' && <button className="pill pill-idle" onClick={() => void publishAction(item.id, 'reject')}>Reject</button>}{(item.status === 'approved' || (!settings.requireApproval && item.status === 'pending')) && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'publish')}><Send size={13} /> Send to Make.com</button>}</div></div>
