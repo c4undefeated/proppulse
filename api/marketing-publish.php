@@ -63,7 +63,7 @@ pp_run(function (): array {
         'content'=>['id'=>(int)$item['id'],'campaign'=>$item['campaign'],'title'=>$item['title'],'caption'=>$item['caption'],'graphic_svg'=>$item['graphic_svg'],'source'=>json_decode($item['source_json'],true),'channels'=>array_keys($channels)],
         'sent_at'=>gmdate('c')
     ],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
-    $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\\r\\nAccept: application/json\\r\\n",'content'=>$payload,'timeout'=>12,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
+    $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\n",'content'=>$payload,'timeout'=>12,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
     $response=@file_get_contents($url,false,$ctx);
     $status=0;
     foreach (($http_response_header??[]) as $header) if (preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/', $header,$m)) $status=(int)$m[1];
