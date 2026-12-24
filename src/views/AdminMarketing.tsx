@@ -13,6 +13,7 @@ interface MarketingSettings {
   requireApproval: boolean;
 }
 interface QueueItem { id: number; campaign: string; title: string; caption: string; graphic_svg: string; graphic_url?: string | null; status: string; created_at: string; }
+interface AttributionRow { campaign: string; clicks: number; registrations: number; paid_events: number; }
 interface ApiResponse { ok: boolean; authenticated?: boolean; settings?: MarketingSettings; items?: QueueItem[]; created?: number; skipped?: number; message?: string; error?: string; }
 
 const DEFAULTS: MarketingSettings = {
@@ -92,6 +93,7 @@ export function AdminMarketing() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [items, setItems] = useState<QueueItem[]>([]);
+  const [attribution, setAttribution] = useState<AttributionRow[]>([]);
   const [generating, setGenerating] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -105,6 +107,9 @@ export function AdminMarketing() {
       const queueData = await queue.json() as ApiResponse;
       if (!queue.ok || !queueData.ok) throw new Error(queueData.error ?? 'Could not load content queue.');
       setItems(queueData.items ?? []);
+      const funnel = await fetch(`${API_BASE}/marketing-attribution-report.php`, { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+      const funnelData = await funnel.json() as { ok?: boolean; campaigns?: AttributionRow[] };
+      if (funnel.ok && funnelData.ok) setAttribution(funnelData.campaigns ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   }, []);
@@ -174,6 +179,8 @@ export function AdminMarketing() {
           <Metric label="Approval mode" value={settings.requireApproval ? 'Manual' : 'Auto'} detail={settings.requireApproval ? 'Review before distribution' : 'Automatic distribution requested'} icon={ShieldCheck} />
           <Metric label="AI dependency" value="None" detail="Rules and templates first" icon={Activity} />
         </section>
+
+        <section className="bento mt-6"><div className="flex items-center gap-2"><TrendingUp size={17} className="text-accent" /><h2 className="text-base">Audience conversion funnel</h2></div><p className="bento-sub mt-1">First-touch campaign attribution · rolling 90 days. Registrations are linked after Whop OAuth; paid conversions count successful Whop payment events.</p><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="text-xs text-muted"><tr><th className="py-2">Campaign</th><th className="py-2 text-right">Clicks</th><th className="py-2 text-right">Registrations</th><th className="py-2 text-right">Paid events</th></tr></thead><tbody>{attribution.length === 0 ? <tr><td colSpan={4} className="py-4 text-center text-muted">No attributed activity yet. Publish a post with its tracked link to begin.</td></tr> : attribution.map(row => <tr key={row.campaign} className="border-t border-white/[0.07]"><td className="py-2 capitalize">{row.campaign.replaceAll('_', ' ')}</td><td className="py-2 text-right num">{row.clicks}</td><td className="py-2 text-right num">{row.registrations}</td><td className="py-2 text-right num">{row.paid_events}</td></tr>)}</tbody></table></div><p className="mt-3 text-[11px] text-muted">This is first-touch attribution. Visitors who block cookies, switch devices, or register through an untracked link may not be attributed. Paid events are event counts, not unique subscriber counts or revenue.</p></section>
 
         <section className="mt-6"><div className="mb-3 flex items-center gap-2"><CalendarClock size={17} className="text-accent" /><h2 className="text-lg">Campaign schedule</h2></div><div className="grid gap-3 lg:grid-cols-2">
           <CampaignCard title="Top Edge of the Day" description="Select a qualified pre-game opportunity from immutable PropPulse predictions. If no play clears your safeguards, skip the post." icon={TrendingUp} campaign={settings.campaigns.daily_edge} onChange={v => setCampaign('daily_edge', v)} />
