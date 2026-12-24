@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/lib/bootstrap.php';
+require_once __DIR__ . '/lib/marketing-attribution.php';
 
 $site = rtrim((string) SITE_URL, '/');
 $fail = function (string $why, ?Throwable $e = null) use ($site): never {
@@ -70,6 +71,7 @@ try {
         ->execute([$uid, mb_substr(strtolower($email), 0, 160), mb_substr($name, 0, 120)]);
 }
 
+pp_marketing_attribute_user($db, $uid);
 pp_clear_cookie('pp_oauth');
 pp_issue_signed('pp_session', ['uid' => $uid, 'email' => strtolower($email)], (int) SESSION_DAYS * 86400);
 pp_redirect($site . '/#/dashboard');

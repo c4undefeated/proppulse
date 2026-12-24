@@ -17,6 +17,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/lib/bootstrap.php';
+require_once __DIR__ . '/lib/marketing-attribution.php';
 
 /** @return true|string  true when valid, else the reason */
 function pp_webhook_verify(string $secret, string $id, string $ts, string $sigHeader, string $body, int $now): true|string
@@ -117,6 +118,8 @@ try {
             $handled = true;
         }
     }
+
+    if ($type === 'payment.succeeded' && $userId !== '') pp_marketing_paid_conversion($db, $id, $userId);
 
     $db->prepare('INSERT IGNORE INTO whop_webhook_events (webhook_id, event_type, processed_at) VALUES (?, ?, UTC_TIMESTAMP())')
         ->execute([mb_substr($id, 0, 128), mb_substr($type, 0, 64)]);
