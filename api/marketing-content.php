@@ -73,10 +73,40 @@ pp_run(function (): array {
     }
     if (($input['action'] ?? '') !== 'generate') throw new ApiError('Unsupported marketing content action.');
     $campaign = (string)($input['campaign'] ?? 'daily_edge');
-    if (!in_array($campaign, ['daily_edge','green_recap','weekly_report'], true)) throw new ApiError('Unknown campaign.');
+    if (!in_array($campaign, ['daily_edge','green_recap','weekly_report','education','product_spotlight','trial_offer'], true)) throw new ApiError('Unknown campaign.');
 
     $created = 0; $skipped = 0;
-    if ($campaign === 'daily_edge') {
+    if (in_array($campaign, ['education','product_spotlight','trial_offer'], true)) {
+        // Evergreen, fact-safe brand content. These posts make no claims about live picks,
+        // model performance, membership pricing, or trial duration.
+        $library = [
+            'education' => [
+                ['title'=>'A projection is not a prediction of certainty','headline'=>'A PROJECTION IS NOT A PROMISE','caption'=>"A player prop projection is an estimate—not a guarantee.\n\nBefore evaluating a line, look at the role, expected minutes or playing time, recent opportunity, matchup, and the price being offered. One hot streak alone is not a complete case.\n\nThe goal is to understand the number, not chase a result.\n\nExplore the research tools at https://proppulse.nexacloudweb.com"],
+                ['title'=>'Why the price matters','headline'=>'THE LINE IS ONLY HALF THE STORY','caption'=>"Two books can offer the same player prop line at different prices. That difference matters.\n\nA useful analysis considers both the projection and the odds attached to the market. A strong-looking projection can still be a poor price.\n\nCompare the number and the price before drawing a conclusion.\n\nResearch with PropPulse: https://proppulse.nexacloudweb.com"],
+                ['title'=>'Context beats box-score chasing','headline'=>'LOOK BEYOND THE LAST BOX SCORE','caption'=>"A player's last game is only one data point. Role, minutes, matchup, teammate availability, and opportunity can all change what a performance means.\n\nGood research asks what changed—and whether that change is likely to matter again.\n\nExplore PropPulse: https://proppulse.nexacloudweb.com"],
+            ],
+            'product_spotlight' => [
+                ['title'=>'Explore live player props','headline'=>'RESEARCH THE LIVE BOARD','caption'=>"Stop bouncing between scattered notes. PropPulse brings live player-prop markets into one research workspace so you can compare opportunities and investigate the numbers.\n\nOpen the board, explore the available markets, and do your own analysis.\n\nExplore PropPulse: https://proppulse.nexacloudweb.com"],
+                ['title'=>'Take your research into the Lab','headline'=>'GO DEEPER THAN THE LINE','caption'=>"A player prop is a starting point—not the whole analysis. PropPulse Player Lab helps bring player trends and supporting context into your research workflow.\n\nInvestigate the data. Form your own view. Make your own decisions.\n\nExplore PropPulse: https://proppulse.nexacloudweb.com"],
+                ['title'=>'Keep your picks organized','headline'=>'KEEP YOUR RESEARCH ORGANIZED','caption'=>"Track the players and ideas you're watching, organize legs into slips, and keep your research in one place with PropPulse.\n\nA better workflow starts with better organization.\n\nExplore PropPulse: https://proppulse.nexacloudweb.com"],
+            ],
+            'trial_offer' => [
+                ['title'=>'Your prop research deserves a home','headline'=>'MAKE YOUR RESEARCH WORK HARDER','caption'=>"Still tracking player props across screenshots, tabs, and scattered notes? Bring your research into one place.\n\nExplore PropPulse for live props, player research, edge analysis, and pick tracking. Visit the site to see the current access options.\n\nStart here: https://proppulse.nexacloudweb.com"],
+                ['title'=>'Meet your new prop research workspace','headline'=>'LESS SCATTER. MORE STRUCTURE.','caption'=>"PropPulse is built for people who want more structure around player-prop research. Explore the board, investigate player trends, and organize the picks you're tracking.\n\nSee the platform and current membership options: https://proppulse.nexacloudweb.com"],
+            ],
+        ];
+        $choices = $library[$campaign];
+        $day = gmdate('Y-m-d');
+        $index = (int) (hexdec(substr(hash('sha256', $campaign.'|'.$day), 0, 6)) % count($choices));
+        $entry = $choices[$index];
+        $title = $entry['title'];
+        $caption = $entry['caption']."\n\n21+ where applicable. Informational content only. No outcome is guaranteed.";
+        $source = ['content_type'=>$campaign,'template_date'=>$day,'template_index'=>$index,'source'=>'approved_evergreen_copy'];
+        $headline = pp_marketing_escape($entry['headline']);
+        $tag = $campaign === 'education' ? 'BETTER RESEARCH STARTS HERE' : ($campaign === 'product_spotlight' ? 'YOUR PROP RESEARCH WORKSPACE' : 'MEET PROPPULSE');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675"><rect width="1200" height="675" fill="#090d12"/><rect x="42" y="42" width="1116" height="591" rx="34" fill="#111923" stroke="#a3f76b" stroke-opacity=".45" stroke-width="2"/><text x="88" y="120" fill="#a3f76b" font-family="Arial,sans-serif" font-size="28" font-weight="700" letter-spacing="5">PROPPULSE</text><text x="88" y="235" fill="#9aa8b8" font-family="Arial,sans-serif" font-size="24">'.pp_marketing_escape($tag).'</text><text x="88" y="345" fill="#f4f7fb" font-family="Arial,sans-serif" font-size="54" font-weight="700">'.$headline.'</text><text x="88" y="465" fill="#a3f76b" font-family="Arial,sans-serif" font-size="30" font-weight="700">RESEARCH THE GAME DIFFERENTLY</text><text x="88" y="555" fill="#9aa8b8" font-family="Arial,sans-serif" font-size="22">proppulse.nexacloudweb.com</text></svg>';
+        $key = hash('sha256', $campaign.'|'.$day);
+    } elseif ($campaign === 'daily_edge') {
         // Frozen model probabilities + current same-line quote. Exclude stale, started, warned, thin-sample and non-positive-EV candidates.
         $sql = "SELECT p.id prediction_id,p.sport,p.player_id,p.market,p.line,p.commence_time,p.captured_at,p.prob_over,p.prob_under,p.best_over_odds,p.best_under_odds,p.l10_total,p.warnings,pl.full_name player_name
           FROM predictions p JOIN players pl ON pl.id=p.player_id AND pl.is_tracked=1
