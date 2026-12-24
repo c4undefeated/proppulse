@@ -112,13 +112,14 @@ try {
         }
         if ($userId !== '' && (string) WHOP_API_KEY !== '') {
             pp_whop_refresh_user($db, $userId, $email);
-            if ($type === 'payment.succeeded') pp_marketing_paid_conversion($db, $id, $userId);
             $handled = true;
         } elseif ($userId !== '' && $email !== '') {
             $db->prepare("UPDATE whop_memberships SET email = ? WHERE whop_user_id = ? AND email = ''")->execute([mb_substr(strtolower($email), 0, 160), $userId]);
             $handled = true;
         }
     }
+
+    if ($type === 'payment.succeeded' && $userId !== '') pp_marketing_paid_conversion($db, $id, $userId);
 
     $db->prepare('INSERT IGNORE INTO whop_webhook_events (webhook_id, event_type, processed_at) VALUES (?, ?, UTC_TIMESTAMP())')
         ->execute([mb_substr($id, 0, 128), mb_substr($type, 0, 64)]);
