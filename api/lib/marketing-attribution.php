@@ -47,6 +47,15 @@ function pp_marketing_attribute_user(PDO $db, string $userId): void
       (whop_user_id,click_id,content_id,campaign,attributed_at,registered_at)
       VALUES (?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())")
       ->execute([$userId,$row['id'],(int)$row['content_id'],$row['campaign']]);
+
+    // A payment webhook can arrive before the OAuth callback creates attribution.
+    // Reconcile from the deduplicated event ledger so event ordering cannot lose conversions.
+    $db->prepare("UPDATE marketing_attributions
+      SET paid_events = (SELECT COUNT(*) FROM marketing_paid_events WHERE whop_user_id = ?),
+          first_paid_at = (SELECT MIN(occurred_at) FROM marketing_paid_events WHERE whop_user_id = ?)
+      WHERE whop_user_id = ?")
+      ->execute([$userId,$userId,$userId]);
+
     pp_clear_cookie('pp_marketing_click');
 }
 
