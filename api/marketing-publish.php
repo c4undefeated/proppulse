@@ -60,7 +60,7 @@ pp_run(function (): array {
 
     $payload=json_encode([
         'event'=>'proppulse.content.publish',
-        'content'=>['id'=>(int)$item['id'],'campaign'=>$item['campaign'],'title'=>$item['title'],'caption'=>str_replace('https://proppulse.nexacloudweb.com','https://proppulse.nexacloudweb.com/api/marketing-attribution.php?c='.(int)$item['id'],$item['caption']),'tracked_url'=>'https://proppulse.nexacloudweb.com/api/marketing-attribution.php?c='.(int)$item['id'],'graphic_svg'=>$item['graphic_svg'],'media_url'=>$item['graphic_url'],'source'=>json_decode($item['source_json'],true),'channels'=>array_keys($channels)],
+        'content'=>['id'=>(int)$item['id'],'campaign'=>$item['campaign'],'title'=>$item['title'],'caption'=>str_replace('https://proppulse.nexacloudweb.com','https://proppulse.nexacloudweb.com/api/marketing-attribution.php?c='.(int)$item['id'],$item['caption']),'tracked_url'=>'https://proppulse.nexacloudweb.com/api/marketing-attribution.php?c='.(int)$item['id'],'graphic_svg'=>$item['graphic_svg'],'media_url'=>$item['graphic_svg'] !== '' ? $item['graphic_url'] : null,'source'=>json_decode($item['source_json'],true),'channels'=>array_keys($channels)],
         'sent_at'=>gmdate('c')
     ],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\n",'content'=>$payload,'timeout'=>12,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
