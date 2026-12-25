@@ -67,6 +67,23 @@ pp_run(function (): array {
         $db->prepare('UPDATE marketing_content_queue SET graphic_url=? WHERE id=?')->execute([$url,$id]);
         return ['ok'=>true,'graphic_url'=>$url];
     }
+    if (($input['action'] ?? '') === 'create_manual') {
+        $title = trim((string)($input['title'] ?? ''));
+        $caption = trim((string)($input['caption'] ?? ''));
+        $type = (string)($input['content_type'] ?? 'text_post');
+        $allowed = ['text_post','education','engagement','product_spotlight','promotion','community'];
+        if (!in_array($type, $allowed, true)) throw new ApiError('Choose a valid content type.');
+        if ($title === '' || mb_strlen($title) > 180) throw new ApiError('A title of 1–180 characters is required.');
+        if ($caption === '' || mb_strlen($caption) > 5000) throw new ApiError('Post text must be 1–5,000 characters.');
+        $safeTitle = pp_marketing_escape($title);
+        $safeType = pp_marketing_escape(strtoupper(str_replace('_', ' ', $type)));
+        $svg = !empty($input['include_graphic']) ? '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675"><rect width="1200" height="675" fill="#090d12"/><rect x="42" y="42" width="1116" height="591" rx="34" fill="#111923" stroke="#a3f76b" stroke-opacity=".45" stroke-width="2"/><text x="88" y="120" fill="#a3f76b" font-family="Arial,sans-serif" font-size="28" font-weight="700" letter-spacing="5">PROPPULSE</text><text x="88" y="220" fill="#9aa8b8" font-family="Arial,sans-serif" font-size="24">'.$safeType.'</text><foreignObject x="88" y="260" width="1024" height="250"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:Arial,sans-serif;font-size:48px;font-weight:700;color:#f4f7fb;overflow-wrap:anywhere">'.$safeTitle.'</div></foreignObject><text x="88" y="570" fill="#a3f76b" font-family="Arial,sans-serif" font-size="24">RESEARCH THE GAME DIFFERENTLY · PROPPULSE</text></svg>' : '';
+        $source = ['source'=>'owner_composed','content_type'=>$type];
+        $key = hash('sha256', 'manual|'.bin2hex(random_bytes(16)));
+        $ins = $db->prepare("INSERT INTO marketing_content_queue (content_key,campaign,title,caption,graphic_svg,source_json,status,created_at) VALUES (?,?,?,?,?,?,'pending',UTC_TIMESTAMP())");
+        $ins->execute([$key,$type,$title,$caption,$svg,json_encode($source,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
+        return ['ok'=>true,'created'=>1,'message'=>'Your post was saved as a draft. Review it before publishing.'];
+    }
     if (($input['action'] ?? '') === 'load') {
         $rows = $db->query("SELECT id,campaign,title,caption,graphic_svg,graphic_url,status,created_at FROM marketing_content_queue ORDER BY id DESC LIMIT 30")->fetchAll();
         return ['ok'=>true,'items'=>array_map(static function($r){$r['id']=(int)$r['id'];return $r;},$rows)];

@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, CalendarClock, CheckCircle2, Clock3, Image, Megaphone, RefreshCw, Send, Settings2, ShieldCheck, Sparkles, Trophy, TrendingUp, Webhook } from 'lucide-react';
+import { Activity, ArrowLeft, CalendarClock, CheckCircle2, Clock3, Image, Megaphone, MessageSquareText, RefreshCw, Send, Settings2, ShieldCheck, Sparkles, Trophy, TrendingUp, Webhook } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../lib/dataSource';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
@@ -95,6 +95,10 @@ export function AdminMarketing() {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [attribution, setAttribution] = useState<AttributionRow[]>([]);
   const [generating, setGenerating] = useState<string | null>(null);
+  const [postTitle, setPostTitle] = useState('');
+  const [postCaption, setPostCaption] = useState('');
+  const [postType, setPostType] = useState('text_post');
+  const [includeGraphic, setIncludeGraphic] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -139,6 +143,18 @@ export function AdminMarketing() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }
   };
 
+  const createManualPost = async () => {
+    setGenerating('manual'); setError(null); setNotice(null);
+    try {
+      const response = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create_manual', title: postTitle, caption: postCaption, content_type: postType, include_graphic: includeGraphic }) });
+      const data = await response.json() as ApiResponse;
+      if (!response.ok || !data.ok) throw new Error(data.error ?? `Draft save failed (HTTP ${response.status})`);
+      setPostTitle(''); setPostCaption(''); setNotice(data.message ?? 'Post saved as a draft.');
+      const refreshed = await fetch(`${API_BASE}/marketing-content.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'load' }) });
+      const queue = await refreshed.json() as ApiResponse; if (refreshed.ok && queue.ok) setItems(queue.items ?? []);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setGenerating(null); }
+  };
+
   const publishAction = async (id: number, action: 'approve' | 'reject' | 'publish') => {
     setError(null); setNotice(null);
     try {
@@ -146,7 +162,7 @@ export function AdminMarketing() {
         const item = items.find(entry => entry.id === id);
         if (!item) throw new Error('Draft not found in the current queue. Refresh and try again.');
         setNotice('Rendering and uploading the branded PNG graphic…');
-        await uploadMarketingGraphic(item);
+        if (item.graphic_svg) await uploadMarketingGraphic(item);
       }
       const response = await fetch(`${API_BASE}/marketing-publish.php`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(action === 'publish' ? { action: 'publish', id } : { action: 'review', id, status: action === 'approve' ? 'approved' : 'rejected' }) });
       const data = await response.json() as ApiResponse;
@@ -195,7 +211,17 @@ export function AdminMarketing() {
         <section className="bento mt-6">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><Image size={17} className="text-accent" /><h2 className="text-base">Content studio & review queue</h2></div><p className="bento-sub mt-1">Generate drafts from verified PropPulse records. Nothing is published from this screen.</p></div><span className="pill pill-idle">{items.length} recent drafts</span></div>
           <div className="mt-4">
-            <p className="eyebrow mb-2">Data-backed campaigns</p>
+            <section className="mb-5 rounded-2xl border border-accent/20 bg-white/[0.02] p-4">
+<div className="flex items-center gap-2"><Megaphone size={17} className="text-accent" /><h3 className="text-base">Write a post yourself</h3></div>
+<p className="mt-1 text-xs text-muted">Create text posts, discussions, educational content, or promotions. No AI or generated copy required.</p>
+<div className="mt-4 grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
+<label className="text-xs font-semibold text-slate-300">Post category<select className="field mt-1.5 block w-full" value={postType} onChange={e => setPostType(e.target.value)}><option value="text_post">General text post</option><option value="education">Education</option><option value="engagement">Question / engagement</option><option value="community">Community discussion</option><option value="product_spotlight">Product spotlight</option><option value="promotion">Promotion</option></select></label>
+<label className="text-xs font-semibold text-slate-300">Internal title<input className="field mt-1.5 block w-full" maxLength={180} placeholder="e.g. Why the price matters" value={postTitle} onChange={e => setPostTitle(e.target.value)} /></label>
+</div>
+<label className="mt-3 block text-xs font-semibold text-slate-300">Post text / caption<textarea className="field mt-1.5 min-h-36 w-full resize-y" maxLength={5000} placeholder="Write the exact post you want people to read…" value={postCaption} onChange={e => setPostCaption(e.target.value)} /></label>
+<div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={includeGraphic} onChange={e => setIncludeGraphic(e.target.checked)} className="accent-[#a3f76b]" /> Attach branded graphic (optional)</label><span className="text-[11px] text-muted">{postCaption.length}/5000 characters</span><button className="pill pill-volt" disabled={generating !== null || !postTitle.trim() || !postCaption.trim()} onClick={() => void createManualPost()}>{generating === 'manual' ? 'Saving…' : 'Save post as draft'}</button></div>
+</section>
+<p className="eyebrow mb-2">Data-backed campaigns</p>
             <div className="grid gap-2 sm:grid-cols-3">
               {(['daily_edge','green_recap','weekly_report'] as CampaignKey[]).map(key => <button key={key} className="pill pill-volt justify-center" disabled={generating !== null} onClick={() => void generate(key)}>{generating === key ? 'Generating…' : key === 'daily_edge' ? 'Generate Daily Edge' : key === 'green_recap' ? 'Generate Green Recap' : 'Generate Weekly Report'}</button>)}
             </div>
@@ -211,7 +237,7 @@ export function AdminMarketing() {
             <p className="mt-3 text-xs text-muted">Evergreen templates rotate daily. They do not invent player statistics, claim winning records, or promise betting outcomes. Review and edit every caption before dispatch.</p>
           </div>
           <div className="mt-5 space-y-4">{items.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-sm text-muted">No drafts yet. Generate a campaign to create the first review item.</div> : items.map(item => <article key={item.id} className="bento-inset grid gap-4 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090d12]"><img className="block h-auto w-full" alt={item.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.graphic_svg)}`} /></div>
+            {item.graphic_svg ? <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090d12]"><img className="block h-auto w-full" alt={item.title} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.graphic_svg)}`} /></div> : <div className="grid min-h-36 place-items-center rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-4 text-center"><div><MessageSquareText size={24} className="mx-auto text-accent" /><p className="mt-2 text-sm font-semibold">Text-only post</p><p className="mt-1 text-xs text-muted">No image will be attached</p></div></div>}
             <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="pill pill-idle pill-sm">{item.campaign.replace('_',' ')}</span><span className="text-[11px] text-muted">{item.status} · {item.created_at} UTC</span></div><h3 className="mt-2">{item.title}</h3><pre className="mt-3 whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-300">{item.caption}</pre><button className="pill pill-idle mt-3" onClick={() => { void navigator.clipboard.writeText(item.caption); setNotice('Caption copied.'); }}>Copy caption</button><div className="mt-3 flex flex-wrap gap-2">{item.status !== 'approved' && item.status !== 'published' && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'approve')}>Approve</button>}{item.status !== 'rejected' && item.status !== 'published' && <button className="pill pill-idle" onClick={() => void publishAction(item.id, 'reject')}>Reject</button>}{(item.status === 'approved' || (!settings.requireApproval && item.status === 'pending')) && <button className="pill pill-volt" onClick={() => void publishAction(item.id, 'publish')}><Send size={13} /> Send to Make.com</button>}</div></div>
           </article>)}</div>
         </section>
