@@ -117,5 +117,8 @@ jobs:
       - name: Prediction outcome grading against MySQL
         run: php tests/prediction-grading.php
 
+      - name: First-touch marketing attribution and payment reconciliation against MySQL
+        run: php tests/marketing-attribution.php
+
       - name: HTTP endpoints end to end (PHP built-in server, fake Whop) against MySQL
         run: php tests/http-integration.php
