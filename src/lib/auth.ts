@@ -1,4 +1,5 @@
 import { API_BASE } from './dataSource';
+import { isStandalone } from './pwa';
 
 /** GET /api/me.php: who is signed in. Cookies are HTTP-only; the app only ever sees this summary. */
 export interface Me {
@@ -134,7 +135,7 @@ export async function clearApiCache(): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await clearApiCache();
-  window.location.href = `${API_BASE}/logout.php`;
+  window.location.href = `${API_BASE}/logout.php${isStandalone() ? '?pwa=1' : ''}`;
 }
 
 export const signInUrl = () => `${API_BASE}/whop-login.php`;

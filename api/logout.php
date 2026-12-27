@@ -8,4 +8,5 @@ pp_clear_cookie('pp_session');
 pp_clear_cookie('pp_admin');
 pp_clear_cookie('pp_oauth');
 header('Clear-Site-Data: "cache"');
-pp_redirect('/');
+$returnTo = (string)($_GET['pwa'] ?? '') === '1' ? '/?pwa=1' : '/';
+pp_redirect($returnTo);
