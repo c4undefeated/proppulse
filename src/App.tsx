@@ -158,7 +158,7 @@ function usePlace() {
 }
 
 /** Home Screen / installed app (minimal-ui too: the manifest allows it as a fallback). */
-const installedApp = () => isStandalone() || !!window.matchMedia?.('(display-mode: minimal-ui)').matches;
+const installedApp = () => new URLSearchParams(window.location.search).get('pwa') === '1' || isStandalone() || !!window.matchMedia?.('(display-mode: minimal-ui)').matches;
 
 function Splash() {
   return (
