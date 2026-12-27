@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Activity, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
 import { useState } from 'react';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
 
