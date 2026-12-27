@@ -1,6 +1,5 @@
-import { ArrowLeft, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
 import { useState } from 'react';
-import { signInUrl } from '../lib/auth';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
 
 const slides = [
@@ -11,10 +10,11 @@ const slides = [
   { eyebrow: '05 / THE COMMUNITY', title: 'BETTER RESEARCH STARTS WITH CONTEXT.', description: 'Share ideas and discuss the slate with the PropPulse member community.', icon: MessageCircle, tag: 'COMMUNITY', accent: 'Connect with members' },
 ];
 
-export function PwaOnboarding() {
+export function PwaOnboarding({ onComplete }: { onComplete: () => void }) {
   const [index, setIndex] = useState(0);
   const slide = slides[index];
   const Icon = slide.icon;
+  const last = index === slides.length - 1;
 
   return (
     <main className="relative flex min-h-[100dvh] flex-col overflow-hidden bg-[#07090d] px-6 pb-[max(env(safe-area-inset-bottom),22px)] pt-[max(env(safe-area-inset-top),22px)] text-white" data-pwa-onboarding>
@@ -24,7 +24,7 @@ export function PwaOnboarding() {
       </div>
       <header className="relative z-10 flex items-center justify-between">
         <div className="flex items-center gap-2"><LogoMark size={34} /><Wordmark className="!text-lg" /></div>
-        <button type="button" onClick={() => setIndex(slides.length - 1)} className="rounded-full px-3 py-2 text-sm font-semibold text-slate-400 hover:text-white">Skip</button>
+        <button type="button" onClick={onComplete} className="rounded-full px-3 py-2 text-sm font-semibold text-slate-400 hover:text-white">Skip</button>
       </header>
 
       <div className="relative z-10 mt-9 flex gap-1.5" aria-label={`Slide ${index + 1} of ${slides.length}`}>
@@ -56,9 +56,11 @@ export function PwaOnboarding() {
       <footer className="relative z-10 mt-auto">
         <div className="flex items-center gap-3">
           {index > 0 && <button type="button" onClick={() => setIndex(v => Math.max(0, v - 1))} aria-label="Previous slide" className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-white/15 text-white"><ArrowLeft size={21} /></button>}
-          <a href={signInUrl()} className="flex h-14 flex-1 items-center justify-between rounded-2xl bg-accent px-5 text-base font-bold text-[#071009] shadow-[0_12px_36px_rgba(163,247,107,.16)] transition-transform active:scale-[.99]"><span>Start Researching</span><Check size={21} /></a>
+          <button type="button" onClick={() => last ? onComplete() : setIndex(v => Math.min(slides.length - 1, v + 1))} className="flex h-14 flex-1 items-center justify-between rounded-2xl bg-accent px-5 text-base font-bold text-[#071009] shadow-[0_12px_36px_rgba(163,247,107,.16)] transition-transform active:scale-[.99]">
+            <span>{last ? 'Start Researching' : 'Continue'}</span>{last ? <Check size={21} /> : <ArrowRight size={21} />}
+          </button>
         </div>
-        <p className="mt-4 text-center text-[10px] leading-relaxed text-slate-600">Already a member? <a href={signInUrl()} className="font-semibold text-slate-300 underline">Sign in</a><br />21+ · PropPulse is analytics software, not a sportsbook. Research estimates do not guarantee outcomes.</p>
+        <p className="mt-4 text-center text-[10px] leading-relaxed text-slate-600">21+ · PropPulse is analytics software, not a sportsbook. Research estimates do not guarantee outcomes.</p>
       </footer>
     </main>
   );
