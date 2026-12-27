@@ -20,6 +20,10 @@ export function AppSignIn() {
   const canSignIn = !!me?.signInAvailable;
   const notice = authParam && AUTH_NOTICE[authParam] ? AUTH_NOTICE[authParam] : error ? "PropPulse couldn't check your sign-in right now. Please try again in a moment." : null;
 
+  if (!signedIn && !onboardingComplete) {
+    return <PwaOnboarding onComplete={completeOnboarding} />;
+  }
+
   return (
     <div
       className="relative flex min-h-[100dvh] flex-col items-center justify-center px-6 pb-[max(env(safe-area-inset-bottom),24px)] pt-[max(env(safe-area-inset-top),24px)]"
