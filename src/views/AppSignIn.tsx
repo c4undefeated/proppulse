@@ -1,5 +1,6 @@
 import { LogIn, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { PwaOnboarding } from '../components/PwaOnboarding';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
 import { useAuth } from '../context/AuthContext';
 import { MembershipRecovery } from '../components/account/MembershipRecovery';
@@ -14,8 +15,14 @@ export function AppSignIn() {
   const { me, error } = useAuth();
   const authParam = useMemo(() => new URLSearchParams(window.location.search).get('auth'), []);
   const signedIn = !!me?.authenticated;
+  const [onboardingComplete, setOnboardingComplete] = useState(() => window.localStorage.getItem('pp:pwa-onboarding-v1') === 'complete');
+  const completeOnboarding = () => { window.localStorage.setItem('pp:pwa-onboarding-v1', 'complete'); setOnboardingComplete(true); };
   const canSignIn = !!me?.signInAvailable;
   const notice = authParam && AUTH_NOTICE[authParam] ? AUTH_NOTICE[authParam] : error ? "PropPulse couldn't check your sign-in right now. Please try again in a moment." : null;
+
+  if (!signedIn && !onboardingComplete) {
+    return <PwaOnboarding onComplete={completeOnboarding} />;
+  }
 
   return (
     <div
