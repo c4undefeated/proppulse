@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
+import { ArrowLeft, BarChart3, ChartNoAxesCombined, Check, MessageCircle, Radio, ShieldCheck, Sparkles, Ticket } from 'lucide-react';
 import { useState } from 'react';
 import { signInUrl } from '../lib/auth';
 import { LogoMark, Wordmark } from '../components/ui/Logo';
@@ -15,7 +15,6 @@ export function PwaOnboarding() {
   const [index, setIndex] = useState(0);
   const slide = slides[index];
   const Icon = slide.icon;
-  const last = index === slides.length - 1;
 
   return (
     <main className="relative flex min-h-[100dvh] flex-col overflow-hidden bg-[#07090d] px-6 pb-[max(env(safe-area-inset-bottom),22px)] pt-[max(env(safe-area-inset-top),22px)] text-white" data-pwa-onboarding>
