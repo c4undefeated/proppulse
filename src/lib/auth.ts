@@ -135,6 +135,14 @@ export async function clearApiCache(): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await clearApiCache();
+  if (isStandalone()) {
+    // Show the existing onboarding carousel again when the installed PWA returns signed out.
+    try {
+      window.localStorage.removeItem('pp:pwa-onboarding-v1');
+    } catch {
+      /* best effort: sign-out must still proceed */
+    }
+  }
   window.location.href = `${API_BASE}/logout.php${isStandalone() ? '?pwa=1' : ''}`;
 }
 
